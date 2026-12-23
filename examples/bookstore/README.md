@@ -28,7 +28,7 @@ The host prints this. A request that breaks a rule, or whose check passes a limi
 with the rule's message or the limit and where it stopped. Every other request gets a line for each
 guest:
 
-```
+```text
 {"path": "publishers/lazebuild/books/good-omens"} -> bookstore_rust.wasm: {"ok":{"path":"publishers/lazebuild/books/good-omens","isbn":["978-0060853983"],"price":1099,"published":true,"edition":1,"author":[{"givenName":"Terry","familyName":"Pratchett"},{"givenName":"Neil","familyName":"Gaiman"}]}}
 {"path": "publishers/lazebuild/books/missing"} -> bookstore_rust.wasm: {"error":{"code":"notFound","message":"publishers/lazebuild/books/missing not found"}}
 {"path": "publishers/restricted/books/secret"} -> bookstore_rust.wasm: {"error":{"code":"permissionDenied","message":"no access to publishers/restricted/books/secret"}}
