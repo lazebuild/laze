@@ -5,6 +5,8 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "The laze tool: generates code from laze schemas, and checks and compiles template sets"
+# They read files of the repository.
+exclude = ["tests"]
 
 [lib]
 name = "laze_cli"

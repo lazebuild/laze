@@ -10,8 +10,8 @@
 
 </div>
 
-`cargo install lazebuild-cli` installs the command `laze`. It has a subcommand for each job, and prints its usage
-without one:
+`cargo install lazebuild-cli@0.1.0-rc.1` installs the command `laze`. It has a subcommand for each job, and prints
+its usage without one:
 
 ```
 laze gen -t <template dir> [-D name=value]... [-use file]... [-L name=location]... -o <dir> input.json

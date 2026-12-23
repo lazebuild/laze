@@ -16,16 +16,15 @@ checked, rendered as HTML and passed to a Wasm guest as the bytes that it is, wi
 
 This repository has the specification, the library for Rust and the `laze` tool. Laze is also a library for
 [Go](https://github.com/lazebuild/laze-go), [TypeScript](https://github.com/lazebuild/laze-es) and
-[Swift](https://github.com/lazebuild/laze-swift), and for Wasm guests in
-[Zig](https://github.com/lazebuild/laze-zig).
+[Swift](https://github.com/lazebuild/laze-swift).
 
 ## Get started
 
 Add the library to your crate, and install the tool:
 
 ```sh
-cargo add lazebuild          # `laze` in Rust code
-cargo install lazebuild-cli  # the command `laze`
+cargo add lazebuild@0.1.0-rc.1          # `laze` in Rust code
+cargo install lazebuild-cli@0.1.0-rc.1  # the command `laze`
 ```
 
 Describe your types in `schema.json`:
