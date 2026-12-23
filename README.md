@@ -78,17 +78,17 @@ fn main() -> Result<(), Box<dyn Error>> {
 }
 
 fn greet(rules: &Rules, request: &[u8]) -> Result<String, Box<dyn Error>> {
-    // A server keeps these for each thread.
-    let (mut input, mut out, mut work) = (Arena::new(), Arena::new(), Arena::new());
+    // A server keeps these for each thread, and clears `arena` for each request.
+    let mut arena = Arena::new(); // the request and its reply
+    let mut work = Arena::new(); // scratch space for the check and the encoder
 
-    // Decode the JSON into an arena.
-    let offset = json::decode(TYPE_USER, request, &mut input)?;
-    let user: UserRef = input.ref_at(offset);
-    let user = input.get(user);
+    // Decode the JSON into the arena.
+    let offset = json::decode(TYPE_USER, request, &mut arena)?;
+    let user: UserRef = arena.ref_at(offset);
 
     // Check the rules of the schema.
     let mut broken = None;
-    rules.check(&mut work, user.0, &mut |violation| {
+    rules.check(&mut work, arena.get(user).0, &mut |violation| {
         broken = Some(format!("{}: {}", violation.path(), violation.message()));
         Ok(())
     }, Budget::Untrusted)?;
@@ -97,19 +97,20 @@ fn greet(rules: &Rules, request: &[u8]) -> Result<String, Box<dyn Error>> {
     }
 
     // Build the reply. Allocate what a field points to, then set the field.
-    let reply = out.alloc::<Reply>()?;
-    let greeting = out.alloc_str(&format!("Hello, {}", user.name()))?;
-    out.at(reply).set_greeting(greeting);
+    let reply = arena.alloc::<Reply>()?;
+    let greeting = format!("Hello, {}", arena.get(user).name());
+    let greeting = arena.alloc_str(&greeting)?;
+    arena.at(reply).set_greeting(greeting);
 
     let mut text = Vec::new();
-    json::encode(&mut work, TYPE_REPLY, out.get(reply).0, &mut text)?;
+    json::encode(&mut work, TYPE_REPLY, arena.get(reply).0, &mut text)?;
     Ok(String::from_utf8(text)?)
 }
 ```
 
 A user without a name fails with `/name: value is required`. While you build a value, only an allocation can
-fail, when its arena is full. `Arena::with_max(1 << 20)` holds at most 1 MiB, which bounds what a request can
-take.
+fail, when its arena is full. `Arena::with_max(1 << 20)` holds at most 1 MiB, which bounds what a request
+and its reply can take.
 
 ## Lists
 
@@ -151,11 +152,13 @@ impl Greeter for Host {
 ```rust
 let host = implement_greeter(&Host);
 let client = GreeterClient::new(&host)?;
-let mut call = Call::new(&mut out); // reused for each call
-let reply = client.greet(user, &mut call)?;
+let mut results = Arena::new();
+let mut call = Call::new(&mut results); // reused for each call
+let reply = client.greet(arena.get(user), &mut call)?;
 ```
 
-The caller does not know what runs the func. It is host code here, and it may be a template or a Wasm guest.
+The result is in the arena of the call, until the next call with it. The caller does not know what runs the
+func. It is host code here, and it may be a template or a Wasm guest.
 
 ## Templates
 
@@ -180,7 +183,8 @@ let instance = Instance::new(&set, &[])?;
 let export = instance.export("pages").expect("an export of the set's world");
 let pages = PagesClient::new(&export)?;
 
-pages.home(reply, &mut page, &mut reports, &mut call)?; // <h1>Hello, Ada</h1>
+// The page goes to `page`, so the call needs only scratch space.
+pages.home(reply, &mut page, &mut reports, &mut Call::new(&mut work))?; // <h1>Hello, Ada</h1>
 ```
 
 A set of HTML templates escapes each value for its place in the page. A render that takes too many steps or

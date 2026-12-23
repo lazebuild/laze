@@ -30,17 +30,17 @@ fn render(greeting: &str) -> Result<String, Box<dyn Error>> {
     let pages = PagesClient::new(&export)?;
 
     // For each request.
-    let (mut input, mut out) = (Arena::new(), Arena::new());
-    let reply = input.alloc::<Reply>()?;
-    let greeting = input.alloc_str(greeting)?;
-    input.at(reply).set_greeting(greeting);
+    let mut arena = Arena::new();
+    let reply = arena.alloc::<Reply>()?;
+    let greeting = arena.alloc_str(greeting)?;
+    arena.at(reply).set_greeting(greeting);
 
     let mut page = Vec::new();
     let mut reports = |v: View| {
         eprintln!("{}", Report(v));
         Ok(())
     };
-    pages.home(input.get(reply), &mut page, &mut reports, &mut Call::new(&mut out))?;
+    pages.home(arena.get(reply), &mut page, &mut reports, &mut Call::new(&mut Arena::new()))?;
     Ok(String::from_utf8(page)?)
 }
 
