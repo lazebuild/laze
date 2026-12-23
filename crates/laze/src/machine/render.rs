@@ -1,7 +1,8 @@
 use super::memory::{Cell, Memory, Record, FRAMES, OUT, REGIONS};
 use super::read::{item, key, text, value};
+use super::strings::Short;
 use super::{kind, Counters, Frame, Limits, Machine, Run, Sizes, Slot, Stop, MAX_COMPARE_DEPTH};
-use crate::json::{itoa, Output as _, Short};
+use crate::json::{itoa, Output as _};
 use crate::formats::program::{Escaper, Program};
 use crate::templates::escape::{self, Escaped, Fill};
 use crate::link::{Sink, Values};

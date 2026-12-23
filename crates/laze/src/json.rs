@@ -2627,45 +2627,6 @@ pub(crate) fn nearest<F: FromStr<Err = ParseFloatError>>(text: &str) -> F {
     near.parse().expect("a number")
 }
 
-/// A text of at most 32 bytes, such as a number.
-#[derive(Default)]
-pub(crate) struct Short {
-    b: [u8; 32],
-    n: usize,
-}
-
-impl Short {
-    pub(crate) fn as_bytes(&self) -> &[u8] {
-        &self.b[..self.n]
-    }
-}
-
-impl fmt::Write for Short {
-    fn write_str(&mut self, s: &str) -> fmt::Result {
-        self.put(s.as_bytes());
-        Ok(())
-    }
-}
-
-impl Output for Short {
-    fn put(&mut self, b: &[u8]) {
-        self.b[self.n..self.n + b.len()].copy_from_slice(b);
-        self.n += b.len();
-    }
-
-    fn written(&self) -> u64 {
-        self.n as u64
-    }
-
-    fn last_byte(&self) -> Option<u8> {
-        self.as_bytes().last().copied()
-    }
-
-    fn scratch<R>(&mut self, _: usize, _: impl FnOnce(&mut [u8]) -> R) -> Option<R> {
-        unreachable!("a short text has no keys to sort")
-    }
-}
-
 #[cfg(all(test, feature = "compile"))]
 mod tests {
     use crate::common::tree;

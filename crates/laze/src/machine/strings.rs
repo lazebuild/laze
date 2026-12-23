@@ -1,7 +1,7 @@
 use super::read::{checked_int, checked_uint, elem, item, peek, text};
 use super::{kind, space, Machine, Run, Slot, Stop};
 use crate::formats::program::{Builtin, Error};
-use crate::json::{nearest, shortest, Decimal, Short};
+use crate::json::{nearest, shortest, Decimal, Output};
 use crate::templates::escape::{Fill, Sink};
 use core::fmt::Write;
 
@@ -369,6 +369,45 @@ fn last_index_of(s: &str, sub: &str, off: i64) -> Slot {
     match s[..end].rfind(sub) {
         Some(b) => Slot::int(s[..b].chars().count() as i64),
         None => Slot::int(-1),
+    }
+}
+
+/// A text of at most 32 bytes, such as a number.
+#[derive(Default)]
+pub(super) struct Short {
+    b: [u8; 32],
+    n: usize,
+}
+
+impl Short {
+    pub(super) fn as_bytes(&self) -> &[u8] {
+        &self.b[..self.n]
+    }
+}
+
+impl Write for Short {
+    fn write_str(&mut self, s: &str) -> core::fmt::Result {
+        self.put(s.as_bytes());
+        Ok(())
+    }
+}
+
+impl Output for Short {
+    fn put(&mut self, b: &[u8]) {
+        self.b[self.n..self.n + b.len()].copy_from_slice(b);
+        self.n += b.len();
+    }
+
+    fn written(&self) -> u64 {
+        self.n as u64
+    }
+
+    fn last_byte(&self) -> Option<u8> {
+        self.as_bytes().last().copied()
+    }
+
+    fn scratch<R>(&mut self, _: usize, _: impl FnOnce(&mut [u8]) -> R) -> Option<R> {
+        unreachable!("a short text has no keys to sort")
     }
 }
 
