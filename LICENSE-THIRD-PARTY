@@ -2,9 +2,11 @@ laze is under the MIT license, in LICENSE. The parts below come from other proje
 their licenses.
 
 --------------------------------------------------------------------------------
-Go: the parser and compiler of regular expressions, crates/laze/src/cel/re.rs of
-https://github.com/lazebuild/laze, are a port of Go's regexp/syntax. The core
-that every laze package holds is built with them.
+Go: two parts of https://github.com/lazebuild/laze are ports of Go's. The parser
+and compiler of regular expressions, crates/laze/src/cel/re.rs, are a port of
+regexp/syntax. The shortest digits of a float, crates/laze/src/json/float.rs,
+are a port of internal/strconv. The core that every laze package holds is built
+with them.
 --------------------------------------------------------------------------------
 
 Copyright 2009 The Go Authors.
