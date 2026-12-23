@@ -485,7 +485,7 @@ uses the free space of a work arena, or in Go `out`'s spare tail.
 - An integer is a sign and up to 20 digits, written into a `[u8; 21]` on the stack. `s64` and `u64`
   beyond 2^53 - 1 are quoted.
 - Floats test for NaN and ±Inf first, and write them as quoted names. Any other float is its
-  shortest round-trip digits rearranged to ES `Number::toString`, built in a `[u8; 32]` on the
+  shortest round-trip digits rearranged to ES `Number::toString`, built in a small buffer on the
   stack.
 - Options, boxes and untagged variants are followed in one loop. A none, or an untagged case without
   a payload, inside a some is `unrepresentable`. Each hop crosses to another cell of `mem`, so the
@@ -752,7 +752,8 @@ let off = json::decode(library::TYPE_SHELF, input, &mut arena)?;
   in 0 is the shortest. Without one, the number nearest to the float is, and the even one on a tie.
   This takes two or three multiplications by a power of ten, for `f32` as for `f64`.
 - The powers are a table of 617 entries, 9,872 bytes, which the compiler computes from their
-  definition. The 17 digits are split eight at a time with 64-bit arithmetic.
+  definition. The 17 digits are split eight at a time with 64-bit arithmetic. The ES rearrangement is
+  built in a `[u8; 40]` and put at once.
 - `core::fmt` does not write floats here. A list of floats took five times as many instructions to
   encode with its `{:e}`, which also rounds a tie up where ECMAScript takes the even digit. Its code
   and tables in `liblaze.wasm` were larger than these.

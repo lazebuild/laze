@@ -2568,33 +2568,41 @@ pub(crate) fn write_float(out: &mut impl Output, bits: u64, single: bool) {
             _ => b"\"NaN\"",
         });
     }
-    let Decimal { digits, len: k, point: n } = shortest(bits, single);
-    let digits = &digits[..k];
-    let zeros = |m: i32| &[b'0'; 21][..m as usize];
-    if x.is_sign_negative() {
-        out.put(b"-");
-    }
-    if k as i32 <= n && n <= 21 {
-        out.put(digits);
-        out.put(zeros(n - k as i32));
-    } else if 0 < n && n <= 21 {
-        out.put(&digits[..n as usize]);
-        out.put(b".");
-        out.put(&digits[n as usize..]);
-    } else if -6 < n && n <= 0 {
-        out.put(b"0.");
-        out.put(zeros(-n));
-        out.put(digits);
+    let Decimal { digits, len, point } = shortest(bits, single);
+    // The number starts after the sign. A copy of 16 or 17 digits is faster than one of `len`, and
+    // the bytes past the end are not written.
+    let mut text = [b'0'; 40];
+    text[0] = b'-';
+    let end = if len as i32 <= point && point <= 21 {
+        text[1..18].copy_from_slice(&digits[..17]);
+        1 + point as usize
+    } else if 0 < point && point <= 21 {
+        let n = point as usize;
+        text[1..17].copy_from_slice(&digits[..16]);
+        text[1 + n] = b'.';
+        text[2 + n..18 + n].copy_from_slice(&digits[n..n + 16]);
+        2 + len
+    } else if -6 < point && point <= 0 {
+        let at = 3 + -point as usize;
+        text[2] = b'.';
+        text[at..at + 17].copy_from_slice(&digits[..17]);
+        at + len
     } else {
-        out.put(&digits[..1]);
-        if k > 1 {
-            out.put(b".");
-            out.put(&digits[1..]);
+        text[1] = digits[0];
+        text[2] = b'.';
+        text[3..19].copy_from_slice(&digits[1..17]);
+        let at = if len == 1 { 2 } else { 2 + len };
+        text[at] = b'e';
+        text[at + 1] = if point > 0 { b'+' } else { b'-' };
+        let mut exp = (point - 1).unsigned_abs();
+        let end = at + 3 + (exp >= 10) as usize + (exp >= 100) as usize;
+        for c in text[at + 2..end].iter_mut().rev() {
+            *c = b'0' + (exp % 10) as u8;
+            exp /= 10;
         }
-        out.put(b"e");
-        out.put(if n > 0 { b"+" } else { b"-" });
-        out.put(itoa(&mut [0; 21], false, (n - 1).unsigned_abs() as u64));
-    }
+        end
+    };
+    out.put(&text[x.is_sign_positive() as usize..end]);
 }
 
 /// The float nearest to `text`, which is digits with an optional sign, point and exponent. A tie
