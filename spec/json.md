@@ -1,0 +1,155 @@
+# JSON encoding
+
+How a value of a data type is written as JSON (RFC 8259). A codec is given a type of a compiled
+schema (`schema.md` Building), and decodes or encodes one value of the type. It reads kinds and
+layout from the layouts (`layout.md`). It reads names and the JSON mapping from each node's `json`
+(`layout.md` JSON), which a compiler derives from the type expressions that the nodes point at. It
+follows reference nodes, into imports too, because a reference has the JSON mapping of its target. A
+schema document is decoded this way, as a value of `schema.json#schema`.
+
+## Kinds
+
+| Kind | Encoding | Decoding also takes |
+| --- | --- | --- |
+| `bool` | `true` or `false` | |
+| `s8` `u8` `s16` `u16` `s32` `u32` | an integer literal: no fraction or exponent | `-0`, as 0 |
+| `s64` `u64` | an integer literal when the magnitude is at most 2^53 - 1. Otherwise a string of the decimal integer: `-?(0\|[1-9][0-9]*)`, not `-0`. | either form, at any magnitude in range, and the literal `-0`, as 0 |
+| `f32` `f64` | a number (see Floats), or `"NaN"`, `"Infinity"` or `"-Infinity"` | any number, rounded to nearest |
+| `char` | a string of one scalar value | |
+| `string` | a string | |
+| `list` | an array. With `len`, an array of exactly `len` items. | |
+| `record` | an object, JSON name to field value (see Records) | |
+| `tuple` | an array of exactly its items, in order | |
+| `variant` | an object with one member, case JSON name to payload, or to `null` for a case without one | |
+| `enum` | the case name as a string | |
+| `option` | see Options | |
+| `result` | as a `variant` with cases `ok` and `error`: `{"ok": 1}`, `{"error": null}` | |
+| `map` | an object (see Maps) | |
+| `flags` | an array of the names of the set flags, in declaration order | the names in any order |
+| `box` | the payload | |
+
+An integer outside its kind's range, and a float that overflows its kind, fail with `out_of_range`.
+
+A trusted type (`schema.md` Trusted types) has no JSON encoding. Decoding one fails with
+`wrong_type`, and encoding one with `unrepresentable`.
+
+### Floats
+
+A finite float is written with the shortest digits that read back as the same value of its kind, in
+the format of ECMAScript's `Number::toString`. Negative zero is written as `-0`. If several digit
+strings are the shortest, the one nearest the value is written, and of two equally near, the even
+one. The choice is the same for `f32` as for `f64`. `"NaN"` decodes as the quiet NaN
+`0x7ff8000000000000`, or `0x7fc00000` for an `f32`.
+
+| Value | JSON |
+| --- | --- |
+| `1.0` | `1` |
+| `1.5e-7` | `1.5e-7` |
+| `1e21` | `1e+21` |
+| `1e20` | `100000000000000000000` |
+| `0.1` as `f32` | `0.1` |
+| `894558287779710.25` | `894558287779710.2` |
+| `32558.3125` as `f32` | `32558.312` |
+| NaN, any payload | `"NaN"` |
+
+### Strings
+
+Decoding replaces each RFC 8259 escape with its character, and a `\u` surrogate pair with one
+character. A lone surrogate escape and bytes that are not UTF-8 fail with `bad_utf8`. A raw control
+character or a bad escape fails with `syntax`. A string that has faults of both codes fails with
+`syntax`.
+
+Encoding escapes `"` and `\`, writes `\b` `\f` `\n` `\r` `\t` for those characters and `\u00xx` in
+lowercase hex for the other controls below U+0020, and writes every other character as UTF-8.
+
+## Options
+
+| Position | none | some(x) |
+| --- | --- | --- |
+| record field with a JSON name | member omitted. Decoding also takes `null`. | member, x's JSON |
+| elsewhere: list item, tuple item, payload, map value, entries value | `null` | x's JSON |
+
+`null` always decodes as none, so a some(x) whose JSON is `null` cannot be written, and encoding it
+fails with `unrepresentable`. Such an x is the inner none of an `option<option<T>>`, with references
+and boxes followed, or an untagged variant's case without a payload.
+
+Options, boxes and untagged variants read no token of their own. If a chain of them returns to a
+node that it has passed, decoding would never read a token, so it fails with `wrong_type`. A decoder
+detects such a chain only by its length: a chain longer than its schema's node count fails. So a
+chain through every node of its schema decodes.
+
+## Maps
+
+| Key kind | Member key |
+| --- | --- |
+| `string` | the key |
+| `char` | the key, one scalar value |
+| `bool` | `true` or `false` |
+| integer kinds | decimal text: no `+`, no leading zero, no `-0` |
+
+Decoding accepts members in any order and sorts the entries by key (`schema.md` Data kinds).
+Encoding writes the entries in stored order, which is ascending.
+
+## Documents
+
+| Rule | |
+| --- | --- |
+| Value | One JSON value, with whitespace around it and nothing else. |
+| Duplicate keys | An error in every object, keys compared after unescaping. Map, `...` and `entries` members included. It is reported when the object closes, so an error at any of its members or in any of its values comes first, and it comes before a missing field. The member reported is the first, in input order, whose key repeats an earlier one in the object. A variant's one-member object fails at its second member, with `duplicate_key` if that repeats the case's key. |
+| Depth | A value is at most 64 levels deep (`layout.md` Validation). Decoding a deeper one fails `depth_limit` at the region root where validation would fail, and a valid value always encodes. JSON that decoding reads past, such as an unknown member or a value of the wrong type, counts each array and object as one level more than the value it is in, and fails `depth_limit` at one past level 64. A tagged variant's members, its tag included, are in its payload. |
+| Order | Record members, variant members and map entries decode in any order. Encoding writes record fields in declaration order. |
+| Tag | A tagged variant's object is searched for its tag first, and the members before the tag are read as JSON only, as skipped JSON is. So a `syntax`, `bad_utf8` or `depth_limit` error in those members, a missing tag, or an error in the tag's value comes before any other error in those members. Then the members decode in order. |
+
+Decoding validates as it writes, so the value that it returns is valid (`layout.md` Validation),
+with every map sorted. Decoding does not check `$rules`. It allocates each string, list, map and box
+once, at its final size. Encoding takes a valid value and does not validate it. A string that is not
+UTF-8 is the caller's error, and is written as it is.
+
+## JSON mapping
+
+`$json` (`schema.md` JSON mapping) changes the shapes above:
+
+| Option | Encoding |
+| --- | --- |
+| `name` | the field's member key, or the case's name in place of its case name. For `...`, a map with `string` keys or an `entries` list, whose members are written among the record's. |
+| `tag`, `shorthand`, `fallback` | an object with the case's JSON name at key `tag`, merged with the payload record's members. A string when that member is the only one. |
+| `untagged` | the payload alone, or `null` |
+| `entries` | an object, one member per element, in list order |
+| `base64` | a string, the bytes in base64 (`schema.md` Base64) |
+
+Encoding fails where decoding the result would give another value:
+
+| Value | Code |
+| --- | --- |
+| a `...` member whose key is a JSON name of the record, or the variant's `tag` | `duplicate_key` |
+| a `fallback` case whose tag field holds another case's JSON name | `unrepresentable` |
+| an untagged `s64` or `u64` payload written as a string, where the variant has a case of class string | `unrepresentable` |
+| an untagged `f32` or `f64` payload that is NaN or infinite | `unrepresentable` |
+| an `entries` list, as a value or a `...` field, with a repeated key: the first entry repeating an earlier one | `duplicate_key` |
+
+## Errors
+
+An error is a code and the RFC 6901 pointer of the JSON value at fault. The root is `""`. A member's
+pointer ends in its key, JSON-unescaped and then RFC 6901-escaped: key `a/b~c` is `/a~1b~0c`. Where
+a member is at fault (`unknown_key`, `duplicate_key`, `bad_key`, a variant's case), the pointer is
+the member's. Where an object or array is at fault (`missing_field`, a missing tag, too few items),
+the pointer is that of the object or array. An encoding error has the pointer of the value being
+written.
+
+| Code | Decoding | Encoding |
+| --- | --- | --- |
+| `syntax` | not RFC 8259 JSON, or text after the value | |
+| `bad_utf8` | a string that is not UTF-8, or a lone surrogate escape | |
+| `too_large` | an input over 2^32 - 1 bytes, at `""`. A string or list over 2^28 - 1 bytes, or an arena that would pass 2^32 - 1 bytes, counting what decoding stages. | |
+| `depth_limit` | a value more than 64 levels deep (Documents) | |
+| `wrong_type` | a JSON value of the wrong class for the kind, or one with no untagged case of its class | |
+| `wrong_length` | a tuple, fixed-length list or variant object with the wrong item count, a `char` that is not one scalar, or a fixed-length `base64` list of another length | |
+| `out_of_range` | an integer or float outside its kind | |
+| `duplicate_key` | a repeated object key | see JSON mapping |
+| `duplicate_flag` | a repeated flag name | |
+| `unknown_key` | a member that no field takes, in a record without a `...` field | |
+| `unknown_case` | a variant, enum or tag case, or a flag, not of the type | |
+| `missing_field` | a field that is not an `option` and has no member, or an object without its tag | |
+| `bad_key` | a map key that is not its key kind's text. An integer key out of range is `out_of_range`. | |
+| `bad_base64` | a `base64` list's string that encoding would not write | |
+| `unrepresentable` | | a value with no JSON encoding (see Kinds, Options, JSON mapping) |

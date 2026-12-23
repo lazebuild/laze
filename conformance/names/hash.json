@@ -1,0 +1,11 @@
+{"cases": [
+{"key": "", "seed": 0, "hash": 0},
+{"key": "a", "seed": 0, "hash": 1296234225},
+{"key": "id", "seed": 0, "hash": 2341445977},
+{"key": "abc", "seed": 0, "hash": 3930078129},
+{"key": "name", "seed": 0, "hash": 3255579534},
+{"key": "$type", "seed": 0, "hash": 1459926417},
+{"key": "declarations", "seed": 7, "hash": 2352817807},
+{"key": "billingAddressPostalCode", "seed": 63, "hash": 1984194011},
+{"key": "ключ", "seed": 1, "hash": 3922389377}
+]}

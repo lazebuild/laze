@@ -1,0 +1,7 @@
+{"$schema":"laze:schema","$package":"conformance:stock",
+	"$use":{"money":"conformance:money"},
+	"code":"string",
+	"part":{"$type":"record","name":"string","price":"price"},
+	"parts":{"$type":"list","of":"part"},
+	"price":"money.amount"
+}

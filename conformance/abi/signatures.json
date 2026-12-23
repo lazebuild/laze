@@ -1,0 +1,140 @@
+{
+ "schema": "{\"$schema\":\"laze:schema\",\"$package\":\"example:sig@1.2.0\",\"$use\":{\"html\":\"laze:html\"},\"point\":{\"$type\":\"record\",\"x\":\"s32\",\"y\":\"s32\"},\"size\":{\"$type\":\"enum\",\"cases\":[\"small\",\"large\"]},\"bits\":{\"$type\":\"flags\",\"flags\":[\"a\",\"b\"]},\"name\":\"string\",\"allKinds\":{\"$type\":\"interface\",\"flag\":{\"$type\":\"func\",\"params\":{\"b\":\"bool\"},\"result\":\"bool\"},\"letter\":{\"$type\":\"func\",\"params\":{\"c\":\"char\"},\"result\":\"char\"},\"pick\":{\"$type\":\"func\",\"params\":{\"s\":\"size\",\"f\":\"bits\"},\"result\":\"size\"},\"small\":{\"$type\":\"func\",\"params\":{\"x\":\"s8\",\"y\":\"u16\"},\"result\":\"s32\"},\"big\":{\"$type\":\"func\",\"params\":{\"x\":\"s64\"},\"result\":\"u64\"},\"real\":{\"$type\":\"func\",\"params\":{\"x\":\"f32\"},\"result\":\"f64\"},\"getText\":{\"$type\":\"func\",\"params\":{\"s\":\"string\",\"n\":\"name\"},\"result\":\"string\"},\"page\":{\"$type\":\"func\",\"params\":{\"h\":\"html.html\",\"u\":\"html.url\",\"r\":\"html.resourceUrl\"},\"result\":\"html.html\"},\"data\":{\"$type\":\"func\",\"params\":{\"d\":{\"$type\":\"list\",\"of\":\"u8\"}},\"result\":{\"$type\":\"list\",\"of\":\"u8\"}},\"fixed\":{\"$type\":\"func\",\"params\":{\"d\":{\"$type\":\"list\",\"of\":\"u8\",\"len\":4}},\"result\":{\"$type\":\"list\",\"of\":\"u8\",\"len\":4}},\"move\":{\"$type\":\"func\",\"params\":{\"p\":\"point\",\"by\":\"s32\"},\"result\":\"point\"},\"reset\":\"func\",\"version\":\"string\",\"origin\":\"point\"}}",
+ "interface": "allKinds",
+ "module": "example:sig/all-kinds@1.2.0",
+ "cases": [
+  {
+   "member": "flag",
+   "export": "example:sig/all-kinds@1.2.0#flag",
+   "params": [
+    "i32"
+   ],
+   "result": "i32",
+   "memory": false
+  },
+  {
+   "member": "letter",
+   "export": "example:sig/all-kinds@1.2.0#letter",
+   "params": [
+    "i32"
+   ],
+   "result": "i32",
+   "memory": false
+  },
+  {
+   "member": "pick",
+   "export": "example:sig/all-kinds@1.2.0#pick",
+   "params": [
+    "i32",
+    "i32"
+   ],
+   "result": "i32",
+   "memory": false
+  },
+  {
+   "member": "small",
+   "export": "example:sig/all-kinds@1.2.0#small",
+   "params": [
+    "i32",
+    "i32"
+   ],
+   "result": "i32",
+   "memory": false
+  },
+  {
+   "member": "big",
+   "export": "example:sig/all-kinds@1.2.0#big",
+   "params": [
+    "i64"
+   ],
+   "result": "i64",
+   "memory": false
+  },
+  {
+   "member": "real",
+   "export": "example:sig/all-kinds@1.2.0#real",
+   "params": [
+    "f32"
+   ],
+   "result": "f64",
+   "memory": false
+  },
+  {
+   "member": "getText",
+   "export": "example:sig/all-kinds@1.2.0#get-text",
+   "params": [
+    "i32",
+    "i32",
+    "i32",
+    "i32"
+   ],
+   "result": "i32",
+   "memory": true
+  },
+  {
+   "member": "page",
+   "export": "example:sig/all-kinds@1.2.0#page",
+   "params": [
+    "i32",
+    "i32",
+    "i32",
+    "i32",
+    "i32",
+    "i32"
+   ],
+   "result": "i32",
+   "memory": true
+  },
+  {
+   "member": "data",
+   "export": "example:sig/all-kinds@1.2.0#data",
+   "params": [
+    "i32",
+    "i32"
+   ],
+   "result": "i32",
+   "memory": true
+  },
+  {
+   "member": "fixed",
+   "export": "example:sig/all-kinds@1.2.0#fixed",
+   "params": [
+    "i32",
+    "i32"
+   ],
+   "result": "i32",
+   "memory": true
+  },
+  {
+   "member": "move",
+   "export": "example:sig/all-kinds@1.2.0#move",
+   "params": [
+    "i32",
+    "i32",
+    "i32"
+   ],
+   "result": "i32",
+   "memory": true
+  },
+  {
+   "member": "reset",
+   "export": "example:sig/all-kinds@1.2.0#reset",
+   "params": [],
+   "memory": false
+  },
+  {
+   "member": "version",
+   "export": "example:sig/all-kinds@1.2.0#version",
+   "params": [],
+   "result": "i32",
+   "memory": true
+  },
+  {
+   "member": "origin",
+   "export": "example:sig/all-kinds@1.2.0#origin",
+   "params": [],
+   "result": "i32",
+   "memory": true
+  }
+ ]
+}

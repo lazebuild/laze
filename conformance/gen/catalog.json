@@ -1,0 +1,52 @@
+{
+  "$schema": "laze:schema",
+  "$package": "example:catalog",
+  "$use": { "html": "laze:html" },
+  "book": {
+    "$type": "record",
+    "$doc": "A book on sale.",
+    "title": "string",
+    "price": "u32",
+    "tags": { "$type": "list", "of": "string" }
+  },
+  "format": { "$type": "enum", "cases": ["paper", "ebook"] },
+  "shelf": { "$type": "flags", "flags": ["new", "sale"] },
+  "catalog": {
+    "$type": "interface",
+    "$doc": "The books a shop sells.",
+    "find": {
+      "$type": "func",
+      "$doc": "The book with the title `title`.",
+      "params": { "title": "string" },
+      "result": "book"
+    },
+    "count": {
+      "$type": "func",
+      "$doc": "How many books of a format are on the shelves.",
+      "params": { "format": "format", "shelf": "shelf", "inStock": "bool" },
+      "result": "u32"
+    },
+    "price": {
+      "$type": "func",
+      "params": { "book": "book" },
+      "result": "u64"
+    },
+    "blurb": {
+      "$type": "func",
+      "params": { "book": "book", "out": "html.html" },
+      "result": "html.html"
+    },
+    "cover": {
+      "$type": "func",
+      "params": { "data": { "$type": "list", "of": "u8" } },
+      "result": { "$type": "list", "of": "u8" }
+    },
+    "title": {
+      "$type": "func",
+      "params": { "book": "book" },
+      "result": "string"
+    },
+    "restock": { "$type": "func" },
+    "name": "string"
+  }
+}

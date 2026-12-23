@@ -1,0 +1,253 @@
+{
+  "$schema": "laze:schema",
+  "$package": "laze:lib",
+  "$use": { "meta": "laze:schema", "program": "laze:program" },
+  "linked": {
+    "$type": "record",
+    "$doc": "A compiled schema in a list of schemas.",
+    "file": {
+      "$type": "list",
+      "of": "u8",
+      "$doc": "Its `.laze` file, which holds its document, layout, program and hash (`bundle.md`)."
+    },
+    "imports": {
+      "$type": "list",
+      "of": "u32",
+      "$doc": "The place in the list of each schema that it imports, each before it."
+    }
+  },
+  "typeRef": {
+    "$type": "record",
+    "$doc": "A type of a list of schemas.",
+    "schema": { "$type": "u32", "$doc": "The place of its schema in the list." },
+    "index": { "$type": "u32", "$doc": "The index of its node in the schema's layout. That of a declared type is its index among the declarations." }
+  },
+  "decoded": {
+    "$type": "record",
+    "$doc": "A decoded value, as it lies in the caller's arena from `base` on.",
+    "off": { "$type": "u32", "$doc": "The value's offset in the arena." },
+    "tail": {
+      "$type": "list",
+      "of": "u8",
+      "$doc": "The bytes that decoding appends to the arena at `base`."
+    }
+  },
+  "jsonError": {
+    "$type": "record",
+    "$doc": "Why JSON text does not decode, or a value does not encode (`json.md` Errors).",
+    "code": { "$type": "string", "$doc": "The error's code, such as `duplicate_key`." },
+    "offset": { "$type": "u32", "$doc": "Where in the text, or the value, it is." },
+    "pointer": { "$type": "string", "$doc": "The RFC 6901 pointer of the JSON value at fault." }
+  },
+  "decodeResult": { "$type": "result", "ok": "decoded", "error": "jsonError" },
+  "layoutError": {
+    "$type": "record",
+    "$doc": "Why bytes are not a valid value (`layout.md` Validation).",
+    "code": { "$type": "string", "$doc": "The error's code, such as `out_of_bounds`." },
+    "offset": { "$type": "u32", "$doc": "Where in the bytes it is." }
+  },
+  "resolveError": {
+    "$type": "record",
+    "$doc": "Why a build fails (`schema.md` Errors).",
+    "package": { "$type": "string", "$doc": "The package name of the document at fault." },
+    "code": { "$type": "string", "$doc": "The error's code, such as `load`." },
+    "pointer": { "$type": "string", "$doc": "The RFC 6901 pointer of the value at fault in the document." },
+    "message": { "$type": "string", "$doc": "What the code leaves out, or empty." }
+  },
+  "violation": {
+    "$type": "record",
+    "$doc": "A value that breaks a rule (`rules.md` Checking).",
+    "rule": { "$type": "string", "$doc": "The rule's id." },
+    "message": { "$type": "string", "$doc": "The rule's message." },
+    "path": { "$type": "string", "$doc": "Where in the value, such as `/author/0/givenName`." }
+  },
+  "link": {
+    "$type": "record",
+    "$doc": "Where the generated code of a package is, which a run does not write.",
+    "package": { "$type": "string", "$doc": "The package's name, with or without its version." },
+    "location": {
+      "$type": "string",
+      "$doc": "Where its code is, in the generator's terms, such as a Rust path."
+    }
+  },
+  "param": {
+    "$type": "record",
+    "$doc": "A value of the generator's interface `params`.",
+    "name": "string",
+    "value": "string"
+  },
+  "sourceFile": {
+    "$type": "record",
+    "$doc": "A template file of a set.",
+    "label": { "$type": "string", "$doc": "Its label, such as its path in the set, which an error names." },
+    "text": "string"
+  },
+  "mode": {
+    "$type": "enum",
+    "$doc": "What a template set writes (`template.md` Sets).",
+    "cases": ["text", "html"]
+  },
+  "severity": {
+    "$type": "enum",
+    "$doc": "How serious a diagnostic is: an error, which keeps a set from compiling, or a warning.",
+    "cases": ["error", "warning"]
+  },
+  "diagnostic": {
+    "$type": "record",
+    "$doc": "An error or a warning in a template set (`template.md` Errors).",
+    "severity": "severity",
+    "label": { "$type": "string", "$doc": "The file it is in, or empty." },
+    "line": { "$type": "u32", "$doc": "The line, from 1, or 0." },
+    "col": { "$type": "u32", "$doc": "The column, from 1, or 0." },
+    "message": "string"
+  },
+  "templateError": {
+    "$type": "record",
+    "$doc": "Why a generator fails (`template.md` Errors).",
+    "label": { "$type": "string", "$doc": "The file at fault, or empty." },
+    "line": { "$type": "u32", "$doc": "The line, from 1, or 0." },
+    "col": { "$type": "u32", "$doc": "The column, from 1, or 0." },
+    "message": "string"
+  },
+  "generated": {
+    "$type": "record",
+    "$doc": "Where a host writes what `generate` gives, in the directory of the package's code.",
+    "path": { "$type": "string", "$doc": "The path of the code, which never leads out of the directory." },
+    "embed": {
+      "$type": "option",
+      "of": "string",
+      "$doc": "The path of the package's `.laze` file, if the code reads it."
+    }
+  },
+  "schemas": {
+    "$type": "interface",
+    "$doc": "Builds packages from their documents (`schema.md` Build).",
+    "build": {
+      "$type": "func",
+      "$doc": "The schemas of `roots`, each compiled against `uses` and the built-in packages, and each built-in package they use: each after those it imports. Writes the error it finds to `diagnostics`, and then fails.",
+      "params": {
+        "roots": { "$type": "list", "of": "meta.schema" },
+        "uses": { "$type": "list", "of": "meta.schema" },
+        "diagnostics": { "$type": "sink", "of": "resolveError" }
+      },
+      "result": { "$type": "result", "ok": { "$type": "list", "of": "linked" } }
+    }
+  },
+  "templates": {
+    "$type": "interface",
+    "$doc": "Compiles template sets and runs generators (`template.md`).",
+    "compile": {
+      "$type": "func",
+      "$doc": "The program of the set in `mode` of the package at `package` of `schemas`, from its `sources`. Writes each error to `diagnostics`, or each warning of a set without errors, and fails if there was an error.",
+      "params": {
+        "schemas": { "$type": "list", "of": "linked" },
+        "package": "u32",
+        "mode": "mode",
+        "sources": { "$type": "list", "of": "sourceFile" },
+        "diagnostics": { "$type": "sink", "of": "diagnostic" }
+      },
+      "result": { "$type": "result", "ok": "program.program" }
+    },
+    "generate": {
+      "$type": "func",
+      "$doc": "Writes the code of the package at `target` of `schemas` to `code`, through the set `generator`, and gives where the host writes it (`abi.md` liblaze).",
+      "params": {
+        "generator": "program.program",
+        "schemas": { "$type": "list", "of": "linked" },
+        "target": "u32",
+        "links": { "$type": "list", "of": "link" },
+        "params": { "$type": "list", "of": "param" },
+        "code": { "$type": "sink", "of": "u8" }
+      },
+      "result": { "$type": "result", "ok": "generated", "error": "templateError" }
+    }
+  },
+  "values": {
+    "$type": "interface",
+    "$doc": "Validates and checks values in memory.",
+    "validate": {
+      "$type": "func",
+      "$doc": "The bytes of the regions of the value of `type` at `offset` of `memory`, if it is valid (`layout.md` Validation).",
+      "params": {
+        "schemas": { "$type": "list", "of": "linked" },
+        "type": "typeRef",
+        "memory": { "$type": "list", "of": "u8" },
+        "offset": "u32"
+      },
+      "result": { "$type": "result", "ok": "u32", "error": "layoutError" }
+    },
+    "check": {
+      "$type": "func",
+      "$doc": "Writes each violation of the rules of `type` by the value at `offset` of `memory` to `violations`, in order (`rules.md`). Fails if the value is not valid.",
+      "params": {
+        "schemas": { "$type": "list", "of": "linked" },
+        "type": "typeRef",
+        "memory": { "$type": "list", "of": "u8" },
+        "offset": "u32",
+        "violations": { "$type": "sink", "of": "violation" }
+      },
+      "result": { "$type": "result", "error": "layoutError" }
+    }
+  },
+  "json": {
+    "$type": "interface",
+    "$doc": "Decodes and encodes values as JSON (`json.md`).",
+    "decode": {
+      "$type": "func",
+      "$doc": "The value of `type` of the JSON `text`, decoded into an arena that holds `base` bytes, and at most `max`.",
+      "params": {
+        "schemas": { "$type": "list", "of": "linked" },
+        "type": "typeRef",
+        "text": { "$type": "list", "of": "u8" },
+        "base": "u32",
+        "max": "u32"
+      },
+      "result": "decodeResult"
+    },
+    "decodeFrom": {
+      "$type": "func",
+      "$doc": "The value of `type` of the JSON that `text` gives, decoded as `decode` does.",
+      "params": {
+        "schemas": { "$type": "list", "of": "linked" },
+        "type": "typeRef",
+        "text": { "$type": "source", "of": "u8" },
+        "base": "u32",
+        "max": "u32"
+      },
+      "result": "decodeResult"
+    },
+    "encode": {
+      "$type": "func",
+      "$doc": "The value of `type` at `offset` of `memory` as JSON text. Fails if the value is not valid.",
+      "params": {
+        "schemas": { "$type": "list", "of": "linked" },
+        "type": "typeRef",
+        "memory": { "$type": "list", "of": "u8" },
+        "offset": "u32"
+      },
+      "result": { "$type": "result", "ok": { "$type": "list", "of": "u8" }, "error": "jsonError" }
+    },
+    "encodeTo": {
+      "$type": "func",
+      "$doc": "Writes the value of `type` at `offset` of `memory` to `text` as JSON, as `encode` gives it. Fails if the value is not valid.",
+      "params": {
+        "schemas": { "$type": "list", "of": "linked" },
+        "type": "typeRef",
+        "memory": { "$type": "list", "of": "u8" },
+        "offset": "u32",
+        "text": { "$type": "sink", "of": "u8" }
+      },
+      "result": { "$type": "result", "error": "jsonError" }
+    }
+  },
+  "runtime": {
+    "$type": "world",
+    "$doc": "What a program needs to run: `liblaze.wasm`.",
+    "exports": ["values", "json"]
+  },
+  "compiler": {
+    "$type": "world",
+    "$doc": "What builds a program: `liblazec.wasm`.",
+    "exports": ["values", "json", "schemas", "templates"]
+  }
+}

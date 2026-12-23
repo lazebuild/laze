@@ -1,0 +1,7 @@
+{"bundles":[],"cases":[
+{"name":"shorter than 8 bytes","file":"4c415a450600","error":{"code":"bad_header"}},
+{"name":"wrong magic","file":"4c415a58010000000000000000000000000000000000000000000000000000000000000000000000","error":{"code":"bad_header"}},
+{"name":"wrong version","file":"4c415a45050000000000000000000000000000000000000000000000000000000000000000000000","error":{"code":"bad_header"}},
+{"name":"a program's file","file":"4c415a45020002000000000000000000000000000000000000000000","error":{"code":"bad_header"}},
+{"name":"a compiled schema without its parts","file":"4c415a45020001000000000000000000000000000000000000000000","error":{"code":"null_box"}}
+]}

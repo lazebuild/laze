@@ -1,0 +1,11 @@
+[package]
+name = "bookstore"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[features]
+guest = ["laze/guest"]
+
+[dependencies]
+laze = { workspace = true }

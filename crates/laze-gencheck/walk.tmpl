@@ -1,0 +1,110 @@
+{% define path %}walk.rs{% end %}
+{% define main %}
+// Walkers over the views templates/rust generated in the parent module, for
+// tests/corpus.rs. Rendered with templates/rust's defines, in place of its main.tmpl.
+
+#[allow(unused_imports)]
+use super::*;
+use crate::Out;
+    {% for i, t in gen.input.layout.types %}
+        {% if !(t.kind in ["rule", "interface", "world"]) && !gen.input.nodes[i].entry %}
+            {% let path = gen.input.nodes[i].path %}
+            {% let cn = gen.input.nodes[i].names %}
+
+{{ complex("", rtype(i, path, true)) }}pub fn n{{ i }}{{ haslt(i) != "" ? "<'a>" : "" }}(x: {{ rtype(i, path, true) }}, o: &mut Out) {
+            {% if has(t.shape.base) %}
+    n{{ gen.input.nodes[i].end }}(x, o);
+            {% else %}
+                {% if gen.input.nodes[i].loops %}
+    let x = x.get();
+                {% end %}
+                {% if t.kind in ["f32", "f64"] %}
+    o.n(x.to_bits());
+                {% elif t.kind == "char" %}
+    o.n(x as u32);
+                {% elif prim(i) != "" %}
+    o.n(x);
+                {% elif t.kind == "string" %}
+    o.s(x.bytes());
+                {% elif t.kind == "list" %}
+    o.open();
+    for e in x.iter() {
+        n{{ t.shape.elem.type }}(e, o);
+    }
+    o.close();
+                {% elif t.kind == "option" %}
+    match x.get() {
+        Some(e) => {
+            o.n("some");
+            n{{ t.shape.elem.type }}(e, o);
+        }
+        None => o.n("none"),
+    }
+                {% elif t.kind == "box" %}
+    n{{ t.shape.elem.type }}(x.get(), o);
+                {% elif t.kind == "map" %}
+                    {% let e = gen.input.layout.types[int(t.shape.elem.type)] %}
+    o.open();
+    for p in x.iter() {
+        o.open();
+        n{{ e.shape.record.fields[0].type }}(p.key(), o);
+        n{{ e.shape.record.fields[1].type }}(p.value(), o);
+        o.close();
+    }
+    o.close();
+                {% elif t.kind in ["record", "tuple"] %}
+    o.open();
+                    {% for j, f in t.shape.record.fields %}
+    n{{ f.type }}(x.{{ fname(cn[j]) }}(), o);
+                    {% end %}
+    o.close();
+                {% elif t.kind == "flags" %}
+                    {% for f in cn %}
+    o.n(x.{{ fname(f) }}());
+                    {% end %}
+                {% elif t.kind == "enum" %}
+    o.n(x as u32);
+                {% else %}
+                    {% let of = t.kind == "result"
+                        ? ["Ok", "Err"]
+                        : cn.map(x, derived(ty(i, path, "", true), "Case") + "::" + vname(x)) %}
+    match x.{{ t.kind == "result" ? "get" : "case" }}() {
+                    {% for j, c in t.shape.variant.cases %}
+                        {% if c.hasValue() %}
+        {{ of[j] }}(p) => {
+            o.n({{ j }});
+            n{{ c.value() }}(p, o);
+        }
+                        {% else %}
+        {{ of[j] }}{{ t.kind == "result" ? "(())" : "" }} => o.n({{ j }}),
+                        {% end %}
+                    {% end %}
+    }
+                {% end %}
+            {% end %}
+}
+        {% end %}
+    {% end %}
+    {% for i, k in gen.input.schema.declarations.map(k, k) %}
+        {% if !(gen.input.layout.types[i].kind in ["rule", "interface", "world"]) %}
+            {% let ty = "TYPE_" + words(k).upperAscii() %}
+
+pub fn v{{ i }}(mem: &[u8], off: u32) -> Result<(), view::ValidateError> {
+    {{ ty }}.validate(&mut view::Arena::new(), view::View { mem, off }).map(drop)
+}
+
+pub fn w{{ i }}(mem: &[u8], off: u32, o: &mut Out) {
+    {{ ty }}.validate(&mut view::Arena::new(), view::View { mem, off }).unwrap();
+    n{{ i }}(view::Elem::of(view::View { mem, off }), o);
+}
+
+pub fn c{{ i }}(mem: &[u8], off: u32) -> (std::vec::Vec<u8>, u32) {
+    {{ ty }}.validate(&mut view::Arena::new(), view::View { mem, off }).unwrap();
+    let x = <{{ tname(k) }} as view::Elem>::of(view::View { mem, off });
+    let mut a = view::Arena::new();
+    let r = a.copy(x).unwrap();
+    (a.into_vec(), r.off())
+}
+        {% end %}
+    {% end %}
+{% end %}

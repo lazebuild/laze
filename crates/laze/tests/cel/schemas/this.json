@@ -1,0 +1,1 @@
+{"$schema":"laze:schema","$package":"example:case","this":{"$type":"record","t":{"$type":"record","x":"s32"},"n":"s32"},"two":{"$type":"record","p":{"$type":"record","x":"s32"},"q":{"$type":"record","y":"string","x":"string"}}}

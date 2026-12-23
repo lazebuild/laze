@@ -1,0 +1,14 @@
+{
+"schemas": {"deep": "schemas/deep.json"},
+"sets": {
+"texts": {"mode": "text", "package": {"$schema": "laze:schema", "$package": "conformance:texts", "$use": {"deep": "conformance:deep"}, "page": {"$type": "interface", "main": {"$type": "func", "params": {"y": "deep.texts", "out": {"$type": "sink", "of": "u8"}}}}, "web": {"$type": "world", "exports": ["page"]}}, "sources": {"main.tmpl": "{% define main %}{% for x in y %}{{ x }}{% end %}{% end %}"}},
+"notes": {"mode": "text", "package": {"$schema": "laze:schema", "$package": "conformance:notes", "$use": {"deep": "conformance:deep"}, "page": {"$type": "interface", "main": {"$type": "func", "params": {"y": "deep.notes", "out": {"$type": "sink", "of": "u8"}}}}, "web": {"$type": "world", "exports": ["page"]}}, "sources": {"main.tmpl": "{% define main %}{{ y['a'] }}{% end %}"}},
+"links": {"mode": "text", "package": {"$schema": "laze:schema", "$package": "conformance:links", "$use": {"deep": "conformance:deep"}, "page": {"$type": "interface", "main": {"$type": "func", "params": {"y": "deep.links", "out": {"$type": "sink", "of": "u8"}}}}, "web": {"$type": "world", "exports": ["page"]}}, "sources": {"main.tmpl": "{% define main %}{{ size(y) }}{% end %}"}}
+},
+"cases": [
+{"name": "a list in 61 boxes as an argument", "set": "texts", "func": "page.main", "args": [["<a>", "b"]], "output": "<a>b", "steps": 136, "bytes": 8},
+{"name": "an empty list in 61 boxes as an argument", "set": "texts", "func": "page.main", "args": [[]], "output": "", "steps": 6, "bytes": 8},
+{"name": "a map in 61 boxes as an argument", "set": "notes", "func": "page.main", "args": [{"a": "x"}], "output": "x", "steps": 69, "bytes": 8},
+{"name": "refused: a param of a list of a type that contains itself", "set": "links", "func": "page.main", "error": "page.main: its type nests too deeply for a template"}
+]
+}

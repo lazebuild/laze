@@ -1,1 +1,237 @@
-# laze
+<div align="center">
+
+<img src="https://laze.build/laze.svg" alt="Laze" width="96">
+
+# Laze
+
+**Bounded, typed values, read and written in place.**
+
+[Website](https://laze.build) · [Get started](#get-started) · [Reference](https://docs.rs/lazebuild) · [Specification](https://github.com/lazebuild/laze/tree/main/spec) · [Examples](https://github.com/lazebuild/laze/tree/main/examples)
+
+</div>
+
+Laze keeps the values of a request in an arena, a buffer with a byte limit. A schema gives their types
+and their rules, and generated code reads and writes each field where it is. A value decoded from JSON is
+checked, rendered as HTML and passed to a Wasm guest as the bytes that it is, without a conversion.
+
+This repository has the specification, the library for Rust and the `laze` tool. Laze is also a library for
+[Go](https://github.com/lazebuild/laze-go), [TypeScript](https://github.com/lazebuild/laze-es) and
+[Swift](https://github.com/lazebuild/laze-swift), and for Wasm guests in
+[Zig](https://github.com/lazebuild/laze-zig).
+
+## Get started
+
+Add the library to your crate, and install the tool:
+
+```sh
+cargo add lazebuild          # `laze` in Rust code
+cargo install lazebuild-cli  # the command `laze`
+```
+
+Describe your types in `schema.json`:
+
+```json
+{
+  "$schema": "laze:schema",
+  "$package": "example:hello",
+  "user": {
+    "$type": "record",
+    "name": { "$type": "string", "$rules": ["required", "maxLength(32)"] }
+  },
+  "reply": {
+    "$type": "record",
+    "greeting": "string"
+  },
+  "greeter": {
+    "$type": "interface",
+    "greet": { "$type": "func", "params": { "who": "user" }, "result": "reply" }
+  },
+  "guest": { "$type": "world", "exports": ["greeter"] }
+}
+```
+
+Generate their Rust code, the module `src/hello.rs`, with the templates of the version that your crate uses:
+
+```sh
+templates=$(cargo metadata --format-version 1 | jq -r '.packages[] |
+  select(.name == "lazebuild").manifest_path | sub("Cargo.toml$"; "templates/rust")')
+laze gen -t "$templates" -o src schema.json
+```
+
+Then decode a user, check it, and encode a reply:
+
+```rust
+#[allow(dead_code)]
+mod hello;
+
+use std::error::Error;
+
+use hello::{Reply, UserRef, TYPE_REPLY, TYPE_USER};
+use laze::values::Rules;
+use laze::view::Arena;
+use laze::{json, Budget};
+
+fn main() -> Result<(), Box<dyn Error>> {
+    let rules = Rules::new(TYPE_USER)?;
+    let reply = greet(&rules, br#"{"name": "Ada"}"#)?;
+    println!("{reply}"); // {"greeting":"Hello, Ada"}
+    Ok(())
+}
+
+fn greet(rules: &Rules, request: &[u8]) -> Result<String, Box<dyn Error>> {
+    // A server keeps these for each thread.
+    let (mut input, mut out, mut work) = (Arena::new(), Arena::new(), Arena::new());
+
+    // Decode the JSON into an arena.
+    let offset = json::decode(TYPE_USER, request, &mut input)?;
+    let user: UserRef = input.ref_at(offset);
+    let user = input.get(user);
+
+    // Check the rules of the schema.
+    let mut broken = None;
+    rules.check(&mut work, user.0, &mut |violation| {
+        broken = Some(format!("{}: {}", violation.path(), violation.message()));
+        Ok(())
+    }, Budget::Untrusted)?;
+    if let Some(message) = broken {
+        return Err(message.into());
+    }
+
+    // Build the reply. Allocate what a field points to, then set the field.
+    let reply = out.alloc::<Reply>()?;
+    let greeting = out.alloc_str(&format!("Hello, {}", user.name()))?;
+    out.at(reply).set_greeting(greeting);
+
+    let mut text = Vec::new();
+    json::encode(&mut work, TYPE_REPLY, out.get(reply).0, &mut text)?;
+    Ok(String::from_utf8(text)?)
+}
+```
+
+A user without a name fails with `/name: value is required`. While you build a value, only an allocation can
+fail, when its arena is full. `Arena::with_max(1 << 20)` holds at most 1 MiB, which bounds what a request can
+take.
+
+## Lists
+
+A list is allocated and then set, as a string is. `Arena::build` makes one of a length that is not known yet:
+
+```rust
+let authors = arena.alloc_list::<Author>(2)?;
+for (i, name) in (0..).zip(["Pratchett", "Gaiman"]) {
+    let name = arena.alloc_str(name)?;
+    arena.at(authors.at(i)).set_family_name(name);
+}
+arena.at(book).set_authors(authors);
+
+for author in arena.get(book).authors() {
+    println!("{}", author.family_name());
+}
+```
+
+[Generated Rust](https://github.com/lazebuild/laze/blob/main/crates/laze/templates/rust/README.md) has every type
+of a schema, and how to read and write it.
+
+## Interfaces
+
+A schema declares funcs too, in interfaces. For `greeter`, the generated code has the trait `Greeter`, which
+your code implements, and `GreeterClient`, which calls any implementation of it:
+
+```rust
+struct Host;
+
+impl Greeter for Host {
+    fn greet(&self, who: User<'_>, out: &mut Arena, result: Ref<Reply<'static>>) -> Result<(), CallError> {
+        let greeting = out.alloc_str(&format!("Hello, {}", who.name()))?;
+        out.at(result).set_greeting(greeting);
+        Ok(())
+    }
+}
+```
+
+```rust
+let host = implement_greeter(&Host);
+let client = GreeterClient::new(&host)?;
+let mut call = Call::new(&mut out); // reused for each call
+let reply = client.greet(user, &mut call)?;
+```
+
+The caller does not know what runs the func. It is host code here, and it may be a template or a Wasm guest.
+
+## Templates
+
+A template is a func of an interface whose code is text with expressions:
+
+```html
+{% define home %}
+<h1>{{ reply.greeting }}</h1>
+{% end %}
+```
+
+`laze compile` checks a set of templates against the schema that declares their funcs, and writes them to one
+file, which a program loads:
+
+```sh
+laze compile --html -t templates -use schema.json -o pages.laze
+```
+
+```rust
+let set = Set::load(FILE, &[pages::PACKAGE])?;
+let instance = Instance::new(&set, &[])?;
+let export = instance.export("pages").expect("an export of the set's world");
+let pages = PagesClient::new(&export)?;
+
+pages.home(reply, &mut page, &mut reports, &mut call)?; // <h1>Hello, Ada</h1>
+```
+
+A set of HTML templates escapes each value for its place in the page. A render that takes too many steps or
+too much memory stops at a limit.
+[`examples/pages`](https://github.com/lazebuild/laze/tree/main/examples/pages) is the whole program. `laze gen`
+runs templates too, so a set of your own can generate any code from a schema.
+
+## Wasm guests
+
+A guest serves the interfaces that a world exports. With the feature `guest`, the generated code has a macro
+that exports them:
+
+```rust
+hello::export_guest!(Host);
+```
+
+A host calls the guest with the same `GreeterClient`. The library has no Wasm engine, so a host brings its own.
+[`examples/bookstore`](https://github.com/lazebuild/laze/tree/main/examples/bookstore) has a guest and a host
+on wasmtime.
+
+## Documentation
+
+- [docs.rs/lazebuild](https://docs.rs/lazebuild): the library, with an example of each step, schemas that a
+  program reads at run time among them
+- [Generated Rust](https://github.com/lazebuild/laze/blob/main/crates/laze/templates/rust/README.md): what
+  `laze gen` writes for each type
+- [The tool](https://github.com/lazebuild/laze/blob/main/crates/laze-cli/README.md): `laze gen`, `laze check`
+  and `laze compile`
+- [Templates](https://github.com/lazebuild/laze/blob/main/crates/laze/docs/template.md) and
+  [their expressions](https://github.com/lazebuild/laze/blob/main/crates/laze/docs/cel.md)
+
+The specification has a file for each part:
+[schemas](https://github.com/lazebuild/laze/blob/main/spec/schema.md),
+[the layout of a value](https://github.com/lazebuild/laze/blob/main/spec/layout.md),
+[JSON](https://github.com/lazebuild/laze/blob/main/spec/json.md),
+[rules](https://github.com/lazebuild/laze/blob/main/spec/rules.md),
+[templates](https://github.com/lazebuild/laze/blob/main/spec/template.md),
+[interfaces](https://github.com/lazebuild/laze/blob/main/spec/interface.md),
+[Wasm calls](https://github.com/lazebuild/laze/blob/main/spec/abi.md),
+[compiled programs](https://github.com/lazebuild/laze/blob/main/spec/program.md) and
+[the `.laze` file](https://github.com/lazebuild/laze/blob/main/spec/bundle.md).
+
+## Contributing
+
+`cargo test --workspace` runs the tests.
+[`CONTRIBUTING.md`](https://github.com/lazebuild/laze/blob/main/CONTRIBUTING.md) has the parts of this
+repository, the builds of the libraries and of a release, and how to change a built-in schema.
+
+## License
+
+[MIT](https://github.com/lazebuild/laze/blob/main/LICENSE).
+[`LICENSE-THIRD-PARTY`](https://github.com/lazebuild/laze/blob/main/LICENSE-THIRD-PARTY) has the licenses of
+the parts that come from other projects.

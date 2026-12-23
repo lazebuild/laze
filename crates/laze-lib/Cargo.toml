@@ -1,0 +1,25 @@
+[package]
+name = "laze-lib"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "laze-lib: the interfaces of laze:lib run in the core, as liblaze.a, liblaze.wasm and liblazec.wasm"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[dependencies]
+laze = { package = "lazebuild", path = "../laze" }
+laze-cli = { package = "lazebuild-cli", path = "../laze-cli" }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+laze = { package = "lazebuild", path = "../laze", features = ["guest"] }
+
+[features]
+# The world compiler, for liblazec.wasm. Without it the wasm guest is the world runtime.
+compiler = []
+
+[build-dependencies]
+laze-cli = { package = "lazebuild-cli", path = "../laze-cli" }

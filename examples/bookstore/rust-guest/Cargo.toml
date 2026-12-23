@@ -1,0 +1,13 @@
+[package]
+name = "bookstore-rust-guest"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+name = "bookstore_rust"
+crate-type = ["cdylib"]
+
+[dependencies]
+bookstore = { path = "../gen/rust", features = ["guest"] }
+laze = { workspace = true }

@@ -1,0 +1,30 @@
+{
+  "$schema": "laze:schema",
+  "$package": "laze:html",
+
+  "html": {
+    "$type": "trusted",
+    "$doc": "HTML that starts and ends in element content, safe to write into a page as it is."
+  },
+  "url": {
+    "$type": "trusted",
+    "$doc": "A URL that is safe to navigate to."
+  },
+  "resourceUrl": {
+    "$type": "trusted",
+    "$doc": "A URL that the application controls, which it may load as code."
+  },
+  "report": {
+    "$type": "record",
+    "$doc": "A hole whose value a filter replaced. The render went on with the filter's placeholder in its place.",
+    "label": { "$type": "string", "$doc": "The label of the hole's source." },
+    "line": { "$type": "u32", "$doc": "The hole's line, from 1." },
+    "col": { "$type": "u32", "$doc": "The hole's byte in its line, from 1." },
+    "filter": { "$type": "filter", "$doc": "The filter that replaced its value." }
+  },
+  "filter": {
+    "$type": "enum",
+    "$doc": "A filter that a hole's value may pass through: `url` writes a URL with another scheme than `http`, `https`, `mailto` or `tel` as `about:invalid#laze`, at the start of a URL attribute, and `resourceComponent` writes a value other than `[A-Za-z0-9._~-]*` without a leading dot as `laze-invalid`, in a resource URL after its start.",
+    "cases": ["url", "resourceComponent"]
+  }
+}

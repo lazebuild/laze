@@ -1,0 +1,16 @@
+[package]
+name = "bookstore-rust-host"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+anyhow = "1"
+bookstore = { path = "../gen/rust" }
+laze = { workspace = true, features = ["std", "runtime"] }
+wasmtime = "43"
+wasmtime-wasi = "43"
+
+[dev-dependencies]
+laze = { workspace = true, features = ["compile"] }
+laze-lib = { path = "../../../crates/laze-lib" }

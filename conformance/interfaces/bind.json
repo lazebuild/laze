@@ -1,0 +1,125 @@
+{
+  "schemas": [
+    "{\"$schema\":\"laze:schema\",\"$package\":\"example:shop@1.0.0\",\"shop\":{\"$type\":\"interface\",\"get\":{\"$type\":\"func\",\"params\":{\"id\":\"u32\"},\"result\":\"string\"},\"put\":{\"$type\":\"func\",\"params\":{\"id\":\"u32\",\"name\":\"string\"}}}}",
+    "{\"$schema\":\"laze:schema\",\"$package\":\"example:shop@1.2.0\",\"shop\":{\"$type\":\"interface\",\"count\":{\"$type\":\"func\",\"result\":\"u32\"},\"get\":{\"$type\":\"func\",\"params\":{\"id\":\"u32\"},\"result\":\"string\"},\"put\":{\"$type\":\"func\",\"params\":{\"id\":\"u32\",\"name\":\"string\"}}}}",
+    "{\"$schema\":\"laze:schema\",\"$package\":\"example:shop@2.0.0\",\"shop\":{\"$type\":\"interface\",\"get\":{\"$type\":\"func\",\"params\":{\"id\":\"u64\"},\"result\":\"string\"},\"put\":{\"$type\":\"func\",\"params\":{\"id\":\"u32\",\"name\":\"string\"}}}}",
+    "{\"$schema\":\"laze:schema\",\"$package\":\"example:shop@2.1.0\",\"shop\":{\"$type\":\"interface\",\"get\":{\"$type\":\"func\",\"params\":{\"id\":\"u32\"},\"result\":\"string\"},\"put\":{\"$type\":\"func\",\"params\":{\"id\":\"u32\",\"name\":\"string\"}}}}",
+    "{\"$schema\":\"laze:schema\",\"$package\":\"example:other\",\"log\":{\"$type\":\"interface\",\"write\":{\"$type\":\"func\",\"params\":{\"line\":\"string\"}}}}"
+  ],
+  "cases": [
+    {
+      "name": "an import takes the implementation of its interface",
+      "imports": [
+        { "schema": 0, "interface": "shop", "members": ["put", "get"] }
+      ],
+      "given": [{ "schema": 0, "interface": "shop" }],
+      "bound": [[1, 0]]
+    },
+    {
+      "name": "an import takes an implementation of a later version, whose members it finds by name",
+      "imports": [
+        { "schema": 0, "interface": "shop", "members": ["put", "get"] }
+      ],
+      "given": [{ "schema": 1, "interface": "shop" }],
+      "bound": [[2, 1]]
+    },
+    {
+      "name": "two imports, each of which takes its own implementation",
+      "imports": [
+        { "schema": 4, "interface": "log", "members": ["write"] },
+        { "schema": 0, "interface": "shop", "members": ["get"] }
+      ],
+      "given": [
+        { "schema": 0, "interface": "shop" },
+        { "schema": 4, "interface": "log" }
+      ],
+      "bound": [[0], [0]]
+    },
+    {
+      "name": "no implementation",
+      "imports": [{ "schema": 0, "interface": "shop", "members": ["get"] }],
+      "given": [{ "schema": 4, "interface": "log" }],
+      "error": {
+        "code": "missing_interface",
+        "package": "example:shop@1.0.0",
+        "interface": "shop"
+      }
+    },
+    {
+      "name": "an implementation of another compatibility line",
+      "imports": [{ "schema": 0, "interface": "shop", "members": ["put"] }],
+      "given": [{ "schema": 2, "interface": "shop" }],
+      "error": {
+        "code": "missing_interface",
+        "package": "example:shop@1.0.0",
+        "interface": "shop"
+      }
+    },
+    {
+      "name": "two implementations of one interface",
+      "imports": [{ "schema": 0, "interface": "shop", "members": ["get"] }],
+      "given": [
+        { "schema": 0, "interface": "shop" },
+        { "schema": 1, "interface": "shop" }
+      ],
+      "error": {
+        "code": "duplicate_interface",
+        "package": "example:shop@1.0.0",
+        "interface": "shop"
+      }
+    },
+    {
+      "name": "an implementation that no import takes",
+      "imports": [{ "schema": 0, "interface": "shop", "members": ["get"] }],
+      "given": [
+        { "schema": 0, "interface": "shop" },
+        { "schema": 4, "interface": "log" }
+      ],
+      "error": {
+        "code": "unused_interface",
+        "package": "example:other",
+        "interface": "log"
+      }
+    },
+    {
+      "name": "a member that an earlier version lacks",
+      "imports": [{ "schema": 1, "interface": "shop", "members": ["count"] }],
+      "given": [{ "schema": 0, "interface": "shop" }],
+      "error": {
+        "code": "missing_func",
+        "package": "example:shop@1.2.0",
+        "interface": "shop",
+        "member": "count"
+      }
+    },
+    {
+      "name": "a member of another func hash",
+      "imports": [
+        { "schema": 2, "interface": "shop", "members": ["put", "get"] }
+      ],
+      "given": [{ "schema": 3, "interface": "shop" }],
+      "error": {
+        "code": "incompatible_func",
+        "package": "example:shop@2.0.0",
+        "interface": "shop",
+        "member": "get"
+      }
+    },
+    {
+      "name": "an implementation of height 15",
+      "imports": [{ "schema": 0, "interface": "shop", "members": ["get"] }],
+      "given": [{ "schema": 0, "interface": "shop", "height": 15 }],
+      "bound": [[0]]
+    },
+    {
+      "name": "an implementation of height 16",
+      "imports": [{ "schema": 0, "interface": "shop", "members": ["get"] }],
+      "given": [{ "schema": 0, "interface": "shop", "height": 16 }],
+      "error": {
+        "code": "instance_height",
+        "package": "example:shop@1.0.0",
+        "interface": "shop"
+      }
+    }
+  ]
+}

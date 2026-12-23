@@ -1,0 +1,42 @@
+[package]
+name = "lazebuild"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Bounded, typed values, read and written in place"
+readme = "../../README.md"
+autobenches = false
+# They read `conformance/` of the repository.
+exclude = ["tests"]
+
+[lib]
+name = "laze"
+
+[features]
+default = ["std", "compile", "runtime", "json"]
+std = []
+json = []
+runtime = ["json"]
+compile = ["std", "runtime", "json"]
+guest = ["std"]
+
+[dev-dependencies]
+html5ever = "0.27"
+markup5ever_rcdom = "0.3"
+
+[[bench]]
+name = "json"
+harness = false
+
+[[bench]]
+name = "validate"
+harness = false
+
+[[bench]]
+name = "rules"
+harness = false
+
+[[bench]]
+name = "template"
+harness = false

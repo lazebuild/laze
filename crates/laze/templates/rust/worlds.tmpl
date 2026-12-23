@@ -1,0 +1,119 @@
+{# The guest code of a schema's worlds (laze spec/abi.md): per world, a macro that writes the
+   exports and imports of a wasm guest over laze::wasm::guest. README.md has the rules. #}
+{% define worlds() %}
+    {% for w in gen.input.worlds %}
+
+/// Writes the wasm exports and imports of the world `{{ w.name }}`, for a guest built for
+/// `wasm32-wasip1` (laze `spec/abi.md`). `$host` implements the trait of each interface that the
+/// world exports. The guest depends on `laze` with the feature `guest`, and on a crate with these
+/// views at its root.
+        {% if size(w.imports) > 0 %}
+///
+/// Each interface that the world imports is a `static` `laze::wasm::guest::Import`, which a
+/// client calls:
+            {% for x in w.imports %}
+/// `IMPORT_{{ words(x.name).upperAscii() }}` for `{{ x.module }}`.
+            {% end %}
+        {% end %}
+#[macro_export]
+macro_rules! export_{{ words(w.name) }} {
+    ($host:expr) => {
+        const _: () = {
+            use ::laze::wasm::guest;
+        {% for k, x in w.exports %}
+            {% for j, m in x.members %}
+                {% let name = x.module + "#" + m.field %}
+                {% let ps = pnames(m.params).split(";").filter(x, x != "") %}
+
+            #[unsafe(export_name = {{ rstr(name) }})]
+{{ sig("            ", "extern \"C\" fn export_" + string(k) + "_" + string(j), ps,
+    (m.result.hasValue() ? " -> " + rcore(m.result.value()) : "") + " {") }}
+                let host = {{ wpath(x.schema) }}::implement_{{ words(x.name) }}(&$host);
+{{ array("                ", "let raw = ", raws(m.params).split(";").filter(x, x != ""), ";") }}
+                {% if m.result.hasValue() %}
+                let r = guest::export(&host, {{ j }}, &raw);
+                {{ fromraw("r", m.result.value()) }}
+                {% else %}
+                guest::export(&host, {{ j }}, &raw);
+                {% end %}
+            }
+            {% end %}
+        {% end %}
+
+            #[unsafe(export_name = "cabi_realloc")]
+            extern "C" fn cabi_realloc(old: u32, old_size: u32, align: u32, new_size: u32) -> u32 {
+                guest::realloc(old, old_size, align, new_size)
+            }
+
+            #[unsafe(export_name = "laze:guest/info#funcs")]
+            extern "C" fn info() -> u32 {
+                static WORLD: guest::World = guest::World {
+{{ array("                    ", "exports: &",
+    w.exports.map(x, wpath(x.schema) + "::INTERFACE_" + words(x.name).upperAscii()), ",") }}
+{{ array("                    ", "imports: &",
+    w.imports.map(x, wpath(x.schema) + "::INTERFACE_" + words(x.name).upperAscii()), ",") }}
+                };
+                guest::export(&::laze::wasm::info::implement_info(&WORLD), 0, &[]) as u32
+            }
+        };
+        {% for k, x in w.imports %}
+
+        #[link(wasm_import_module = {{ rstr(x.module) }})]
+        unsafe extern "C" {
+            {% for j, m in x.members %}
+            #[link_name = {{ rstr(m.field) }}]
+{{ sig("            ", "safe fn __laze_import_" + string(k) + "_" + string(j),
+    pnames(m.params + (m.memory ? ["i32"] : [])).split(";").filter(x, x != ""),
+    (m.result.hasValue() && !m.memory ? " -> " + rcore(m.result.value()) : "") + ";") }}
+            {% end %}
+        }
+
+        /// The interface `{{ x.name }}` that the guest imports from `{{ x.module }}`.
+        static IMPORT_{{ words(x.name).upperAscii() }}: ::laze::wasm::guest::Import = ::laze::wasm::guest::Import::new(
+            {{ wpath(x.schema) }}::INTERFACE_{{ words(x.name).upperAscii() }},
+            &[
+            {% for j, m in x.members %}
+                {% let call = "__laze_import_" + string(k) + "_" + string(j) + "(" + args(m.params + (m.memory ? ["i32"] : [])) + ")" %}
+                {% if m.result.hasValue() && !m.memory %}
+                |r| {{ raw(call, m.result.value()) }},
+                {% else %}
+                |r| {
+                    {{ call }};
+                    0
+                },
+                {% end %}
+            {% end %}
+            ],
+        );
+        {% end %}
+    };
+}
+    {% end %}
+{% end %}
+{# The Rust path, in a macro, of the views of schema s of a world's interface: the crate's root for
+   the input schema, else the import's -L location, with $crate for crate. #}
+{% define wpath(s: u64) %}{% let l = s == 0u ? "$crate" : rlink(gen.input.links[int(s) - 1]) %}{{ l.startsWith("crate::") ? "$" + l : l }}{% end %}
+{# The Rust type of a core type. #}
+{% define rcore(t: string) %}{{ {"i32": "u32", "i64": "u64", "f32": "f32", "f64": "f64"}[t] }}{% end %}
+{# The params p0, p1 and so on of the core types ts, each followed by ";". #}
+{% define pnames(ts: list<string>) %}{% for i, t in ts %}p{{ i }}: {{ rcore(t) }};{% end %}{% end %}
+{# The core params p0, p1 and so on, of the core types ts, as u64s, each followed by ";". #}
+{% define raws(ts: list<string>) %}{% for i, t in ts %}{{ raw("p" + string(i), t) }};{% end %}{% end %}
+{# The arguments of a wasm import of the core types ts, from r, a &[u64]. #}
+{% define args(ts: list<string>) %}{% for i, t in ts %}{{ i > 0 ? ", " : "" }}{{ fromraw("r[" + string(i) + "]", t) }}{% end %}{% end %}
+{# A core value x of type t as a u64. #}
+{% define raw(x: string, t: string) %}{{ t == "i32"
+    ? "u64::from(" + x + ")"
+    : t == "f32"
+    ? "u64::from(" + x + ".to_bits())"
+    : t == "f64"
+    ? x + ".to_bits()"
+    : x }}{% end %}
+{# The u64 x as a core value of type t. #}
+{% define fromraw(x: string, t: string) %}{{ t == "i32"
+    ? x + " as u32"
+    : t == "f32"
+    ? "f32::from_bits(" + x + " as u32)"
+    : t == "f64"
+    ? "f64::from_bits(" + x + ")"
+    : x }}{% end %}

@@ -1,0 +1,6 @@
+{% define order %}
+<h1>{{ data.site.name }}: {{ i18n.t("order") }} {{ o.id }}</h1>
+<a href="{{ data.site.home }}">home</a>{{ coupon != "" ? coupon : "none" }}
+<ul>{% for i in o.items %}<li>{{ i.qty }} {{ i18n.label(i) }}</li>{% end %}</ul>
+<p>{{ data.tags.join(",") }}</p>
+{% end %}

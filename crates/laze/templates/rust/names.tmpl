@@ -1,0 +1,45 @@
+{# The Rust names of schema names, and Rust text, shared by templates/rust and the sets that reuse it.
+   A name splits into lowercase words at each uppercase letter, a path also at each "." and "[]",
+   and "[]" is the word item. #}
+{% define isdigit(c: string) %}{{ c >= "0" && c <= "9" ? "y" : "" }}{% end %}
+{% define words(s: string) %}{% for c in s.replace("[]", ".item").split("") %}{{ c >= "A"
+    && c <= "Z"
+    ? "_" + c.lowerAscii()
+    : c == "."
+    ? "_"
+    : c }}{% end %}{% end %}
+{# A method name that reads a field, case or flag: snake_case, "_" before a leading digit (a tuple's
+   field), and "_" after a keyword or a name whose first word is set. A schema name has no "_", so
+   neither can clash with another, and a reader can't be named as a setter is. #}
+{% define fname(s: string) %}{% let w = words(s) %}{{ isdigit(w.charAt(0)) != ""
+    ? "_" + w
+    : w == "set" || w.startsWith("set_") || w in ["as", "async", "await", "break", "const",
+        "continue", "crate", "dyn", "else", "enum", "extern", "false", "fn", "for", "if", "impl",
+        "in", "let", "loop", "match", "mod", "move", "mut", "pub", "ref", "return", "self",
+        "static", "struct", "super", "trait", "true", "type", "unsafe", "use", "where", "while",
+        "abstract", "become", "box", "do", "final", "gen", "macro", "override", "priv", "try",
+        "typeof", "unsized", "virtual", "yield"]
+    ? w + "_"
+    : w }}{% end %}
+{# A type name: CamelCase, "_" between words that would run digits together, and "_" after Self and
+   the names of the prelude that a glob import of the module would hide. #}
+{% define camel(s: string) %}{% let ws = words(s).split("_") %}{% for i, w in ws %}{{ i > 0
+    && isdigit(ws[i - 1].substring(size(ws[i - 1]) - 1)) != ""
+    && isdigit(w.charAt(0)) != ""
+    ? "_"
+    : "" }}{{ w.charAt(0).upperAscii() + w.substring(1) }}{% end %}{% end %}
+{% define tname(s: string) %}{{ reserved(camel(s)) }}{% end %}
+{% define reserved(c: string) %}{{ c in ["Self", "Option", "Result", "Ok", "Err", "Some", "None"]
+    ? c + "_"
+    : c }}{% end %}
+{# s with each character that changes the direction of text written as its escape, \u{..}. rustc
+   refuses one in a comment or a literal. #}
+{% define bidi(s: string) %}{{ s.replace("\u202a", "\\u{202a}").replace("\u202b",
+    "\\u{202b}").replace("\u202c", "\\u{202c}").replace("\u202d", "\\u{202d}").replace("\u202e",
+        "\\u{202e}").replace("\u2066", "\\u{2066}").replace("\u2067", "\\u{2067}").replace("\u2068",
+            "\\u{2068}").replace("\u2069", "\\u{2069}") }}{% end %}
+{# A Rust string literal of s. strings.quote writes each part between backslashes, and the escapes
+   it writes that Rust lacks become \u{..}. #}
+{% define rstr(s: string) %}"{{ bidi(s.split("\\").map(p, strings.quote(p)).map(q, q.substring(1,
+    size(q) - 1).replace("\\a", "\\u{7}").replace("\\b", "\\u{8}").replace("\\f",
+        "\\u{c}").replace("\\v", "\\u{b}")).join("\\\\")) }}"{% end %}

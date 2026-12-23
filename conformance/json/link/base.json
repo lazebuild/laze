@@ -1,0 +1,5 @@
+{
+  "$schema": "laze:schema",
+  "$package": "example:base",
+  "point": { "$type": "record", "x": "s32", "y": "s32" }
+}

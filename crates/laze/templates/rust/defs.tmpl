@@ -1,0 +1,128 @@
+{# Rust names and types for layout nodes, shared by main.tmpl and by other sets
+   that name the same items (laze-gencheck's walker). README.md has the rules. #}
+{# A path joined with a field's or case's name. #}
+{% define pjoin(path: string, name: string) %}{{ path == "" || name.startsWith("[")
+    ? path + name
+    : path + "." + name }}{% end %}
+{#
+   Nodes. Declaration i is node i of layout.types. An alias or a
+   refinement reads as nodes[i].end, the end of its chain of them, and an
+   import stub as the import's declaration. Every other node is its own type.
+#}
+{% define nd() %}{{ size(gen.input.schema.declarations) }}{% end %}
+{% define isstub(i: s64) %}{% let s = gen.input.layout.types[i].shape %}{{ has(s.base)
+    && has(s.base.import)
+    ? "y"
+    : "" }}{% end %}
+{% define stubname(i: s64) %}{{ ralias(gen.input.links[int(gen.input.layout.types[i].shape.base.import.from)].alias) }}::{{ tname(gen.input.nodes[i].target) }}{% end %}
+{#
+   Types. A node is a generated struct if it's its own record, tuple, variant,
+   enum, result or flags, other than a map's entry tuple, which is an
+   laze::view::Pair. An anonymous struct is named by its path, with the word
+   value added if that's a declared name (reached through a declared option or
+   box).
+#}
+{% define isstruct(i: s64) %}{% let t = gen.input.layout.types[i] %}{{ !has(t.shape.base)
+    && t.kind in ["record", "tuple", "variant", "enum", "result", "flags"]
+    && !gen.input.nodes[i].entry
+    ? "y"
+    : "" }}{% end %}
+{% define sname(i: s64, path: string) %}{{ i < int(nd())
+    ? tname(gen.input.nodes[i].path)
+    : tname(path in gen.input.schema.declarations ? path + ".value" : path) }}{% end %}
+{# The Rust primitive a node reads as, or "" if it's not a primitive. #}
+{% define prim(i: s64) %}{% let k = string(gen.input.layout.types[i].kind) %}{{ k in ["bool", "u8",
+    "u16", "u32", "u64", "f32", "f64", "char"]
+    ? k
+    : k in ["s8", "s16", "s32", "s64"]
+    ? "i" + k.substring(1)
+    : "" }}{% end %}
+{# A node's Rust type at path, with lifetimes if a, else as written in expressions. #}
+{% define rtype(i: s64, path: string, a: bool) %}{{ ty(i, path, a ? "'a" : "", true) }}{% end %}
+{# A node's Family type: its read view with the 'static lifetime. #}
+{% define stype(i: s64, path: string) %}{{ ty(i, path, "'static", true) }}{% end %}
+{# Whether a node's read view has a lifetime. #}
+{% define haslt(i: s64) %}{{ prim(i) == "" && gen.input.layout.types[i].kind != "enum" ? "y" : "" }}{% end %}
+{# How a write view sets a node: "scalar" by value, "str", "list", "map" or "box" to a handle of
+   what the arena allocated, or "inline" through the write view of a value inside this one. #}
+{% define wkind(i: s64) %}{% let t = gen.input.layout.types[i] %}{{ prim(i) != "" || t.kind == "enum"
+    ? "scalar"
+    : t.kind == "string"
+    ? "str"
+    : t.kind == "list" && gen.input.nodes[i].len == 0u
+    ? "list"
+    : t.kind == "map"
+    ? "map"
+    : t.kind == "box"
+    ? "box"
+    : "inline" }}{% end %}
+{# The type a setter of node i at path takes: its value, or the handle of what it points to. A type
+   of an import names its handle through view::HandleOf, since this schema doesn't hold its element. #}
+{% define handle(i: s64, path: string) %}{% let k = wkind(i) %}{% let e = int(gen.input.nodes[i].end) %}{% let t = gen.input.layout.types[e] %}{% let p = e == i ? path : gen.input.nodes[e].path %}{% let x = has(t.shape.elem) ? int(t.shape.elem.type) : e %}{{ k == "scalar"
+    ? rtype(i, path, false)
+    : isstub(e) != ""
+    ? "view::HandleOf<" + stype(i, path) + ">"
+    : k == "str"
+    ? "view::StrRef"
+    : k == "list"
+    ? "view::ListRef<" + ty(x, p + "[]", "'static", true) + ">"
+    : k == "box"
+    ? "view::Ref<" + ty(x, p, "'static", true) + ">"
+    : "view::MapRef<" + ty(int(gen.input.layout.types[x].shape.record.fields[0].type), p + "[].0", "'static", true) + ", " + ty(int(gen.input.layout.types[x].shape.record.fields[1].type), p + "[].1", "'static", true) + ">" }}{% end %}
+{# A declaration's Rust type, ignoring its own name. #}
+{% define expand(i: s64, path: string, a: bool) %}{{ ty(i, path, a ? "'a" : "", false) }}{% end %}
+{% define sexpand(i: s64, path: string) %}{{ ty(i, path, "'static", false) }}{% end %}
+{# A node's Rust type at path, by its declaration's name if it has one and own.
+   Blocks rather than one deep expression, and one call per level of nesting,
+   let types nest deeply within the template engine's limits. #}
+{% define ty(i: s64, path: string, lt: string, own: bool) %}{% let t = gen.input.layout.types[i] %}{% let l = lt != "" && t.kind != "enum" ? "<" + lt + ">" : "" %}{% let p = lt != "" ? lt + ", " : "" %}{% let a = lt %}{% let pr = prim(i) %}{% let e = has(t.shape.elem) ? int(t.shape.elem.type) : i %}{% if own && i < int(nd()) && !has(t.shape.base) %}{{ tname(gen.input.nodes[i].path) }}{{ pr == "" ? l : "" }}{% elif isstub(i) != "" %}{{ stubname(i) }}{{ pr == "" ? l : "" }}{% elif has(t.shape.base) %}{{ ty(int(gen.input.nodes[i].end), path, a, true) }}{% elif pr != "" %}{{ pr }}{% elif t.kind == "string" %}view::Str{{ l }}{% elif t.kind == "list" && t.shape.elem.len > 0u %}view::FixedList<{{ p }}{{ ty(e, path + "[]", a, true) }}, {{ t.shape.elem.len }}>{% elif t.kind == "list" %}view::List<{{ p }}{{ ty(e, path + "[]", a, true) }}>{% elif t.kind == "option" %}view::Opt<{{ p }}{{ ty(e, path, a, true) }}>{% elif t.kind == "box" %}view::Boxed<{{ p }}{{ ty(e, path, a, true) }}>{% elif t.kind == "map" %}view::Map<{{ p }}{{ ty(int(gen.input.layout.types[e].shape.record.fields[0].type), path + "[].0", a, true) }}, {{ ty(int(gen.input.layout.types[e].shape.record.fields[1].type), path + "[].1", a, true) }}>{% else %}{{ sname(i, path) }}{{ l }}{% end %}{% end %}
+{# A write view's setter name for a field, case or flag: set_ and the words, with no escape. #}
+{% define setname(s: string) %}set_{{ words(s) }}{% end %}
+{# A write view's method name for a field. #}
+{% define mname(s: string, i: s64) %}{{ wkind(i) == "inline" ? fname(s) : setname(s) }}{% end %}
+{# A record's or tuple's write view method names. #}
+{% define mnames(i: s64, cn: list<string>) %}{% for j, f in gen.input.layout.types[i].shape.record.fields %}{{ mname(cn[j], int(f.type)) }},{% end %}{% end %}
+{# An enum variant name: CamelCase, "_" after Self. #}
+{% define vname(s: string) %}{% let c = camel(s) %}{{ c == "Self" ? "Self_" : c }}{% end %}
+{# A type name derived from n, such as BookMut. #}
+{% define derived(n: string, sfx: string) %}{{ (n.endsWith("_")
+    ? n.substring(0, size(n) - 1)
+    : n) + sfx }}{% end %}
+{# An import's alias as a Rust name: r# before a keyword, "_" after a name the module uses
+   otherwise (self, super, crate, a primitive type, view, link). #}
+{% define ralias(a: string) %}{{ a in ["self", "super", "crate", "bool", "char", "str", "u8", "u16",
+    "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64", "i128", "isize", "f32", "f64", "view",
+    "link"]
+    ? a + "_"
+    : a in ["as", "async", "await", "break", "const", "continue", "dyn", "else", "enum", "extern",
+        "false", "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod", "move", "mut",
+        "pub", "ref", "return", "static", "struct", "trait", "true", "type", "unsafe", "use",
+        "where", "while", "abstract", "become", "box", "do", "final", "gen", "macro", "override",
+        "priv", "try", "typeof", "unsized", "virtual", "yield"]
+    ? "r#" + a
+    : a }}{% end %}
+{# s as a doc comment, a line for each of its lines, each after ind. #}
+{% define doc(ind: string, s: string) %}{{ bidi(s).split("\n").map(l,
+    ind + (l == "" ? "///" : "/// " + l)).join("\n") }}{% end %}
+{# The attributes that allow the clippy lints the names of an impl's methods ms set off. #}
+{% define allow(ms: list<string>) %}{% let traits = ["add", "as_mut", "as_ref", "bitand", "bitor",
+    "bitxor", "borrow", "borrow_mut", "clone", "cmp", "default", "deref", "deref_mut", "div",
+    "drop", "eq", "from_iter", "from_str", "hash", "index", "index_mut", "into_iter", "mul", "neg",
+    "next", "not", "rem", "shl", "shr", "sub"] %}{% if "len" in ms && !("is_empty" in ms) %}#[allow(clippy::len_without_is_empty)]
+{% end %}{% if "new" in ms %}#[allow(clippy::new_ret_no_self)]
+{% end %}{% if ms.exists(m, m in traits) %}#[allow(clippy::should_implement_trait)]
+{% end %}{% if ms.exists(m,
+    m.startsWith("from_") || m.startsWith("as_") || m.startsWith("is_") || m.startsWith("to_")) %}#[allow(clippy::wrong_self_convention)]
+    {% end %}{% end %}
+{# The attribute, after ind, that allows clippy's type_complexity on a signature or case s. Clippy
+   has that lint for no type that takes fewer than five commas to write. #}
+{% define complex(ind: string, s: string) %}{{ size(s.split(", ")) > 5
+    ? ind + "#[allow(clippy::type_complexity)]\n"
+    : "" }}{% end %}
+
+{# The module of the package `p`: its name after its namespace, without its version, with each `-`
+   as `_`, and "_" after a keyword. #}
+{% define module(p: string) %}{{ fname(p.split(":")[1].split("@")[0].replace("-", "_")) }}{% end %}
+
+{# The Rust path of the code of the package `m` uses: where `-L` put it, or beside this module. #}
+{% define rlink(m: gen.link) %}{{ m.link != "" ? m.link : "super::" + module(m.package) }}{% end %}

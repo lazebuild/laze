@@ -1,0 +1,6 @@
+{
+  "$schema": "laze:schema",
+  "$package": "example:case",
+  "$use": { "api": "example:api" },
+  "n": "u8"
+}

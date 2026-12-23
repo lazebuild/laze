@@ -1,0 +1,27 @@
+{
+  "$schema": "laze:schema",
+  "$package": "example:library",
+  "$use": { "also": "example:api", "api": "example:api" },
+  "shelf": {
+    "$type": "record",
+    "books": { "$type": "list", "of": "api.book" },
+    "featured": { "$type": "option", "of": "also.book" },
+    "boxed": "api.boxed",
+    "byIsbn": { "$type": "map", "key": "api.isbn", "value": "api.book" },
+    "at": "api.point",
+    "code": "api.code",
+    "short": "api.shortTitle",
+    "small": { "$type": "api.isbn", "$rules": ["maximum(99)"] },
+    "chain": "api.node"
+  },
+  "item": {
+    "$type": "variant",
+    "$json": { "tag": "kind" },
+    "book": "api.book",
+    "note": { "$type": "record", "text": "string" }
+  },
+  "either": { "$type": "variant", "$json": { "untagged": true }, "format": "api.format", "book": "api.book" },
+  "tagged": { "$type": "api.book", "$rules": [{ "id": "tagged", "expression": "this.pages > 0" }] },
+  "point": "api.point",
+  "holder": { "$type": "record", "head": { "$type": "option", "of": "api.boxed" } }
+}

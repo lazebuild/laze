@@ -1,0 +1,247 @@
+{
+  "$schema": "laze:schema",
+  "$package": "laze:generator",
+  "$use": {
+    "meta": "laze:schema",
+    "layout": "laze:layout"
+  },
+  "input": {
+    "$type": "interface",
+    "$doc": "One package of the build, which the set's run generates the code of.",
+    "schema": {
+      "$type": "meta.schema",
+      "$doc": "The package's document."
+    },
+    "layout": {
+      "$type": "layout.layout",
+      "$doc": "The package's layout."
+    },
+    "location": {
+      "$type": "string",
+      "$doc": "Where the package's generated code goes, as `-L` gives it, or empty."
+    },
+    "nodes": {
+      "$type": "nodes",
+      "$doc": "What a template needs of each node of the layout that is not in it."
+    },
+    "links": {
+      "$type": "links",
+      "$doc": "The packages the package uses, in the order of its layout's `imports`."
+    },
+    "schemas": {
+      "$type": "schemas",
+      "$doc": "The schemas the package imports, directly or not, once each, each after those it imports. Generated code embeds them, then the package's own, as one list, in which a schema names its imports by place."
+    },
+    "embed": {
+      "$type": "embed",
+      "$doc": "The package's `.laze` file, which is written beside its code once the set reads this."
+    },
+    "inline": {
+      "$type": "inline",
+      "$doc": "The package's `.laze` file as text, for code that holds it."
+    },
+    "worlds": {
+      "$type": "worlds",
+      "$doc": "The worlds the package declares, in declaration order, with the wasm name and core signature of each func (laze `spec/abi.md`)."
+    }
+  },
+  "generator": {
+    "$type": "interface",
+    "$doc": "The code of one package.",
+    "path": {
+      "$type": "func",
+      "params": {
+        "out": { "$type": "sink", "of": "u8" }
+      },
+      "$doc": "Writes the file of the package's code, relative to the output directory. Its `.laze` file is written beside it, named as it is up to its first `.`, then `.laze`."
+    },
+    "main": {
+      "$type": "func",
+      "params": {
+        "out": { "$type": "sink", "of": "u8" }
+      },
+      "$doc": "Writes the text of the package's code."
+    }
+  },
+  "nodes": {
+    "$type": "list",
+    "of": "node"
+  },
+  "links": {
+    "$type": "list",
+    "of": "link"
+  },
+  "schemas": {
+    "$type": "list",
+    "of": "imported"
+  },
+  "worlds": {
+    "$type": "list",
+    "of": "wasmWorld"
+  },
+  "node": {
+    "$type": "record",
+    "index": {
+      "$type": "u32",
+      "$doc": "The node's index in the layout's `types`."
+    },
+    "end": {
+      "$type": "u32",
+      "$doc": "The index of the node at the end of its chain of aliases and refinements, which is neither, such as an import stub. The node's own index if it is neither."
+    },
+    "loops": {
+      "$type": "bool",
+      "$doc": "Whether it is a declared list, option, box or map that its elements lead back to. Its elements name a declared list, option, box or map through anonymous ones and references, whose elements name another, and so on, to it."
+    },
+    "path": {
+      "$type": "string",
+      "$doc": "The node's place in its declaration, such as `order.items[]`. Empty if no declaration reaches it."
+    },
+    "names": {
+      "$type": "list",
+      "of": "string",
+      "$doc": "The names of its fields, cases or flags, or of the members of an interface. Empty for an alias, a refinement and a node without any."
+    },
+    "doc": {
+      "$type": "string",
+      "$doc": "The `$doc` of its type expression, or empty."
+    },
+    "docs": {
+      "$type": "list",
+      "of": "string",
+      "$doc": "The `$doc` of the type expression of each of `names`, or empty."
+    },
+    "entry": {
+      "$type": "bool",
+      "$doc": "Whether it is the entry of a map."
+    },
+    "target": {
+      "$type": "string",
+      "$doc": "The name of the declaration an import stub stands for. Empty for any other node."
+    },
+    "arg": {
+      "$type": "string",
+      "$doc": "How a value of the node passes in a call, with its references followed (laze `spec/interface.md` Calling a member): `scalar`, `text`, `bytes`, `value`, `sink`, `values` or `source`. Empty for a rule, an interface and a world."
+    },
+    "len": {
+      "$type": "u32",
+      "$doc": "The length of a fixed list, with its references followed, into an import too. 0 for a list of any length and for any other kind. The layout's node of an import stub has no `len`."
+    }
+  },
+  "embed": {
+    "$type": "record",
+    "$doc": "The package's `.laze` file.",
+    "hash": {
+      "$type": "string",
+      "$doc": "The package's hash."
+    }
+  },
+  "inline": {
+    "$type": "record",
+    "$doc": "The package's `.laze` file as text.",
+    "hash": {
+      "$type": "string",
+      "$doc": "The package's hash."
+    },
+    "base64": {
+      "$type": "string",
+      "$doc": "The file in the standard base64 alphabet, padded."
+    }
+  },
+  "link": {
+    "$type": "record",
+    "$doc": "A package that another uses.",
+    "alias": "string",
+    "package": "string",
+    "hash": "string",
+    "link": {
+      "$type": "string",
+      "$doc": "Where its generated code is, as `-L` gives it, or empty if the run writes it."
+    },
+    "at": {
+      "$type": "u32",
+      "$doc": "Its place in `schemas`."
+    }
+  },
+  "imported": {
+    "$type": "record",
+    "$doc": "A schema that a package imports, directly or not.",
+    "link": {
+      "$type": "u32",
+      "$doc": "The place in `links` of a package the package uses whose generated code embeds this schema too."
+    },
+    "at": {
+      "$type": "u32",
+      "$doc": "Its place in the list that code embeds."
+    },
+    "imports": {
+      "$type": "list",
+      "of": "u32",
+      "$doc": "The places in `schemas` of the schemas it imports, in the order of its layout's `imports`."
+    }
+  },
+  "wasmWorld": {
+    "$type": "record",
+    "name": {
+      "$type": "string",
+      "$doc": "The world's declaration name."
+    },
+    "imports": {
+      "$type": "list",
+      "of": "wasmInterface",
+      "$doc": "The interfaces it imports, in order."
+    },
+    "exports": {
+      "$type": "list",
+      "of": "wasmInterface",
+      "$doc": "The interfaces it exports, in order."
+    }
+  },
+  "wasmInterface": {
+    "$type": "record",
+    "$doc": "An interface that a world names.",
+    "schema": {
+      "$type": "u32",
+      "$doc": "0 if the package declares it. Otherwise 1 plus the index in `links` of the package that does."
+    },
+    "name": {
+      "$type": "string",
+      "$doc": "The interface's declaration name."
+    },
+    "module": {
+      "$type": "string",
+      "$doc": "The wasm module name of its imports, such as `example:shop/catalog@1.4.0`. An export's name is this, `#` and its field name."
+    },
+    "members": {
+      "$type": "list",
+      "of": "wasmFunc",
+      "$doc": "Its members, in order. A value is a func without params."
+    }
+  },
+  "wasmFunc": {
+    "$type": "record",
+    "$doc": "A member of an interface as a wasm func.",
+    "name": {
+      "$type": "string",
+      "$doc": "The member's name."
+    },
+    "field": {
+      "$type": "string",
+      "$doc": "Its field name, such as `get-order`."
+    },
+    "params": {
+      "$type": "list",
+      "of": "string",
+      "$doc": "Its core params, such as `i32`."
+    },
+    "result": {
+      "$type": "option",
+      "of": "string",
+      "$doc": "Its core result. None for a func without a result."
+    },
+    "memory": {
+      "$type": "bool",
+      "$doc": "Whether its result is in memory, so `result` is the address of a pair."
+    }
+  }
+}

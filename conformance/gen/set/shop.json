@@ -1,0 +1,9 @@
+{
+  "$schema": "laze:schema",
+  "$package": "example:shop",
+  "site": { "$type": "record", "name": "string", "home": "string" },
+  "order": { "$type": "record", "id": "u64", "items": "items" },
+  "item": { "$type": "record", "title": "string", "qty": "u32" },
+  "items": { "$type": "list", "of": "item" },
+  "tags": { "$type": "list", "of": "string" }
+}

@@ -1,0 +1,21 @@
+name = "laze"
+defaultTargets = ["Laze", "Proofs"]
+
+[[require]]
+name = "spec"
+path = "spec"
+
+[[require]]
+name = "aeneas"
+git = "https://github.com/AeneasVerif/aeneas"
+rev = "nightly-2026.12.04-bdd300b"
+subDir = "backends/lean"
+
+[[lean_lib]]
+name = "Laze"
+globs = ["Laze.+"]
+
+[[lean_lib]]
+name = "Proofs"
+globs = ["Proofs.+"]
+leanOptions = { warningAsError = true }

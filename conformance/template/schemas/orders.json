@@ -1,0 +1,4 @@
+{"$schema":"laze:schema","$package":"conformance:orders",
+	"$use":{"cash":"conformance:money"},
+	"order":{"$type":"record","id":"string","total":"cash.amount"}
+}

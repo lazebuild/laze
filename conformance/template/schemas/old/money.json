@@ -1,0 +1,3 @@
+{"$schema":"laze:schema","$package":"conformance:money",
+	"amount":{"$type":"record","units":"s32","currency":"string"}
+}

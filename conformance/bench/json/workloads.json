@@ -1,0 +1,11 @@
+[
+  {"name": "small record", "schema": "schema.json", "type": "small", "input": "small.json"},
+  {"name": "40 fields, in order", "schema": "schema.json", "type": "wide", "input": "wide.json"},
+  {"name": "40 fields, shuffled", "schema": "schema.json", "type": "wide", "input": "wide-shuffled.json", "decodeOnly": true},
+  {"name": "10k small records", "schema": "schema.json", "type": "smalls", "input": "smalls.json"},
+  {"name": "10k strings", "schema": "schema.json", "type": "strs", "input": "strs.json"},
+  {"name": "10k f64", "schema": "schema.json", "type": "f64s", "input": "f64s.json"},
+  {"name": "10k s64", "schema": "schema.json", "type": "s64s", "input": "s64s.json"},
+  {"name": "schema.json#schema", "schema": "../../../spec/schema.json", "type": "schema", "input": "../../../spec/schema.json"},
+  {"name": "values corpus", "values": "values.json"}
+]

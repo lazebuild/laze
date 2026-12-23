@@ -1,0 +1,47 @@
+{
+  "$schema": "laze:schema",
+  "$package": "example:lexicon-data",
+  "bytes": { "$type": "record", "bytes": { "$type": "byteString", "$json": { "name": "$bytes" } } },
+  "byteString": { "$type": "list", "of": "u8", "$json": { "base64": "rawStd" } },
+  "cidLink": { "$type": "record", "link": { "$type": "string", "$json": { "name": "$link" } } },
+  "blob": {
+    "$type": "variant",
+    "$json": { "tag": "$type" },
+    "blob": { "$type": "record", "ref": "cidLink", "mimeType": "string", "size": "s64" }
+  },
+  "value": {
+    "$type": "variant",
+    "$json": { "untagged": true },
+    "null": null,
+    "boolean": "bool",
+    "integer": "s64",
+    "string": "string",
+    "array": { "$type": "list", "of": "value" },
+    "object": "object"
+  },
+  "object": { "$type": "list", "of": "member", "$json": { "entries": true } },
+  "member": { "$type": "record", "key": "string", "value": "value" },
+  "post": {
+    "$type": "record",
+    "text": "string",
+    "embed": { "$type": "option", "of": "embed" },
+    "langs": { "$type": "option", "of": { "$type": "list", "of": "string" } },
+    "createdAt": "string",
+    "unknown": { "$type": "object", "$json": { "name": "..." } }
+  },
+  "embed": {
+    "$type": "variant",
+    "$json": { "tag": "$type", "fallback": "unknown" },
+    "images": { "$type": "images", "$json": { "name": "com.example.embed.images" } },
+    "record": { "$type": "strongRef", "$json": { "name": "com.example.embed.record" } },
+    "unknown": "unknownObject"
+  },
+  "images": { "$type": "record", "images": { "$type": "list", "of": "image" } },
+  "image": { "$type": "record", "image": "blob", "alt": "string" },
+  "strongRef": { "$type": "record", "uri": "string", "cid": "string" },
+  "unknownObject": {
+    "$type": "record",
+    "type": { "$type": "string", "$json": { "name": "$type" } },
+    "unknown": { "$type": "object", "$json": { "name": "..." } }
+  }
+}

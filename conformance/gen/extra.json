@@ -1,0 +1,51 @@
+{
+  "$schema": "laze:schema",
+  "$package": "example:case",
+  "r": {
+    "$type": "record",
+    "a": { "$type": "list", "of": { "$type": "list", "of": "string" } },
+    "b": { "$type": "list", "of": "string" },
+    "c": "string"
+  },
+  "c": {"$type": "record", "check": "string", "of": "u8"},
+  "v": {"$type": "variant", "x": "c", "y": null},
+  "f": {"$type": "flags", "flags": ["check", "of"]},
+  "fs": {"$type": "record", "x": {"$type": "list", "of": "f"}},
+  "none": {"$type": "record", "$doc": "Changes the direction of text: ‪‫‬‭‮⁦⁧⁨⁩.", "a": "string"},
+  "some": "u8",
+  "err": "u8",
+  "o": {"$type": "option", "of": "string"},
+  "deep": {"$type": "list", "of": "deep"},
+  "methods": {"$type": "record", "clone": "u8", "toOwned": "u8", "fmt": "u8", "into": "u8", "tryInto": "u8", "new": "u8", "fromUrl": "u8"},
+  "parts": {"$type": "record", "new": "c", "fromUrl": "c", "asBytes": "c", "toThing": "c", "isOk": "c"},
+  "cases": {"$type": "variant", "new": "u8", "fromUrl": "u8"},
+  "bits": {"$type": "flags", "flags": ["clone", "new", "fromUrl"]},
+  "view": {"$type": "record", "str": "str", "key": "key", "ref": "ref", "pair": "pair"},
+  "str": {"$type": "flags", "flags": ["elem", "len"]},
+  "key": {"$type": "enum", "cases": ["scalar", "self"]},
+  "ref": {"$type": "variant", "none": null, "place": {"$type": "box", "of": "view"}},
+  "pair": {"$type": "tuple", "items": ["str", "key"]},
+  "nested": {
+    "$type": "record",
+    "five": {"$type": "list", "of": {"$type": "list", "of": {"$type": "list", "of": {"$type": "list", "of": {"$type": "list", "of": "u8"}}}}},
+    "six": {"$type": "list", "of": {"$type": "list", "of": {"$type": "list", "of": {"$type": "list", "of": {"$type": "list", "of": {"$type": "list", "of": "u8"}}}}}},
+    "maps": {"$type": "map", "key": "u8", "value": {"$type": "map", "key": "u8", "value": {"$type": "map", "key": "u8", "value": {"$type": "option", "of": "string"}}}}
+  },
+  "nestedCase": {
+    "$type": "variant",
+    "five": {"$type": "list", "of": {"$type": "list", "of": {"$type": "list", "of": {"$type": "list", "of": {"$type": "list", "of": "u8"}}}}},
+    "six": {"$type": "list", "of": {"$type": "list", "of": {"$type": "list", "of": {"$type": "list", "of": {"$type": "list", "of": {"$type": "list", "of": "u8"}}}}}}
+  },
+  "nestedResult": {
+    "$type": "result",
+    "ok": {"$type": "list", "of": {"$type": "list", "of": {"$type": "list", "of": "u8"}}},
+    "error": {"$type": "list", "of": {"$type": "list", "of": {"$type": "list", "of": "u8"}}}
+  },
+  "exact": {"$type": "record", "a": "u8"},
+  "longer": {"$type": "record", "a": "u8"},
+  "wide": {"$type": "record", "w20aaaaaaaaaaaaaaaaaa": "u8", "w21aaaaaaaaaaaaaaaaaaa": "u8", "w22aaaaaaaaaaaaaaaaaaaa": "u8", "w30aaaaaaaaaaaaaaaaaaaaaaaaaaaa": "u8"},
+  "wideBits": {"$type": "flags", "flags": ["w21aaaaaaaaaaaaaaaaaaa", "w22aaaaaaaaaaaaaaaaaaaa", "w30aaaaaaaaaaaaaaaaaaaaaaaaaaaa"]},
+  "naming": {"$type": "record", "set": "u8", "setX": "string", "x": "u8", "type": "u8", "self": "u8", "get": "u8", "case": "u8", "reborrow": "u8", "copyFrom": "u8"},
+  "choice": {"$type": "variant", "set": "u8", "setX": "c", "x": null, "case": "string", "disc": null},
+  "setBits": {"$type": "flags", "flags": ["set", "setX", "x"]}
+}

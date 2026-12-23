@@ -1,0 +1,219 @@
+{# The code of a schema's interfaces (laze spec/interface.md). Per interface: a const of its
+   Interface, a trait for host code, a function that makes an Implementation of the trait, and a
+   typed client over any Implementation. README.md has the rules. #}
+{% define interfaces() %}
+    {% let keys = gen.input.schema.declarations.map(k, k) %}
+    {% for k, x in gen.input.layout.interfaces %}
+        {% let i = int(x.node) %}
+        {% let name = keys[i] %}
+        {% let n = tname(name) %}
+        {% let c = "INTERFACE_" + words(name).upperAscii() %}
+        {% let docs = gen.input.nodes[i].docs %}
+
+{{ doc("", gen.input.nodes[i].doc != ""
+    ? gen.input.nodes[i].doc
+    : "The interface " + strings.quote(name) + ".") }}
+pub const {{ c }}: ::laze::Interface<'static> = PACKAGE.interface_at({{ k }});
+
+/// Host code that implements [`{{ c }}`]. [`implement_{{ words(name) }}`] makes an `Implementation`
+/// of it.
+pub trait {{ n }}: Sync {
+        {% for j, m in x.members %}
+            {% if j > 0 %}
+
+            {% end %}
+            {% if docs[j] != "" %}
+{{ doc("    ", docs[j]) }}
+            {% end %}
+            {% let ps = ["&self"] + m.params.map(p,
+                pname(p.name) + ": " + argtype(int(p.type), "'_")) + (outparam(m) != ""
+                    ? ["out: &mut view::Arena", outparam(m)]
+                    : []) %}
+{{ many("    ", size(ps)) }}{{ sig("    ", "fn " + fname(m.name), ps,
+    " -> Result<" + hostresult(m) + ", link::CallError>;") }}
+        {% end %}
+}
+
+/// An `Implementation` of [`{{ c }}`] that calls `host`.
+pub fn implement_{{ words(name) }}<T: {{ n }}>(host: &T) -> impl link::Implementation + '_ {
+    Implement{{ n }}(host)
+}
+
+struct Implement{{ n }}<'h, T>(&'h T);
+
+impl<T: {{ n }}> link::Implementation for Implement{{ n }}<'_, T> {
+    fn interface(&self) -> ::laze::Interface<'_> {
+        {{ c }}
+    }
+
+        {% let uses = x.members.exists(m,
+            m.params.exists(p, gen.input.nodes[int(p.type)].arg == "value")
+            || m.type.hasValue() && gen.input.nodes[int(m.type.value())].arg != "scalar") %}
+    fn call(
+        &self,
+        member: u32,
+        args: &mut [link::Arg<'_>],
+        {{ uses ? "call" : "_call" }}: &mut link::Call<'_>,
+    ) -> Result<u64, link::CallError> {
+        match member {
+        {% for j, m in x.members %}
+            {{ j }} => {
+                let [{{ m.params.map(p, pname(p.name)).join(", ") }}] = link::args(args)?;
+            {% for p in m.params %}
+                {% let v = pname(p.name) + "." + getarg(int(p.type)) + "?" %}
+                {% let a = gen.input.nodes[int(p.type)].arg %}
+                let {{ pname(p.name) }} = {{ a == "value"
+                    ? "::laze::view::Elem::of(" + v + ")"
+                    : a == "text" && endkind(int(p.type)) != "string"
+                    ? trustedty(int(p.type)) + "::known_to_satisfy_contract(" + v + ")"
+                    : v }};
+            {% end %}
+            {% let args = m.params.map(p, pname(p.name)) %}
+            {% if !m.type.hasValue() %}
+                self.0.{{ fname(m.name) }}({{ args.join(", ") }})?;
+                Ok(0)
+            {% elif gen.input.nodes[int(m.type.value())].arg == "scalar" %}
+                let result = self.0.{{ fname(m.name) }}({{ args.join(", ") }})?;
+                Ok(link::Bits::into_bits(result))
+            {% else %}
+                {% let t = int(m.type.value()) %}
+                let result = call.out.alloc::<{{ outfamily(t) }}>()?;
+                self.0.{{ fname(m.name) }}({{ (args + ["call.out", "result"]).join(", ") }})?;
+                Ok(0)
+            {% end %}
+            }
+        {% end %}
+            _ => Err(link::CallError::Failed("no such member".into())),
+        }
+    }
+}
+
+/// A typed client of [`{{ c }}`], over any `Implementation` of it.
+pub struct {{ n }}Client<'a> {
+    implementation: &'a dyn link::Implementation,
+    members: [u32; {{ size(x.members) }}],
+}
+
+impl<'a> {{ n }}Client<'a> {
+    /// A client of `implementation`, whose members it finds once, by name, and whose func hashes
+    /// it compares with those of [`{{ c }}`].
+    pub fn new(implementation: &'a dyn link::Implementation) -> Result<Self, link::BindError> {
+        let all: [u32; {{ size(x.members) }}] = core::array::from_fn(|i| i as u32);
+        let need = link::Need {
+            interface: {{ c }},
+            members: &all,
+        };
+        let mut bound = link::bind(&[need], &[implementation])?;
+        let members = core::mem::take(&mut bound[0].members);
+        Ok(Self {
+            implementation,
+            members: members.try_into().expect("an index for each member"),
+        })
+    }
+        {% for j, m in x.members %}
+
+            {% if docs[j] != "" %}
+{{ doc("    ", docs[j]) }}
+            {% end %}
+            {% let o = m.type.hasValue() && gen.input.nodes[int(m.type.value())].arg != "scalar" %}
+            {% let ps = ["&self"] + m.params.map(p, pname(p.name) + ": " + argtype(int(p.type),
+                "'_")) + ["call: &" + (o ? "'o " : "") + "mut link::Call<'_>"] %}
+{{ many("    ", size(ps)) }}{{ sig("    ", "pub fn " + cname(m.name) + (o ? "<'o>" : ""), ps,
+    " -> Result<" + clientresult(m) + ", link::CallError> {") }}
+        call.clear();
+            {% let items = m.params.map(p, argof(int(p.type), pname(p.name))) %}
+            {% if size(items) > 0 %}
+{{ array("        ", "let mut args = ", items, ";") }}
+            {% end %}
+            {% let made = "self.implementation.call(self.members[" + string(j) + "], &mut " + (size(items) > 0 ? "args" : "[]") + ", call)?" %}
+            {% if !m.type.hasValue() %}
+        {{ made }};
+        Ok(())
+            {% elif !o %}
+        let result = {{ made }};
+        link::scalar(result)
+            {% else %}
+        {{ made }};
+        let result = call.result::<{{ outfamily(int(m.type.value())) }}>(){{ readview(int(m.type.value())) }};
+        Ok({{ readout(int(m.type.value())) }})
+            {% end %}
+    }
+        {% end %}
+}
+    {% end %}
+{% end %}
+{# A param's Rust name: "_" after the names of the trait's and client's own params and locals. #}
+{% define pname(s: string) %}{% let f = fname(s) %}{{ f in ["out", "call", "args", "member",
+    "result"]
+    ? f + "_"
+    : f }}{% end %}
+{# A client method's name: "_" after new, the client's constructor. #}
+{% define cname(s: string) %}{% let f = fname(s) %}{{ f == "new" ? f + "_" : f }}{% end %}
+{# The kind of node i's end: its kind after aliases and refinements. #}
+{% define endkind(i: s64) %}{{ string(gen.input.layout.types[int(gen.input.nodes[i].end)].kind) }}{% end %}
+{# The Rust type of a param of node i, with lifetime lt. Flags pass as their bits. #}
+{% define argtype(i: s64, lt: string) %}{% let a = gen.input.nodes[i].arg %}{% let k = endkind(i) %}{{ a == "scalar" ? (k == "flags" ? "u32" : ty(i, gen.input.nodes[i].path, "", true)) : a == "text" ? (k == "string" ? "&" + (lt == "'_" ? "" : lt + " ") + "str" : ty(i, gen.input.nodes[i].path, lt, true)) : a == "bytes" ? "&" + (lt == "'_" ? "" : lt + " ") + "[u8]" : a == "sink" ? "&mut dyn link::Sink" : a == "values" ? "&mut dyn link::Values" : a == "source" ? "&mut dyn link::Source" : ty(i, gen.input.nodes[i].path, lt, true) }}{% end %}
+{# The Rust type of the trusted type of node i, without a lifetime. #}
+{% define trustedty(i: s64) %}{{ ty(i, gen.input.nodes[i].path, "", true) }}{% end %}
+{# The call of the method of an Arg of node i that reads it. #}
+{% define getarg(i: s64) %}{% let a = gen.input.nodes[i].arg %}{{ a == "scalar"
+    ? "scalar::<" + argtype(i, "'_") + ">()"
+    : a in ["text", "bytes", "sink", "values", "source"]
+    ? a + "()"
+    : "value(PACKAGE.at(" + string(i) + "), call.out)" }}{% end %}
+{# The Arg of node i that the client passes for its param name. #}
+{% define argof(i: s64, name: string) %}{% let a = gen.input.nodes[i].arg %}{{ a == "scalar"
+    ? "link::Arg::Scalar(link::Bits::into_bits(" + name + "))"
+    : a == "text"
+    ? "link::Arg::Text(" + name + (endkind(i) == "string" ? "" : ".as_str()") + ")"
+    : a == "bytes"
+    ? "link::Arg::Bytes(" + name + ")"
+    : a == "sink"
+    ? "link::Arg::Sink(" + name + ")"
+    : a == "values"
+    ? "link::Arg::Values(" + name + ")"
+    : a == "source"
+    ? "link::Arg::Source(" + name + ")"
+    : "link::Arg::Value(" + name + ".0)" }}{% end %}
+{# The param of member m's trait method that names its result in memory, after out, or "". #}
+{% define outparam(m: layout.member) %}{% if m.type.hasValue()
+    && gen.input.nodes[int(m.type.value())].arg != "scalar" %}result: view::Ref<{{ outfamily(int(m.type.value())) }}>{% end %}{% end %}
+{# The Family type of a result in memory of node i. #}
+{% define outfamily(i: s64) %}{{ gen.input.nodes[i].arg == "text" && endkind(i) == "string"
+    ? "view::Str<'static>"
+    : gen.input.nodes[i].arg == "text"
+    ? trustedty(i) + "<'static>"
+    : gen.input.nodes[i].arg == "bytes"
+    ? "view::List<'static, u8>"
+    : ty(i, gen.input.nodes[i].path, "'static", true) }}{% end %}
+{# What member m's trait method returns: a scalar result, or () for none or one in memory. #}
+{% define hostresult(m: layout.member) %}{{ m.type.hasValue()
+    && gen.input.nodes[int(m.type.value())].arg == "scalar"
+    ? argtype(int(m.type.value()), "'_")
+    : "()" }}{% end %}
+{# What member m's client method returns, borrowing a result in memory for 'o. #}
+{% define clientresult(m: layout.member) %}{{ m.type.hasValue()
+    ? argtype(int(m.type.value()), "'o")
+    : "()" }}{% end %}
+{# What the client reads of the view of a result in memory of node i. #}
+{% define readview(i: s64) %}{{ gen.input.nodes[i].arg == "text"
+    ? ".as_str()"
+    : gen.input.nodes[i].arg == "bytes"
+    ? ".bytes()"
+    : "" }}{% end %}
+{# The client's result, of a result in memory of node i that it read. #}
+{% define readout(i: s64) %}{% let k = endkind(i) %}{{ gen.input.nodes[i].arg == "text"
+    && k != "string"
+    ? trustedty(i) + "::known_to_satisfy_contract(result)"
+    : "result" }}{% end %}
+{# The attribute, after ind, that allows clippy's too_many_arguments on a method of n params. #}
+{% define many(ind: string, n: s64) %}{{ n > 7
+    ? ind + "#[allow(clippy::too_many_arguments)]\n"
+    : "" }}{% end %}
+{# A signature, after ind, of head, params ps and tail, " -> ..." then ";" or " {", as rustfmt
+   writes it: on one line if it fits in 100 columns, 99 for a declaration. Else a declaration whose params fit on the line
+   in 60 columns has the rest on the next, and any other signature has a param on each line. #}
+{% define sig(ind: string, head: string, ps: list<string>, tail: string) %}{% let params = ind + head + "(" + ps.join(", ") + ")" %}{{ size(params + tail) <= (tail.endsWith(";") ? 99 : 100) ? params + tail : tail.endsWith(";") && size(params) <= 100 && size(ps.join(", ")) <= 60 ? params + "\n" + ind + tail.substring(1) : ind + head + "(\n" + ps.map(p, ind + "    " + p + ",\n").join("") + ind + ")" + tail }}{% end %}
+{# An array of items after ind and head, as rustfmt writes it: on one line if the array is at most
+   60 columns and the line fits in 100, else an item on each line. #}
+{% define array(ind: string, head: string, items: list<string>, tail: string) %}{% let a = "[" + items.join(", ") + "]" %}{{ size(a) <= 60 && size(ind + head + a + tail) <= 100 ? ind + head + a + tail : ind + head + "[\n" + items.map(p, ind + "    " + p + ",\n").join("") + ind + "]" + tail }}{% end %}

@@ -1,0 +1,153 @@
+{
+  "$schema": "laze:schema",
+  "$package": "laze:layout",
+
+  "layout": {
+    "$type": "record",
+    "$doc": "How the values of a schema's types are laid out in memory (`layout.md`). The same schema always has the same layout.",
+    "imports": { "$type": "list", "$doc": "The hash of each schema it uses, one per `$use` entry, in alias order. Two aliases of one package are two entries.", "of": "string" },
+    "types": { "$type": "list", "$doc": "The nodes of the schema's types, in node order (`layout.md` Node order). The type of declaration `i` is node `i`.", "of": "node" },
+    "hashes": { "$type": "list", "$doc": "The layout hash of each declaration, in the order of `declarations` (`layout.md` Layout hash). That of a rule, an interface or a world is 32 zero bytes.", "of": { "$type": "list", "of": "u8", "len": 32 } },
+    "depths": { "$type": "list", "$doc": "How many levels deep the least value of each declaration's type is, with a box as a level, in the order of `declarations` (`layout.md` Depth). That of a rule, an interface or a world is 0.", "of": "u8" },
+    "importHeight": { "$type": "u8", "$doc": "The schema's import height: how many schemas the longest path of imports from it passes through, itself included (`schema.md` Links). It is 1 with no imports, and at most 65." },
+    "interfaces": { "$type": "list", "$doc": "The interfaces it declares, in the order of `declarations`.", "of": "interfaceDecl" },
+    "worlds": { "$type": "list", "$doc": "The worlds it declares, in the order of `declarations`.", "of": "worldDecl" }
+  },
+  "node": {
+    "$type": "record",
+    "$doc": "The layout of a type: a data node, or a reference node, which names another node in its `shape`.\n\nA reference node has the `kind`, `size`, `align`, `plain` and `height` of the data node its chain of bases ends at, and an `expr` of its own. It has no `json`.",
+    "kind": { "$type": "nodeKind", "$doc": "The kind of the type, or of a declaration that is not a type." },
+    "plain": { "$type": "bool", "$doc": "Whether every bit pattern is a value and holds no pointer. It is true for an integer or float, a fixed list of a `plain` element, and a record or tuple with no `checks`." },
+    "height": { "$type": "u8", "$doc": "The most levels a value spans without following a pointer or a payload (`layout.md` Validation). A record or tuple has 1 more than its greatest field, and a fixed list 1 more than its element. Any other list, a map, variant, result or flags type has 1, and any other kind 0." },
+    "align": { "$type": "u8", "$doc": "The alignment of a value in bytes: 1, 2, 4 or 8. A value starts at a multiple of it. The payload of a variant, option or result starts at this offset in the value." },
+    "size": { "$type": "u32", "$doc": "The size of a value in bytes, without what its pointers lead to. That of an enum is the size of its discriminant." },
+    "expr": { "$type": "u32", "$doc": "The offset in the bundle of the type's expression, a `type` value of `schema.json`, which has its names, `$json` and `$rules` (`layout.md` Expressions)." },
+    "shape": { "$type": "nodeShape", "$doc": "The parts of the type." },
+    "json": { "$type": "option", "$doc": "The JSON names and options of the type. None if it has neither, and for a reference node, whose target has them. It is in a box because most nodes have none.", "of": { "$type": "box", "of": "nodeJson" } }
+  },
+  "nodeShape": {
+    "$type": "variant",
+    "$doc": "The parts of a type. The `kind` of a data node gives the case.",
+    "leaf": null,
+    "labels": { "$type": "u32", "$doc": "The number of cases of an enum, or of flags of a flags type." },
+    "elem": { "$type": "nodeElem", "$doc": "The one part of a list, map, option, box, sink or source." },
+    "record": { "$type": "nodeRecord", "$doc": "The parts of a record or tuple." },
+    "variant": { "$type": "nodeVariant", "$doc": "The payloads of a variant or result." },
+    "base": { "$type": "nodeBase", "$doc": "The node that a reference node names." }
+  },
+  "nodeElem": {
+    "$type": "record",
+    "$doc": "The part that a list, map, option, box, sink or source is of.",
+    "type": { "$type": "u32", "$doc": "The node of the element of a list, of the entry of a map, which is a tuple of the key and the value, of the payload of an option or box, or of what a sink writes or a source reads." },
+    "len": { "$type": "u32", "$doc": "The length of a fixed list. 0 for a list of any length and for any other kind." }
+  },
+  "nodeRecord": {
+    "$type": "record",
+    "$doc": "The parts of a record or tuple.",
+    "fields": { "$type": "list", "$doc": "The fields of a record, the items of a tuple, or the key and the value of a map's entry, in order.", "of": "nodeField" },
+    "checks": { "$type": "list", "$doc": "The parts that are not `plain`, in order. Validation visits only these. A field that is itself a record or tuple with at most 16 `checks` is replaced by them.", "of": "nodeCheck" }
+  },
+  "nodeVariant": {
+    "$type": "record",
+    "$doc": "The payloads of a variant or result.",
+    "cases": { "$type": "list", "$doc": "The node of each case's payload, or none for a case without one: the cases of a variant, or `ok` then `error` for a result.", "of": { "$type": "option", "of": "u32" } },
+    "discSize": { "$type": "u8", "$doc": "The size of the discriminant: 1, 2 or 4 bytes. That of an option is 1." }
+  },
+  "nodeKind": {
+    "$type": "enum",
+    "$doc": "The kind of a type, as `$type` names it. A `trusted` declaration has a string's values. A `sink` or a `source` is a param and has no values, and neither does a declaration of `rule`, `interface` or `world`.",
+    "cases": [
+      "bool", "s8", "u8", "s16", "u16", "s32", "u32", "s64", "u64", "f32", "f64", "char", "string",
+      "list", "record", "tuple", "variant", "enum", "option", "result", "map", "flags", "box", "rule",
+      "trusted", "sink", "source", "interface", "world"
+    ]
+  },
+  "nodeField": {
+    "$type": "record",
+    "$doc": "A field of a record, or an item of a tuple.",
+    "offset": { "$type": "u32", "$doc": "Where the field starts in the value, in bytes." },
+    "type": { "$type": "u32", "$doc": "The index of the field's node in `types`." }
+  },
+  "nodeCheck": {
+    "$type": "record",
+    "$doc": "A part of a record or tuple that validation visits.",
+    "offset": { "$type": "u32", "$doc": "Where the part starts in the record or tuple, in bytes." },
+    "type": { "$type": "u32", "$doc": "The index in `types` of the part's node, with aliases and refinements followed. It is a data node or an import stub." },
+    "levels": { "$type": "u8", "$doc": "How many records and tuples the part is in, below the one that lists it." },
+    "kind": { "$type": "nodeKind", "$doc": "The kind of the part's node, so that a `string`, `bool` or `char` is checked without reading the node." }
+  },
+  "nodeBase": {
+    "$type": "variant",
+    "$doc": "What a reference node names.",
+    "alias": { "$type": "u32", "$doc": "For a declaration that is a plain alias (`schema.md` Identity), the node at the end of its chain of plain aliases: a declaration that is not one, or an import stub." },
+    "refines": { "$type": "u32", "$doc": "For a reference with `$rules`, the node it names: a declaration's, or an import stub." },
+    "import": { "$type": "nodeImport", "$doc": "For an import stub, the type of another schema that it stands for." }
+  },
+  "nodeImport": {
+    "$type": "record",
+    "$doc": "A type of an imported schema.",
+    "from": { "$type": "u32", "$doc": "The index of the schema in `imports`." },
+    "decl": { "$type": "u32", "$doc": "The index of the type in the `declarations` of that schema." }
+  },
+  "nodeJson": {
+    "$type": "record",
+    "$doc": "The JSON names and options of a type, with a hash index of the names (`layout.md` JSON). A field that does not apply to the type's kind is empty, none, 0 or false.",
+    "names": { "$type": "list", "$doc": "The JSON name of each field, case or flag, by its index (`layout.md` Names).", "of": "string" },
+    "slots": { "$type": "list", "$doc": "The hash index of `names`. A slot is 0 if it is empty, or else 1 plus an index into `names`.", "of": "u32" },
+    "seed": { "$type": "u32", "$doc": "The seed that the hash of a name starts from." },
+    "probes": { "$type": "u32", "$doc": "The most slots a lookup reads." },
+    "rest": { "$type": "option", "$doc": "The index of a record's rest field, whose JSON name is `...`.", "of": "u32" },
+    "fallback": { "$type": "option", "$doc": "The index of a variant's `fallback` case.", "of": "u32" },
+    "tag": { "$type": "option", "$doc": "The `tag` option of a variant.", "of": "string" },
+    "classes": { "$type": "list", "$doc": "The case that each class of JSON value selects in an untagged variant, in the order null, bool, number, string, array, object. Empty for any other type.", "of": { "$type": "option", "of": "u32" } },
+    "shift": { "$type": "u8", "$doc": "32 minus the base 2 logarithm of the number of slots. A name's first slot is its hash shifted right by this." },
+    "shorthand": { "$type": "bool", "$doc": "The `shorthand` option of a variant." },
+    "untagged": { "$type": "bool", "$doc": "The `untagged` option of a variant." },
+    "entries": { "$type": "bool", "$doc": "The `entries` option of a list." },
+    "base64": { "$type": "option", "$doc": "The alphabet of the `base64` option of a list.", "of": "alphabet" }
+  },
+  "interfaceDecl": {
+    "$type": "record",
+    "$doc": "An interface: its members, which are funcs and values (`interface.md`).",
+    "node": { "$type": "u32", "$doc": "The node of its declaration." },
+    "members": { "$type": "list", "$doc": "Its members, in document order.", "of": "member" }
+  },
+  "member": {
+    "$type": "record",
+    "$doc": "A member of an interface.",
+    "name": { "$type": "string", "$doc": "The member's name." },
+    "kind": "memberKind",
+    "params": { "$type": "list", "$doc": "A func's params, in order. Empty for a value.", "of": "memberParam" },
+    "type": { "$type": "option", "$doc": "The node of a func's result, or of a value's type. None for a func without a result.", "of": "u32" },
+    "hash": { "$type": "list", "$doc": "The member's func hash (`layout.md` Func hash).", "of": "u8", "len": 32 }
+  },
+  "memberKind": {
+    "$type": "enum",
+    "$doc": "Whether a member is called, or read once.",
+    "cases": ["func", "value"]
+  },
+  "memberParam": {
+    "$type": "record",
+    "$doc": "A param of a func.",
+    "name": { "$type": "string", "$doc": "The param's name." },
+    "type": { "$type": "u32", "$doc": "The node of the param's type." }
+  },
+  "worldDecl": {
+    "$type": "record",
+    "$doc": "A world: the interfaces that a unit imports and exports.",
+    "node": { "$type": "u32", "$doc": "The node of its declaration." },
+    "imports": { "$type": "list", "$doc": "The interfaces it imports, in document order.", "of": "worldEntry" },
+    "exports": { "$type": "list", "$doc": "The interfaces it exports, in document order.", "of": "worldEntry" }
+  },
+  "worldEntry": {
+    "$type": "record",
+    "$doc": "An interface that a world names.",
+    "package": { "$type": "u32", "$doc": "0 for an interface of the world's own package. Otherwise 1 plus the index in `imports` of the package that declares it." },
+    "interface": { "$type": "u32", "$doc": "The index of the interface in that package's `interfaces`." }
+  },
+  "alphabet": {
+    "$type": "enum",
+    "$doc": "An alphabet of base64 (RFC 4648). `std` and `url` pad the text with `=`, and `rawStd` and `rawUrl` do not.",
+    "cases": ["std", "rawStd", "url", "rawUrl"]
+  }
+}

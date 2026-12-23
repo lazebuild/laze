@@ -1,0 +1,5 @@
+{"$schema":"laze:schema","$package":"conformance:entries",
+	"pair":{"$type":"record","k":"string","v":"string"},
+	"pairs":{"$type":"list","of":"pair","$json":{"entries":true}},
+	"doc":{"$type":"record","es":"pairs"}
+}

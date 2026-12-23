@@ -1,0 +1,19 @@
+[package]
+name = "lazebuild-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "The laze tool: generates code from laze schemas, and checks and compiles template sets"
+
+[lib]
+name = "laze_cli"
+
+[[bin]]
+name = "laze"
+path = "src/main.rs"
+# The library crate laze has the same name, and so the same documentation page.
+doc = false
+
+[dependencies]
+laze = { package = "lazebuild", path = "../laze", version = "0.1.0-rc.1" }

@@ -1,0 +1,10 @@
+{
+  "$schema": "laze:schema",
+  "$package": "example:chain-schema",
+  "c0": { "$type": "option", "of": "c1" },
+  "c1": { "$type": "box", "of": "c2" },
+  "c2": { "$type": "option", "of": "c3" },
+  "c3": { "$type": "variant", "$json": { "untagged": true }, "n": "c4" },
+  "c4": { "$type": "box", "of": "c5" },
+  "c5": "u8"
+}

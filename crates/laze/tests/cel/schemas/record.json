@@ -1,0 +1,40 @@
+{"$schema":"laze:schema",
+"$package":"example:case",
+"k":{"$type":"record",
+	"b":"bool","s8":"s8","u8":"u8","s16":"s16","u16":"u16","s32":"s32","u32":"u32","s64":"s64","u64":"u64",
+	"f32":"f32","f64":"f64","c":"char","s":"string",
+	"l":{"$type":"list","of":"s32"},
+	"ls":{"$type":"list","of":"string"},
+	"fixed":{"$type":"list","of":"u8","len":3},
+	"t":{"$type":"tuple","items":["u8","string"]},
+	"m":{"$type":"map","key":"string","value":"u32"},
+	"e":"color",
+	"fl":"perms",
+	"v":"shape",
+	"r":{"$type":"result","ok":"u32","error":"string"},
+	"r2":{"$type":"result"},
+	"o":{"$type":"option","of":"s64"},
+	"on":{"$type":"option","of":{"$type":"box","of":"node"}},
+	"oo":{"$type":"option","of":{"$type":"option","of":"string"}},
+	"bx":{"$type":"box","of":{"$type":"box","of":"s16"}},
+	"rec":"inner",
+	"lo":{"$type":"list","of":{"$type":"option","of":"u8"}},
+	"lr":{"$type":"list","of":"inner"},
+	"xY":"u8",
+	"in":"bool",
+	"$rules":[
+		{"id":"div","expression":"this.s32 / this.s8 >= 0"},
+		{"id":"code","message":"code must be over 1","expression":"!has(this.v.code) || this.v.code > 1u"}
+	]
+},
+"inner":{"$type":"record","n":"s32","name":"string","tags":{"$type":"list","of":"string"},
+	"$rules":[{"id":"inner.n","message":"n is at least -100","expression":"this.n >= -100"}]
+},
+"node":{"$type":"record","v":"u32","next":{"$type":"option","of":{"$type":"box","of":"node"}},
+	"$rules":[{"id":"node.v","expression":"this.v != 0u"}]
+},
+"color":{"$type":"enum","cases":["red","green","blue"]},
+"perms":{"$type":"flags","flags":["read","write","exec"]},
+"shape":{"$type":"variant","none":null,"circle":"f64","rect":"inner","code":"u8",
+	"$rules":[{"id":"code.small","expression":"this.code < 200u"}]
+}}

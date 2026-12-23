@@ -1,0 +1,9 @@
+{
+  "$schema": "laze:schema",
+  "$package": "example:query",
+  "query": { "$type": "trusted", "$doc": "SQL that is safe to run." },
+  "store": {
+    "$type": "interface",
+    "saved": { "$type": "func", "params": { "query": "query" }, "result": "query" }
+  }
+}

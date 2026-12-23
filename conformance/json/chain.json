@@ -1,0 +1,9 @@
+{
+  "schema": "chain/schema.json",
+  "cases": [
+    {"type": "c0", "input": "7", "output": "7"},
+    {"type": "c0", "input": "null", "output": "null"},
+    {"type": "c0", "input": "\"7\"", "error": {"code": "wrong_type", "pointer": ""}},
+    {"type": "c2", "input": "7", "output": "7"}
+  ]
+}

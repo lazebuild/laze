@@ -1,0 +1,13 @@
+{"$schema":"laze:schema","$package":"example:case","user":{"$type":"record",
+	"name":{"$type":"string","$rules":[
+		{"id":"string.min_len","expression":"size(this) >= 1"},
+		{"id":"string.max_len","message":"at most 5 characters","expression":"size(this) <= 5"}
+	]},
+	"password":"string",
+	"confirmPassword":"string",
+	"$rules":[{
+		"id":"password.confirmation",
+		"message":"password and confirmation must match",
+		"expression":"this.password == this.`confirmPassword`"
+	}]
+}}

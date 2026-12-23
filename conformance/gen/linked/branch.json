@@ -1,0 +1,11 @@
+{
+  "$schema": "laze:schema",
+  "$package": "example:branch",
+  "$use": { "api": "example:api", "library": "example:library" },
+  "branch": {
+    "$type": "record",
+    "shelves": { "$type": "list", "of": "library.shelf" },
+    "format": "api.format",
+    "newest": "library.book"
+  }
+}

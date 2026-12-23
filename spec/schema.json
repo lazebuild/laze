@@ -1,0 +1,472 @@
+{
+  "$schema": "laze:schema",
+  "$package": "laze:schema",
+
+  "schema": {
+    "$type": "record",
+    "schema": {
+      "$type": "string",
+      "$json": { "name": "$schema" },
+      "$rules": [{ "id": "schema.schema", "message": "$schema is not laze:schema", "expression": "this == 'laze:schema'" }]
+    },
+    "package": { "$type": "package", "$json": { "name": "$package" } },
+    "uses": { "$type": "option", "of": "uses", "$json": { "name": "$use" } },
+    "declarations": { "$type": "declarations", "$json": { "name": "..." } },
+    "$rules": [
+      {
+        "id": "schema.coreRuleName",
+        "message": "a declaration name is a core rule name",
+        "expression": "this.package == 'laze:schema' || ['required', 'minLength', 'maxLength', 'pattern', 'minimum', 'maximum'].all(r, !(r in this.declarations))"
+      }
+    ]
+  },
+  "uses": { "$type": "map", "key": "name", "value": "package" },
+  "package": {
+    "$type": "string",
+    "$doc": "A package name: `namespace:name`, with an optional version `@major.minor.patch` (`schema.md` Packages).",
+    "$rules": [
+      {
+        "id": "package",
+        "message": "not a package name",
+        "expression": "this.matches(r'^[a-z][a-z0-9]*(-[a-z0-9]+)*:[a-z][a-z0-9]*(-[a-z0-9]+)*(@(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8}))?$')"
+      }
+    ]
+  },
+  "declarations": { "$type": "map", "key": "declName", "value": "declType" },
+  "name": {
+    "$type": "string",
+    "$rules": ["pattern(r'^[a-z][a-z0-9]*([A-Z][a-z0-9]+)*[A-Z]?$')"]
+  },
+  "declName": {
+    "$type": "name",
+    "$rules": [
+      {
+        "id": "declName",
+        "message": "is a kind name",
+        "expression": "!(this in {'bool': true, 's8': true, 'u8': true, 's16': true, 'u16': true, 's32': true, 'u32': true, 's64': true, 'u64': true, 'f32': true, 'f64': true, 'char': true, 'string': true, 'list': true, 'record': true, 'tuple': true, 'variant': true, 'enum': true, 'option': true, 'box': true, 'result': true, 'map': true, 'flags': true, 'rule': true, 'trusted': true, 'sink': true, 'source': true, 'func': true, 'interface': true, 'world': true})"
+      }
+    ]
+  },
+  "nameList": {
+    "$type": "list",
+    "of": "name",
+    "$rules": ["required"]
+  },
+
+  "type": {
+    "$type": "variant",
+    "$json": { "tag": "$type", "shorthand": true, "fallback": "reference" },
+    "bool": "scalar",
+    "s8": "scalar",
+    "u8": "scalar",
+    "s16": "scalar",
+    "u16": "scalar",
+    "s32": "scalar",
+    "u32": "scalar",
+    "s64": "scalar",
+    "u64": "scalar",
+    "f32": "scalar",
+    "f64": "scalar",
+    "char": "scalar",
+    "string": "scalar",
+    "list": "listType",
+    "record": "recordType",
+    "tuple": "tupleType",
+    "variant": "variantType",
+    "enum": "enumType",
+    "option": "ofType",
+    "box": "ofType",
+    "result": "resultType",
+    "map": "mapType",
+    "flags": "flagsType",
+    "rule": "ruleType",
+    "trusted": "trustedType",
+    "sink": "flowType",
+    "source": "flowType",
+    "func": "funcType",
+    "interface": "interfaceType",
+    "world": "worldType",
+    "reference": "reference"
+  },
+  "declType": {
+    "$type": "type",
+    "$rules": [
+      {
+        "id": "declType",
+        "message": "a func, a sink or a source is not a declaration",
+        "expression": "!has(this.func) && !has(this.sink) && !has(this.source)"
+      }
+    ]
+  },
+  "dataType": {
+    "$type": "type",
+    "$rules": [
+      {
+        "id": "dataType",
+        "message": "not a data type",
+        "expression": "!has(this.rule) && !has(this.trusted) && !has(this.sink) && !has(this.source) && !has(this.func) && !has(this.interface) && !has(this.world)"
+      }
+    ]
+  },
+  "valueType": {
+    "$type": "type",
+    "$rules": [
+      {
+        "id": "valueType",
+        "message": "not a data type or a trusted type",
+        "expression": "!has(this.rule) && !has(this.trusted) && !has(this.sink) && !has(this.source) && !has(this.func) && !has(this.interface) && !has(this.world)"
+      }
+    ]
+  },
+  "paramType": {
+    "$type": "type",
+    "$rules": [
+      {
+        "id": "paramType",
+        "message": "not a data type, a trusted type, a sink or a source",
+        "expression": "!has(this.rule) && !has(this.trusted) && !has(this.func) && !has(this.interface) && !has(this.world)"
+      }
+    ]
+  },
+  "memberType": {
+    "$type": "type",
+    "$rules": [
+      {
+        "id": "memberType",
+        "message": "not a func, a data type or a trusted type",
+        "expression": "!has(this.rule) && !has(this.trusted) && !has(this.sink) && !has(this.source) && !has(this.interface) && !has(this.world)"
+      }
+    ]
+  },
+  "scalar": {
+    "$type": "record",
+    "rules": { "$type": "option", "of": "ruleList", "$json": { "name": "$rules" } },
+    "json": { "$type": "option", "of": "fieldJson", "$json": { "name": "$json" } },
+    "doc": { "$type": "option", "of": "doc", "$json": { "name": "$doc" } }
+  },
+  "listType": {
+    "$type": "record",
+    "of": { "$type": "box", "of": "dataType" },
+    "len": { "$type": "option", "of": "u32" },
+    "rules": { "$type": "option", "of": "ruleList", "$json": { "name": "$rules" } },
+    "json": { "$type": "option", "of": "listJson", "$json": { "name": "$json" } },
+    "doc": { "$type": "option", "of": "doc", "$json": { "name": "$doc" } },
+    "$rules": [
+      { "id": "list.len", "message": "len is 0", "expression": "!this.len.hasValue() || this.len.value() > 0u" },
+      {
+        "id": "list.entries",
+        "message": "len with entries",
+        "expression": "!this.len.hasValue() || !this.json.hasValue() || !this.json.value().entries.orValue(false)"
+      }
+    ]
+  },
+  "recordType": {
+    "$type": "record",
+    "fields": { "$type": "recordFields", "$json": { "name": "..." } },
+    "rules": { "$type": "option", "of": "ruleList", "$json": { "name": "$rules" } },
+    "json": { "$type": "option", "of": "fieldJson", "$json": { "name": "$json" } },
+    "doc": { "$type": "option", "of": "doc", "$json": { "name": "$doc" } }
+  },
+  "recordFields": {
+    "$type": "list",
+    "of": "recordField",
+    "$json": { "entries": true },
+    "$rules": ["required"]
+  },
+  "recordField": { "$type": "record", "name": "name", "type": "dataType" },
+  "tupleType": {
+    "$type": "record",
+    "items": { "$type": "list", "of": "dataType", "$rules": ["required"] },
+    "rules": { "$type": "option", "of": "ruleList", "$json": { "name": "$rules" } },
+    "json": { "$type": "option", "of": "fieldJson", "$json": { "name": "$json" } },
+    "doc": { "$type": "option", "of": "doc", "$json": { "name": "$doc" } }
+  },
+  "variantType": {
+    "$type": "record",
+    "cases": { "$type": "variantCases", "$json": { "name": "..." } },
+    "rules": { "$type": "option", "of": "ruleList", "$json": { "name": "$rules" } },
+    "json": { "$type": "option", "of": "variantJson", "$json": { "name": "$json" } },
+    "doc": { "$type": "option", "of": "doc", "$json": { "name": "$doc" } },
+    "$rules": [
+      {
+        "id": "variant.fallback",
+        "message": "fallback is not a case",
+        "expression": "!this.json.hasValue() || !this.json.value().fallback.hasValue() || this.cases.exists(c, c.name == this.json.value().fallback.value())"
+      }
+    ]
+  },
+  "variantCases": {
+    "$type": "list",
+    "of": "variantCase",
+    "$json": { "entries": true },
+    "$rules": ["required"]
+  },
+  "variantCase": { "$type": "record", "name": "name", "type": { "$type": "option", "of": "dataType" } },
+  "enumType": {
+    "$type": "record",
+    "cases": "nameList",
+    "rules": { "$type": "option", "of": "ruleList", "$json": { "name": "$rules" } },
+    "json": { "$type": "option", "of": "fieldJson", "$json": { "name": "$json" } },
+    "doc": { "$type": "option", "of": "doc", "$json": { "name": "$doc" } }
+  },
+  "ofType": {
+    "$type": "record",
+    "of": { "$type": "box", "of": "dataType" },
+    "rules": { "$type": "option", "of": "ruleList", "$json": { "name": "$rules" } },
+    "json": { "$type": "option", "of": "fieldJson", "$json": { "name": "$json" } },
+    "doc": { "$type": "option", "of": "doc", "$json": { "name": "$doc" } }
+  },
+  "resultType": {
+    "$type": "record",
+    "ok": { "$type": "option", "of": { "$type": "box", "of": "dataType" } },
+    "error": { "$type": "option", "of": { "$type": "box", "of": "dataType" } },
+    "rules": { "$type": "option", "of": "ruleList", "$json": { "name": "$rules" } },
+    "json": { "$type": "option", "of": "fieldJson", "$json": { "name": "$json" } },
+    "doc": { "$type": "option", "of": "doc", "$json": { "name": "$doc" } }
+  },
+  "mapType": {
+    "$type": "record",
+    "key": { "$type": "box", "of": "dataType" },
+    "value": { "$type": "box", "of": "dataType" },
+    "rules": { "$type": "option", "of": "ruleList", "$json": { "name": "$rules" } },
+    "json": { "$type": "option", "of": "fieldJson", "$json": { "name": "$json" } },
+    "doc": { "$type": "option", "of": "doc", "$json": { "name": "$doc" } }
+  },
+  "flagsType": {
+    "$type": "record",
+    "flags": { "$type": "nameList", "$rules": ["maxLength(32)"] },
+    "rules": { "$type": "option", "of": "ruleList", "$json": { "name": "$rules" } },
+    "json": { "$type": "option", "of": "fieldJson", "$json": { "name": "$json" } },
+    "doc": { "$type": "option", "of": "doc", "$json": { "name": "$doc" } }
+  },
+  "reference": {
+    "$type": "record",
+    "type": { "$type": "referenceName", "$json": { "name": "$type" } },
+    "rules": { "$type": "option", "of": "ruleList", "$json": { "name": "$rules" } },
+    "json": { "$type": "option", "of": "fieldJson", "$json": { "name": "$json" } },
+    "doc": { "$type": "option", "of": "doc", "$json": { "name": "$doc" } }
+  },
+  "trustedType": {
+    "$type": "record",
+    "doc": { "$type": "option", "of": "doc", "$json": { "name": "$doc" } }
+  },
+  "flowType": {
+    "$type": "record",
+    "of": { "$type": "box", "of": "valueType" },
+    "doc": { "$type": "option", "of": "doc", "$json": { "name": "$doc" } }
+  },
+  "funcType": {
+    "$type": "record",
+    "params": { "$type": "option", "of": "funcParams" },
+    "result": { "$type": "option", "of": { "$type": "box", "of": "valueType" } },
+    "doc": { "$type": "option", "of": "doc", "$json": { "name": "$doc" } }
+  },
+  "funcParams": {
+    "$type": "list",
+    "of": "funcParam",
+    "$json": { "entries": true },
+    "$rules": ["required"]
+  },
+  "funcParam": { "$type": "record", "name": "name", "type": "paramType" },
+  "interfaceType": {
+    "$type": "record",
+    "members": { "$type": "interfaceMembers", "$json": { "name": "..." } },
+    "doc": { "$type": "option", "of": "doc", "$json": { "name": "$doc" } }
+  },
+  "interfaceMembers": {
+    "$type": "list",
+    "of": "interfaceMember",
+    "$json": { "entries": true },
+    "$rules": ["required"]
+  },
+  "interfaceMember": { "$type": "record", "name": "name", "type": "memberType" },
+  "worldType": {
+    "$type": "record",
+    "imports": { "$type": "option", "of": "worldNames" },
+    "exports": { "$type": "option", "of": "worldNames" },
+    "doc": { "$type": "option", "of": "doc", "$json": { "name": "$doc" } }
+  },
+  "worldNames": { "$type": "list", "of": "referenceName", "$rules": ["required"] },
+  "doc": {
+    "$type": "string",
+    "$rules": [
+      "required",
+      { "id": "doc", "message": "has a control character other than a newline", "expression": "!this.matches(r'[\\x00-\\x09\\x0b-\\x1f\\x7f]')" }
+    ]
+  },
+  "referenceName": {
+    "$type": "string",
+    "$rules": ["pattern(r'^[^$.][^.]*(\\.[^$.][^.]*)?$')"]
+  },
+
+  "fieldJson": {
+    "$type": "record",
+    "name": { "$type": "option", "of": "jsonFieldName" }
+  },
+  "variantJson": {
+    "$type": "record",
+    "name": { "$type": "option", "of": "jsonFieldName" },
+    "tag": { "$type": "option", "of": "jsonName" },
+    "shorthand": { "$type": "option", "of": "bool" },
+    "fallback": { "$type": "option", "of": "name" },
+    "untagged": { "$type": "option", "of": "bool" },
+    "$rules": [
+      {
+        "id": "json.tag",
+        "message": "shorthand or fallback without tag",
+        "expression": "this.tag.hasValue() || (!this.shorthand.orValue(false) && !this.fallback.hasValue())"
+      },
+      { "id": "json.untagged", "message": "untagged with tag", "expression": "!(this.untagged.orValue(false) && this.tag.hasValue())" }
+    ]
+  },
+  "listJson": {
+    "$type": "record",
+    "name": { "$type": "option", "of": "jsonFieldName" },
+    "entries": { "$type": "option", "of": "bool" },
+    "base64": { "$type": "option", "of": "base64" },
+    "$rules": [
+      { "id": "json.base64", "message": "base64 with entries", "expression": "!this.entries.orValue(false) || !this.base64.hasValue()" }
+    ]
+  },
+  "base64": { "$type": "enum", "cases": ["std", "rawStd", "url", "rawUrl"] },
+  "jsonName": {
+    "$type": "string",
+    "$rules": ["required", { "id": "jsonName", "message": "is ...", "expression": "this != '...'" }]
+  },
+  "jsonFieldName": { "$type": "string", "$rules": ["required"] },
+
+  "ruleList": { "$type": "list", "of": "ruleEntry" },
+  "ruleEntry": {
+    "$type": "variant",
+    "$json": { "untagged": true },
+    "call": "string",
+    "inline": "inlineRule"
+  },
+  "inlineRule": {
+    "$type": "record",
+    "id": { "$type": "string", "$rules": ["required"] },
+    "expression": "string",
+    "message": { "$type": "option", "of": "string" }
+  },
+  "ruleType": {
+    "$type": "record",
+    "params": { "$type": "option", "of": "ruleParams" },
+    "id": { "$type": "option", "of": { "$type": "string", "$rules": ["required"] } },
+    "message": { "$type": "option", "of": "string" },
+    "of": { "$type": "option", "of": "ruleKinds" },
+    "expression": { "$type": "option", "of": "string" },
+    "overloads": { "$type": "option", "of": "overloads" },
+    "$rules": [
+      {
+        "id": "rule.form",
+        "message": "needs of and expression, or overloads",
+        "expression": "this.of.hasValue() == this.expression.hasValue() && this.of.hasValue() != this.overloads.hasValue()"
+      }
+    ]
+  },
+  "ruleParams": {
+    "$type": "list",
+    "of": "ruleParam",
+    "$json": { "entries": true }
+  },
+  "ruleParam": { "$type": "record", "name": "paramName", "type": "paramKind" },
+  "paramName": {
+    "$type": "name",
+    "$rules": [
+      {
+        "id": "paramName",
+        "message": "is this, a CEL reserved word, or a CEL function or type name",
+        "expression": "!(this in {'this': true, 'true': true, 'false': true, 'null': true, 'in': true, 'as': true, 'break': true, 'const': true, 'continue': true, 'else': true, 'for': true, 'function': true, 'if': true, 'import': true, 'let': true, 'loop': true, 'package': true, 'namespace': true, 'return': true, 'var': true, 'void': true, 'while': true, 'bool': true, 'bytes': true, 'double': true, 'duration': true, 'dyn': true, 'int': true, 'list': true, 'map': true, 'null_type': true, 'optional': true, 'optional_type': true, 'string': true, 'timestamp': true, 'type': true, 'uint': true, 'has': true, 'matches': true, 'size': true})"
+      }
+    ]
+  },
+  "paramKind": {
+    "$type": "enum",
+    "cases": ["bool", "s8", "u8", "s16", "u16", "s32", "u32", "s64", "u64", "f32", "f64", "string"]
+  },
+  "ruleKinds": {
+    "$type": "list",
+    "of": "kind",
+    "$rules": [
+      "required",
+      { "id": "rule.of.unique", "message": "repeated kind", "expression": "this.all(a, this.exists_one(b, b == a))" },
+      {
+        "id": "rule.of.kind",
+        "message": "record, tuple, variant or result",
+        "expression": "['record', 'tuple', 'variant', 'result'].all(k, !(k in this))"
+      }
+    ]
+  },
+  "overloads": {
+    "$type": "list",
+    "of": "overload",
+    "$rules": [
+      "required",
+      {
+        "id": "rule.overloads",
+        "message": "a kind in two overloads",
+        "expression": "['bool', 's8', 'u8', 's16', 'u16', 's32', 'u32', 's64', 'u64', 'f32', 'f64', 'char', 'string', 'list', 'enum', 'option', 'map', 'flags', 'box'].all(k, this.filter(o, k in o.of).size() <= 1)"
+      }
+    ]
+  },
+  "overload": {
+    "$type": "record",
+    "of": "ruleKinds",
+    "expression": "string"
+  },
+
+  "required": {
+    "$type": "rule",
+    "message": "value is required",
+    "overloads": [
+      { "of": ["string", "list", "map"], "expression": "size(this) > 0" },
+      { "of": ["s8", "s16", "s32", "s64"], "expression": "this != 0" },
+      { "of": ["u8", "u16", "u32", "u64"], "expression": "this != 0u" },
+      { "of": ["f32", "f64"], "expression": "this != 0.0" },
+      { "of": ["option"], "expression": "this.hasValue()" }
+    ]
+  },
+  "minLength": {
+    "$type": "rule",
+    "params": { "n": "u32" },
+    "message": "too short",
+    "of": ["string", "list", "map"],
+    "expression": "uint(size(this)) >= n"
+  },
+  "maxLength": {
+    "$type": "rule",
+    "params": { "n": "u32" },
+    "message": "too long",
+    "of": ["string", "list", "map"],
+    "expression": "uint(size(this)) <= n"
+  },
+  "pattern": {
+    "$type": "rule",
+    "params": { "re": "string" },
+    "message": "does not match the pattern",
+    "of": ["string"],
+    "expression": "this.matches(re)"
+  },
+  "minimum": {
+    "$type": "rule",
+    "params": { "n": "f64" },
+    "message": "too small",
+    "of": ["s8", "s16", "s32", "s64", "u8", "u16", "u32", "u64", "f32", "f64"],
+    "expression": "this >= n"
+  },
+  "maximum": {
+    "$type": "rule",
+    "params": { "n": "f64" },
+    "message": "too large",
+    "of": ["s8", "s16", "s32", "s64", "u8", "u16", "u32", "u64", "f32", "f64"],
+    "expression": "this <= n"
+  },
+
+  "kind": {
+    "$type": "enum",
+    "cases": [
+      "bool", "s8", "u8", "s16", "u16", "s32", "u32", "s64", "u64", "f32", "f64", "char", "string",
+      "list", "record", "tuple", "variant", "enum", "option", "result", "map", "flags", "box"
+    ]
+  }
+}

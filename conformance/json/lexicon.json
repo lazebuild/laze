@@ -1,0 +1,22 @@
+{
+  "schema": "lexicon/data.json",
+  "cases": [
+    {"type": "bytes", "input": "{\"$bytes\":\"aGVsbG8\"}", "output": "{\"$bytes\":\"aGVsbG8\"}"},
+    {"type": "bytes", "input": "{\"$bytes\":\"\"}", "output": "{\"$bytes\":\"\"}"},
+    {"type": "cidLink", "input": "{\"$link\":\"bafyreie5737gdxlw5i64vzichcalba3z2v5n6icifvx5xytvske7mr3hpm\"}", "output": "{\"$link\":\"bafyreie5737gdxlw5i64vzichcalba3z2v5n6icifvx5xytvske7mr3hpm\"}"},
+    {"type": "blob", "input": "{\"$type\":\"blob\",\"ref\":{\"$link\":\"bafkreibme22gw2h7y2h7tg2fhqotaqjucnbc24deqo72b6mkl2egezxhvy\"},\"mimeType\":\"image/png\",\"size\":4096}", "output": "{\"$type\":\"blob\",\"ref\":{\"$link\":\"bafkreibme22gw2h7y2h7tg2fhqotaqjucnbc24deqo72b6mkl2egezxhvy\"},\"mimeType\":\"image/png\",\"size\":4096}"},
+    {"type": "value", "input": "{\"b\":1,\"a\":[true,null,\"x\",-5,{\"$link\":\"y\"}],\"c\":{}}", "output": "{\"b\":1,\"a\":[true,null,\"x\",-5,{\"$link\":\"y\"}],\"c\":{}}"},
+    {"type": "post", "input": "{\"text\":\"hi\",\"createdAt\":\"2026-12-04T00:00:00.000Z\"}", "output": "{\"text\":\"hi\",\"createdAt\":\"2026-12-04T00:00:00.000Z\"}"},
+    {"type": "post", "input": "{\"text\":\"hi\",\"embed\":{\"$type\":\"com.example.embed.images\",\"images\":[{\"image\":{\"$type\":\"blob\",\"ref\":{\"$link\":\"bafkreibme22gw2h7y2h7tg2fhqotaqjucnbc24deqo72b6mkl2egezxhvy\"},\"mimeType\":\"image/png\",\"size\":4096},\"alt\":\"a cat\"}]},\"langs\":[\"en\"],\"createdAt\":\"2026-12-04T00:00:00.000Z\"}", "output": "{\"text\":\"hi\",\"embed\":{\"$type\":\"com.example.embed.images\",\"images\":[{\"image\":{\"$type\":\"blob\",\"ref\":{\"$link\":\"bafkreibme22gw2h7y2h7tg2fhqotaqjucnbc24deqo72b6mkl2egezxhvy\"},\"mimeType\":\"image/png\",\"size\":4096},\"alt\":\"a cat\"}]},\"langs\":[\"en\"],\"createdAt\":\"2026-12-04T00:00:00.000Z\"}"},
+    {"type": "post", "input": "{\"text\":\"hi\",\"embed\":{\"$type\":\"com.example.embed.record\",\"uri\":\"at://did:plc:abc/com.example.post/1\",\"cid\":\"bafyrei\"},\"createdAt\":\"2026-12-04T00:00:00.000Z\",\"via\":\"app\",\"labels\":{\"values\":[{\"val\":\"x\"}],\"$type\":\"com.example.labels\"}}", "output": "{\"text\":\"hi\",\"embed\":{\"$type\":\"com.example.embed.record\",\"uri\":\"at://did:plc:abc/com.example.post/1\",\"cid\":\"bafyrei\"},\"createdAt\":\"2026-12-04T00:00:00.000Z\",\"via\":\"app\",\"labels\":{\"values\":[{\"val\":\"x\"}],\"$type\":\"com.example.labels\"}}"},
+    {"type": "post", "input": "{\"text\":\"hi\",\"embed\":{\"$type\":\"com.example.embed.video\",\"video\":{\"$type\":\"blob\",\"ref\":{\"$link\":\"bafkreibme22gw2h7y2h7tg2fhqotaqjucnbc24deqo72b6mkl2egezxhvy\"},\"mimeType\":\"image/png\",\"size\":4096},\"alt\":\"\",\"aspectRatio\":{\"width\":16,\"height\":9}},\"createdAt\":\"2026-12-04T00:00:00.000Z\"}", "output": "{\"text\":\"hi\",\"embed\":{\"$type\":\"com.example.embed.video\",\"video\":{\"$type\":\"blob\",\"ref\":{\"$link\":\"bafkreibme22gw2h7y2h7tg2fhqotaqjucnbc24deqo72b6mkl2egezxhvy\"},\"mimeType\":\"image/png\",\"size\":4096},\"alt\":\"\",\"aspectRatio\":{\"width\":16,\"height\":9}},\"createdAt\":\"2026-12-04T00:00:00.000Z\"}"},
+    {"type": "post", "input": "{\"via\":\"app\",\"text\":\"hi\",\"createdAt\":\"t\"}", "output": "{\"text\":\"hi\",\"createdAt\":\"t\",\"via\":\"app\"}"},
+    {"type": "post", "input": "{\"text\":\"hi\",\"embed\":{\"$type\":\"images\",\"images\":[]},\"createdAt\":\"t\"}", "output": "{\"text\":\"hi\",\"embed\":{\"$type\":\"images\",\"images\":[]},\"createdAt\":\"t\"}"},
+    {"type": "bytes", "input": "{\"$bytes\":\"aGVsbG8=\"}", "error": {"code": "bad_base64", "pointer": "/$bytes"}},
+    {"type": "bytes", "input": "{\"$bytes\":[104,105]}", "error": {"code": "wrong_type", "pointer": "/$bytes"}},
+    {"type": "blob", "input": "{\"$type\":\"blob\",\"ref\":\"bafk\",\"mimeType\":\"image/png\",\"size\":1}", "error": {"code": "wrong_type", "pointer": "/ref"}},
+    {"type": "value", "input": "1.5", "error": {"code": "wrong_type", "pointer": ""}},
+    {"type": "post", "input": "{\"text\":\"hi\",\"embed\":{\"images\":[]},\"createdAt\":\"t\"}", "error": {"code": "missing_field", "pointer": "/embed"}},
+    {"type": "post", "input": "{\"text\":\"hi\",\"createdAt\":\"t\",\"text\":\"again\"}", "error": {"code": "duplicate_key", "pointer": "/text"}}
+  ]
+}

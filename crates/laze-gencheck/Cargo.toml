@@ -1,0 +1,18 @@
+[package]
+name = "laze-gencheck"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Checks the Rust code templates/rust generates"
+publish = false
+
+[dependencies]
+laze = { package = "lazebuild", path = "../laze", default-features = false }
+
+[build-dependencies]
+laze-cli = { package = "lazebuild-cli", path = "../laze-cli" }
+laze = { package = "lazebuild", path = "../laze" }
+
+[dev-dependencies]
+laze-cli = { package = "lazebuild-cli", path = "../laze-cli" }

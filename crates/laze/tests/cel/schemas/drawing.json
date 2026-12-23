@@ -1,0 +1,25 @@
+{"$schema":"laze:schema",
+"$package":"example:case",
+"shape":{"$type":"variant",
+	"point":null,
+	"circle":"f64",
+	"poly":{"$type":"list","of":"vec"},
+	"$rules":[
+		{"id":"circle.radius","expression":"!has(this.circle) || this.circle > 0.0"},
+		{"id":"poly.size","expression":"!has(this.poly) || size(this.poly) >= 3"}
+	]
+},
+"vec":{"$type":"record","x":"s32","y":"s32",
+	"$rules":[{"id":"vec.bounds","expression":"this.x >= -100 && this.x <= 100"}]
+},
+"drawing":{"$type":"record",
+	"shapes":{"$type":"list","of":"shape"},
+	"style":{"$type":"enum","cases":["solid","dashed"]},
+	"layers":{"$type":"flags","flags":["fill","stroke"]},
+	"label":{"$type":"option","of":"string"},
+	"$rules":[
+		{"id":"style","expression":"this.style != \"dashed\" || this.layers.stroke"},
+		{"id":"label","expression":"this.label.orValue(\"ok\") != \"\""},
+		{"id":"circles","expression":"this.shapes.filter(s, has(s.circle)).size() <= 1"}
+	]
+}}

@@ -1,0 +1,17 @@
+{
+  "$schema": "laze:schema",
+  "$package": "laze:bundle",
+  "$use": {
+    "layout": "laze:layout",
+    "meta": "laze:schema",
+    "program": "laze:program"
+  },
+  "compiled": {
+    "$type": "record",
+    "$doc": "A compiled schema, the value of a `.laze` file of the kind `compiled` (`bundle.md`).",
+    "document": { "$type": "box", "$doc": "The schema's document.", "of": "meta.schema" },
+    "layout": { "$type": "box", "$doc": "The layout of the schema's types, with their JSON names and options.", "of": "layout.layout" },
+    "program": { "$type": "box", "$doc": "The compiled rules of the schema.", "of": "program.program" },
+    "hash": { "$type": "string", "$doc": "The schema's hash (`schema.md` Hash), which generated code checks against the one it was generated for." }
+  }
+}

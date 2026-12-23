@@ -1,0 +1,10 @@
+{
+  "$schema": "laze:schema",
+  "$package": "example:bench",
+  "small": {"$type": "record", "id": "u32", "name": "string", "active": "bool", "score": "f64"},
+  "smalls": {"$type": "list", "of": "small"},
+  "strs": {"$type": "list", "of": "string"},
+  "f64s": {"$type": "list", "of": "f64"},
+  "s64s": {"$type": "list", "of": "s64"},
+  "wide": {"$type": "record", "f00": "u32", "f01": "string", "f02": "bool", "f03": "f64", "f04": "s64", "f05": "u32", "f06": "string", "f07": "bool", "f08": "f64", "f09": "s64", "f10": "u32", "f11": "string", "f12": "bool", "f13": "f64", "f14": "s64", "f15": "u32", "f16": "string", "f17": "bool", "f18": "f64", "f19": "s64", "f20": "u32", "f21": "string", "f22": "bool", "f23": "f64", "f24": "s64", "f25": "u32", "f26": "string", "f27": "bool", "f28": "f64", "f29": "s64", "f30": "u32", "f31": "string", "f32": "bool", "f33": "f64", "f34": "s64", "f35": "u32", "f36": "string", "f37": "bool", "f38": "f64", "f39": "s64"}
+}

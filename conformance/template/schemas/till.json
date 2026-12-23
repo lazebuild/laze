@@ -1,0 +1,11 @@
+{"$schema":"laze:schema","$package":"conformance:till",
+	"$use":{"cash":"conformance:shop","orders":"conformance:orders"},
+	"order":"orders.order",
+	"coins":{"$type":"list","of":{"$type":"record","face":"s64"}},
+	"sale":{"$type":"record","order":"cash.order",
+		"discount":{"$type":"option","of":{"$type":"record","cents":"s64"}},
+		"lines":{"$type":"list","of":{"$type":"record","cents":"s64"}},
+		"taxes":{"$type":"map","key":"string","value":{"$type":"record","cents":"s64"}},
+		"tip":{"$type":"box","of":{"$type":"record","cents":"s64"}}
+	}
+}

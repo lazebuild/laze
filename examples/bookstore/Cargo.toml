@@ -1,0 +1,7 @@
+[workspace]
+resolver = "3"
+members = ["gen/rust", "rust-guest", "rust-host"]
+default-members = ["gen/rust"]
+
+[workspace.dependencies]
+laze = { package = "lazebuild", path = "../../crates/laze", default-features = false }

@@ -1,0 +1,612 @@
+//! Calling the members of an interface (`spec/interface.md`).
+//!
+//! An [`Implementation`] runs the members of one [`Interface`]. It is host code, an export of a
+//! template set, or a wasm module. A caller calls a member by its index ([`Implementation::call`]).
+//! [`bind`] finds the indexes once, by name.
+//!
+//! ```
+//! use laze::link::{bind, Arg, Call, CallError, Implementation, Need};
+//! use laze::schemas::build;
+//! use laze::formats::meta::{SchemaRef, TYPE_SCHEMA};
+//! use laze::view::{Arena, Str};
+//! use laze::Interface;
+//!
+//! let json = br#"{"$schema": "laze:schema", "$package": "example:hello",
+//!     "greeter": {"$type": "interface", "greet": {"$type": "func", "params": {"name": "string"}, "result": "string"}}}"#;
+//! let mut a = Arena::new();
+//! let mut errors = |e: &laze::schemas::Error| {
+//!     eprintln!("{e}");
+//!     Ok(())
+//! };
+//! let off = laze::json::decode(TYPE_SCHEMA, json, &mut a)?;
+//! let doc: SchemaRef = a.ref_at(off);
+//! let built = build(&[a.get(doc)], &[], &mut errors)?;
+//! let schemas = built.schemas();
+//! let hello = schemas.package("example:hello").unwrap();
+//!
+//! /// Host code that implements `greeter`.
+//! struct Greeter<'a>(Interface<'a>);
+//!
+//! impl Implementation for Greeter<'_> {
+//!     fn interface(&self) -> Interface<'_> {
+//!         self.0
+//!     }
+//!
+//!     fn call(&self, _member: u32, args: &mut [Arg<'_>], call: &mut Call<'_>) -> Result<u64, CallError> {
+//!         let [name] = laze::link::args(args)?;
+//!         let r = call.out.alloc::<Str>()?;
+//!         let s = call.out.alloc_str(&format!("Hello, {}", name.text()?))?;
+//!         call.out.at(r).set(s);
+//!         Ok(0)
+//!     }
+//! }
+//!
+//! let greeter = hello.interface("greeter").unwrap();
+//! let host = Greeter(greeter);
+//! let greet = greeter.member("greet").unwrap();
+//! let given: [&dyn Implementation; 1] = [&host];
+//! let bound = bind(&[Need { interface: greeter, members: &[greet] }], &given)?;
+//!
+//! let mut out = Arena::new();
+//! let mut call = Call::new(&mut out);
+//! bound[0].implementation.call(bound[0].members[0], &mut [Arg::Text("Ada")], &mut call)?;
+//! assert_eq!(call.result::<Str>().as_str(), "Hello, Ada");
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::fmt;
+
+use crate::formats::layout::{Member, NodeKind};
+use crate::linked::line_of;
+use crate::view::{Arena, Family, ValidateError, View, ViewOf};
+use crate::{Budget, Interface, Spent, Type, RESERVED};
+
+/// The greatest height of an instance. The height is 1 more than that of the instance's highest
+/// implementation, so calls between instances nest at most 16 deep.
+pub const MAX_HEIGHT: u32 = 16;
+
+/// Code that runs the members of one interface. Threads share it.
+pub trait Implementation: Sync {
+    /// The interface that this implements.
+    fn interface(&self) -> Interface<'_>;
+
+    /// The most instances that a call passes through: 0 for host code, and the height of the
+    /// instance for one of its exports.
+    fn height(&self) -> u32 {
+        0
+    }
+
+    /// Runs the member at index `member` of the interface. `args` holds one argument for each
+    /// param, and is empty for a value member. The implementation validates each value in `args`
+    /// before it reads it.
+    ///
+    /// Returns the bits of a scalar result, as [`Arg::Scalar`] holds them. For a result in memory
+    /// it writes the value at [`RESERVED`] of [`Call::out`] and returns 0. It also returns 0 if the
+    /// func has no result.
+    fn call(&self, member: u32, args: &mut [Arg<'_>], call: &mut Call<'_>) -> Result<u64, CallError>;
+}
+
+/// An argument of a call. The methods that read it fail with [`CallError::Failed`] if it is of
+/// another case.
+pub enum Arg<'a> {
+    /// A number, `bool`, `char`, enum or flags type, as 64 bits.
+    ///
+    /// - An integer is in the low bits, and the bits above it are ignored.
+    /// - A float is its bits.
+    /// - A `bool` is 1 or 0.
+    /// - A `char` is its scalar value.
+    /// - An enum is the index of its case.
+    /// - Flags are their bits.
+    Scalar(u64),
+    /// A `string` or a trusted type. A caller that passes text for a trusted type vouches for the
+    /// text, as the type's `known_to_satisfy_contract` does.
+    Text(&'a str),
+    /// A `list` of `u8` that has no fixed `len`.
+    Bytes(&'a [u8]),
+    /// A value of any other type, at `off` of `mem`.
+    Value(View<'a>),
+    /// A sink of `u8` or of a trusted type, to which the func writes bytes or text.
+    Sink(&'a mut dyn Sink),
+    /// A sink of a data type, to which the func writes values.
+    Values(&'a mut dyn Values),
+    /// A source of `u8` or of a trusted type, from which the func reads bytes or text.
+    Source(&'a mut dyn Source),
+}
+
+impl<'a> Arg<'a> {
+    /// The scalar. Also fails if the bits are not a value of `T`.
+    pub fn scalar<T: Bits>(&self) -> Result<T, CallError> {
+        match *self {
+            Arg::Scalar(bits) => scalar(bits),
+            _ => Err(mismatch()),
+        }
+    }
+
+    /// The text of a `string` or a trusted type.
+    pub fn text(&self) -> Result<&'a str, CallError> {
+        match *self {
+            Arg::Text(s) => Ok(s),
+            _ => Err(mismatch()),
+        }
+    }
+
+    /// The bytes of a `list` of `u8`.
+    pub fn bytes(&self) -> Result<&'a [u8], CallError> {
+        match *self {
+            Arg::Bytes(b) => Ok(b),
+            _ => Err(mismatch()),
+        }
+    }
+
+    /// Validates the value as one of type `ty`, and returns it. `work` is the work arena of
+    /// [`Type::validate`].
+    pub fn value(&self, ty: Type<'_>, work: &mut Arena) -> Result<View<'a>, CallError> {
+        let Arg::Value(v) = *self else { return Err(mismatch()) };
+        match ty.validate(work, v) {
+            Ok(_) => Ok(v),
+            Err(ValidateError::Arena) => Err(CallError::Arena),
+            Err(ValidateError::Invalid(e)) => Err(CallError::Failed(alloc::format!("an argument is not valid: {e}"))),
+        }
+    }
+
+    /// The sink of bytes or text.
+    pub fn sink(&mut self) -> Result<&mut dyn Sink, CallError> {
+        match self {
+            Arg::Sink(s) => Ok(&mut **s),
+            _ => Err(mismatch()),
+        }
+    }
+
+    /// The sink of values.
+    pub fn values(&mut self) -> Result<&mut dyn Values, CallError> {
+        match self {
+            Arg::Values(s) => Ok(&mut **s),
+            _ => Err(mismatch()),
+        }
+    }
+
+    /// The source.
+    pub fn source(&mut self) -> Result<&mut dyn Source, CallError> {
+        match self {
+            Arg::Source(s) => Ok(&mut **s),
+            _ => Err(mismatch()),
+        }
+    }
+}
+
+/// `args` as an array, or [`CallError::Failed`] if it does not hold `N` arguments.
+pub fn args<'a, 'b, const N: usize>(args: &'b mut [Arg<'a>]) -> Result<&'b mut [Arg<'a>; N], CallError> {
+    args.try_into().map_err(|_| mismatch())
+}
+
+pub(crate) fn mismatch() -> CallError {
+    CallError::Failed("the arguments are not those of the member".into())
+}
+
+/// The error of a sink that does not take a write, or of a source that does not allow a read. The
+/// caller that refused knows why. The func then fails with [`CallError::Refused`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Refused;
+
+impl From<crate::view::Error> for CallError {
+    /// An allocation in [`Call::out`] fails only when the arena has no room.
+    fn from(_: crate::view::Error) -> CallError {
+        CallError::Arena
+    }
+}
+
+impl From<Refused> for CallError {
+    fn from(_: Refused) -> CallError {
+        CallError::Refused
+    }
+}
+
+/// Where a func writes its output of bytes or text, in order (`spec/interface.md` Sinks and
+/// sources). A write of text may end inside a character.
+///
+/// A closure with the signature of [`Sink::write`] is a sink. So is a `Vec<u8>`, which takes every
+/// write.
+pub trait Sink {
+    /// Takes all of `bytes`, or refuses them. The func then fails, so a caller refuses a write to
+    /// stop a func or to limit its output.
+    fn write(&mut self, bytes: &[u8]) -> Result<(), Refused>;
+}
+
+impl<F: FnMut(&[u8]) -> Result<(), Refused>> Sink for F {
+    fn write(&mut self, bytes: &[u8]) -> Result<(), Refused> {
+        self(bytes)
+    }
+}
+
+impl Sink for Vec<u8> {
+    fn write(&mut self, bytes: &[u8]) -> Result<(), Refused> {
+        self.extend_from_slice(bytes);
+        Ok(())
+    }
+}
+
+/// Where a func writes values of a data type, one whole value for each write.
+///
+/// A closure with the signature of [`Values::put`] is a sink of values.
+pub trait Values {
+    /// Takes the value `v`, or refuses it, and the func then fails. `v` is in the memory of the
+    /// func, and is valid until this returns.
+    fn put(&mut self, v: View<'_>) -> Result<(), Refused>;
+}
+
+impl<F: FnMut(View<'_>) -> Result<(), Refused>> Values for F {
+    fn put(&mut self, v: View<'_>) -> Result<(), Refused> {
+        self(v)
+    }
+}
+
+/// Where a func reads its input of bytes or text, in order. A read of text may end inside a
+/// character.
+///
+/// A `&[u8]` is a source. Each read takes bytes from its front.
+pub trait Source {
+    /// Reads the next bytes into `buf`, which is not empty, and returns how many it read. That is
+    /// at least 1, or 0 at the end. If this refuses the read, the func fails.
+    fn read(&mut self, buf: &mut [u8]) -> Result<usize, Refused>;
+}
+
+impl Source for &[u8] {
+    fn read(&mut self, buf: &mut [u8]) -> Result<usize, Refused> {
+        let n = buf.len().min(self.len());
+        let (piece, rest) = self.split_at(n);
+        buf[..n].copy_from_slice(piece);
+        *self = rest;
+        Ok(n)
+    }
+}
+
+/// How a value of a type passes in a call, as the case of [`Arg`] of the same name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(missing_docs)]
+pub enum ArgKind {
+    Scalar,
+    Text,
+    Bytes,
+    Value,
+    Sink,
+    Values,
+    Source,
+}
+
+impl ArgKind {
+    /// The kind's name, such as `scalar`.
+    pub fn name(self) -> &'static str {
+        match self {
+            ArgKind::Scalar => "scalar",
+            ArgKind::Text => "text",
+            ArgKind::Bytes => "bytes",
+            ArgKind::Value => "value",
+            ArgKind::Sink => "sink",
+            ArgKind::Values => "values",
+            ArgKind::Source => "source",
+        }
+    }
+}
+
+impl Type<'_> {
+    /// How a value of this type passes in a call, with its references followed.
+    pub fn arg_kind(self) -> ArgKind {
+        let t = self.deref();
+        let n = t.node();
+        let elem = || t.at(n.elem_ty()).deref().node().kind();
+        match n.kind() {
+            k if k.is_scalar() => ArgKind::Scalar,
+            k if k.is_text() => ArgKind::Text,
+            NodeKind::List if n.len() == 0 && elem() == NodeKind::U8 => ArgKind::Bytes,
+            NodeKind::Sink if matches!(elem(), NodeKind::U8 | NodeKind::Trusted) => ArgKind::Sink,
+            NodeKind::Sink => ArgKind::Values,
+            NodeKind::Source => ArgKind::Source,
+            _ => ArgKind::Value,
+        }
+    }
+}
+
+/// A type whose values pass as [`Arg::Scalar`].
+pub trait Bits: Sized {
+    /// The value as 64 bits.
+    fn into_bits(self) -> u64;
+
+    /// The value of `bits`, or `None` if they are not a value of the type: a `bool` other than 0
+    /// and 1, a `char` that is not a scalar value, or an enum index without a case. An integer
+    /// takes the low bits.
+    fn try_from_bits(bits: u64) -> Option<Self>;
+}
+
+macro_rules! int_bits {
+    ($($t:ty),*) => {$(
+        impl Bits for $t {
+            fn into_bits(self) -> u64 {
+                self as u64
+            }
+
+            fn try_from_bits(bits: u64) -> Option<Self> {
+                Some(bits as $t)
+            }
+        }
+    )*};
+}
+
+int_bits!(u8, u16, u32, u64, i8, i16, i32, i64);
+
+impl Bits for f32 {
+    fn into_bits(self) -> u64 {
+        self.to_bits() as u64
+    }
+
+    fn try_from_bits(bits: u64) -> Option<Self> {
+        Some(f32::from_bits(bits as u32))
+    }
+}
+
+impl Bits for f64 {
+    fn into_bits(self) -> u64 {
+        self.to_bits()
+    }
+
+    fn try_from_bits(bits: u64) -> Option<Self> {
+        Some(f64::from_bits(bits))
+    }
+}
+
+impl Bits for bool {
+    fn into_bits(self) -> u64 {
+        self as u64
+    }
+
+    fn try_from_bits(bits: u64) -> Option<Self> {
+        match bits {
+            0 => Some(false),
+            1 => Some(true),
+            _ => None,
+        }
+    }
+}
+
+impl Bits for char {
+    fn into_bits(self) -> u64 {
+        self as u64
+    }
+
+    fn try_from_bits(bits: u64) -> Option<Self> {
+        char::from_u32(u32::try_from(bits).ok()?)
+    }
+}
+
+/// The value of type `T` of `bits`, an argument or a result, or [`CallError::Failed`] if they are
+/// not a value of `T`.
+pub fn scalar<T: Bits>(bits: u64) -> Result<T, CallError> {
+    T::try_from_bits(bits).ok_or_else(|| CallError::Failed(alloc::format!("{bits:#x} is not a value of its type")))
+}
+
+/// The result arena, the limits and the cost of a call. A caller keeps one for each thread, and
+/// [clears](Call::clear) it before each call. A generated client clears it itself.
+pub struct Call<'a> {
+    /// The arena of the result, which is empty when a call starts. The implementation may use its
+    /// free space as work memory.
+    pub out: &'a mut Arena,
+    /// The limits of each call. Only a template set counts what it spends.
+    pub limits: Budget,
+    /// What the call spent, also if the call failed. It stays zero unless a template set ran.
+    pub spent: Spent,
+}
+
+impl<'a> Call<'a> {
+    /// A call with the empty arena `out` for its result, and the limits of [`Budget::Untrusted`].
+    pub fn new(out: &'a mut Arena) -> Call<'a> {
+        Call { out, limits: Budget::Untrusted, spent: Spent::default() }
+    }
+
+    /// Empties [`Call::out`] and zeroes [`Call::spent`], for the next call.
+    pub fn clear(&mut self) {
+        self.out.clear();
+        self.spent = Spent::default();
+    }
+
+    /// The result in memory of the last call: the value of `T` at [`RESERVED`] of [`Call::out`].
+    pub fn result<T: Family>(&self) -> ViewOf<'_, T> {
+        self.out.get(self.out.ref_at::<T>(RESERVED))
+    }
+}
+
+/// A limit that stops a run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Limit {
+    /// The steps of its [`Limits`](crate::Limits).
+    Cost,
+    /// The bytes of its [`Limits`](crate::Limits).
+    Memory,
+}
+
+impl Limit {
+    /// The name of the limit in the specification, such as `cost_limit`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Limit::Cost => "cost_limit",
+            Limit::Memory => "memory_limit",
+        }
+    }
+}
+
+impl fmt::Display for Limit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.name())
+    }
+}
+
+/// Why a call failed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CallError {
+    /// The implementation failed, with a message for a person.
+    Failed(String),
+    /// [`Call::out`] has no room for the result.
+    Arena,
+    /// The call went past a limit of [`Call::limits`].
+    Limit(Limit),
+    /// The implementation is in another call. A wasm instance runs one call at a time.
+    Busy,
+    /// A sink refused a write, or a source refused a read.
+    Refused,
+}
+
+impl CallError {
+    /// The name of the error in the specification: `call_failed`, `too_large`, `busy`, `refused`,
+    /// or the name of the limit.
+    pub fn code(&self) -> &'static str {
+        match self {
+            CallError::Failed(_) => "call_failed",
+            CallError::Arena => "too_large",
+            CallError::Busy => "busy",
+            CallError::Refused => "refused",
+            CallError::Limit(l) => l.name(),
+        }
+    }
+}
+
+impl fmt::Display for CallError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            CallError::Failed(message) => write!(f, "call_failed: {message}"),
+            _ => f.write_str(self.code()),
+        }
+    }
+}
+
+impl core::error::Error for CallError {}
+
+/// An interface that a unit imports, with the indexes of the members that the unit uses.
+#[derive(Clone, Copy, Debug)]
+pub struct Need<'a> {
+    /// The imported interface.
+    pub interface: Interface<'a>,
+    /// The index in `interface` of each member that the unit uses.
+    pub members: &'a [u32],
+}
+
+/// The implementation that [`bind`] found for a [`Need`].
+pub struct Bound<'a> {
+    /// The implementation.
+    pub implementation: &'a dyn Implementation,
+    /// The index in the interface of `implementation` of each of [`Need::members`], in order.
+    pub members: Vec<u32>,
+}
+
+/// Why [`bind`] failed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BindError {
+    /// What is wrong.
+    pub code: BindCode,
+    /// The package of the interface.
+    pub package: String,
+    /// The interface.
+    pub interface: String,
+    /// The member, for [`BindCode::MissingFunc`] and [`BindCode::IncompatibleFunc`].
+    pub member: Option<String>,
+}
+
+/// What is wrong with a [`BindError`] (`spec/interface.md` Instantiate).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BindCode {
+    /// No implementation is of an interface that the unit imports.
+    MissingInterface,
+    /// Two implementations are of the same imported interface.
+    DuplicateInterface,
+    /// An implementation is of an interface that the unit does not import.
+    UnusedInterface,
+    /// The implementation lacks a member that the unit uses.
+    MissingFunc,
+    /// A member that the unit uses has another func hash in the implementation.
+    IncompatibleFunc,
+    /// The instance would be higher than [`MAX_HEIGHT`].
+    InstanceHeight,
+}
+
+impl BindCode {
+    /// The name of the code in the specification, such as `missing_interface`.
+    pub fn name(self) -> &'static str {
+        match self {
+            BindCode::MissingInterface => "missing_interface",
+            BindCode::DuplicateInterface => "duplicate_interface",
+            BindCode::UnusedInterface => "unused_interface",
+            BindCode::MissingFunc => "missing_func",
+            BindCode::IncompatibleFunc => "incompatible_func",
+            BindCode::InstanceHeight => "instance_height",
+        }
+    }
+}
+
+impl fmt::Display for BindError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}: {} {}", self.code.name(), self.package, self.interface)?;
+        match &self.member {
+            Some(m) => write!(f, ".{m}"),
+            None => Ok(()),
+        }
+    }
+}
+
+impl core::error::Error for BindError {}
+
+/// Finds the implementation in `given` of each interface in `imports`, and the index in it of each
+/// member that the unit uses (`spec/interface.md` Instantiate). The result is in the order of
+/// `imports`.
+///
+/// An implementation matches an import if its interface has the same package name, compatibility
+/// line and name. It must have each member that the unit uses, with an equal func hash.
+pub fn bind<'a>(imports: &[Need<'_>], given: &[&'a dyn Implementation]) -> Result<Vec<Bound<'a>>, BindError> {
+    let mut used = alloc::vec![false; given.len()];
+    let mut bound = Vec::with_capacity(imports.len());
+    for need in imports {
+        let want = need.interface;
+        let key = (line_of(want.package()), want.name());
+        let fail = |code, member: Option<&str>| BindError {
+            code,
+            package: want.package().into(),
+            interface: want.name().into(),
+            member: member.map(String::from),
+        };
+        let mut found = None;
+        for (i, g) in given.iter().enumerate() {
+            let x = g.interface();
+            if (line_of(x.package()), x.name()) != key {
+                continue;
+            }
+            if found.is_some() {
+                return Err(fail(BindCode::DuplicateInterface, None));
+            }
+            found = Some(i);
+        }
+        let i = found.ok_or_else(|| fail(BindCode::MissingInterface, None))?;
+        used[i] = true;
+        let implementation = given[i];
+        if implementation.height() >= MAX_HEIGHT {
+            return Err(fail(BindCode::InstanceHeight, None));
+        }
+        let theirs = implementation.interface().members();
+        let mut names: Vec<(&str, u32)> = theirs.iter().zip(0..).map(|(m, j)| (m.name().as_str(), j)).collect();
+        names.sort_unstable();
+        let mut members = Vec::with_capacity(need.members.len());
+        for &m in need.members {
+            let mine: Member<'_> = want.members().get(m);
+            let name = mine.name().as_str();
+            let j = names.binary_search_by_key(&name, |&(n, _)| n).map_err(|_| fail(BindCode::MissingFunc, Some(name)))?;
+            let j = names[j].1;
+            if theirs.get(j).hash().bytes() != mine.hash().bytes() {
+                return Err(fail(BindCode::IncompatibleFunc, Some(name)));
+            }
+            members.push(j);
+        }
+        bound.push(Bound { implementation, members });
+    }
+    if let Some(i) = used.iter().position(|&u| !u) {
+        let x = given[i].interface();
+        return Err(BindError { code: BindCode::UnusedInterface, package: x.package().into(), interface: x.name().into(), member: None });
+    }
+    Ok(bound)
+}

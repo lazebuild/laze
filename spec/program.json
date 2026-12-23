@@ -1,0 +1,170 @@
+{
+  "$schema": "laze:schema",
+  "$package": "laze:program",
+
+  "program": {
+    "$type": "record",
+    "$doc": "The code that a schema's `$rules`, a template set or an expression compiles to (`program.md`). A compiler makes it valid, and a runtime runs it without checking it, so load one only from a source you trust.\n\nThe program of a template set or an expression has no `nodes`. The program of a schema has none of `imports`, `values`, `hosts`, `exports` and `sources`.",
+    "version": { "$type": "u32", "$doc": "The version of the instructions, their operands and costs, and of how expressions compile to them, which `program.md` gives. A runtime refuses a program of any other version." },
+    "links": { "$type": "list", "$doc": "The hashes of the other schemas whose types the program names, in the order `types` first names each. A runtime needs the bundle of each.", "of": "string" },
+    "types": { "$type": "list", "$doc": "The types the program names.", "of": "typeRef" },
+    "nodes": { "$type": "list", "$doc": "The check of each node of the schema's layout, in the order of its `types` (`program.md` Checks).", "of": "node" },
+    "checks": { "$type": "list", "$doc": "The checks that code calls, each as the node whose check it is. Unlike `types`, a node here may be an alias or a refinement.", "of": "typeRef" },
+    "rules": { "$type": "list", "$doc": "The rules that `rule` runs.", "of": "checkRule" },
+    "funcs": { "$type": "list", "$doc": "The compiled functions.", "of": "function" },
+    "consts": { "$type": "list", "$doc": "The literals and the names of fields and cases that the code uses.", "of": "constant" },
+    "selects": { "$type": "list", "$doc": "The fields that the code selects by name.", "of": "select" },
+    "regexes": { "$type": "list", "$doc": "The compiled patterns of `matches`.", "of": "regex" },
+    "sizes": { "$type": "sizes", "$doc": "The most that any function or regex of the program needs, so a runtime sizes its buffers once, at load." },
+    "imports": { "$type": "list", "$doc": "The interfaces that a template set's world imports and that it uses, in the order of the world.", "of": "import" },
+    "values": { "$type": "list", "$doc": "The value members that a template set reads, in order of import, then member. `value` reads one by its index.", "of": "value" },
+    "hosts": { "$type": "list", "$doc": "The func members that a template set calls, in order of import, then member. `callHost` calls one by its index.", "of": "host" },
+    "exports": { "$type": "list", "$doc": "The funcs of the interfaces that a template set's world exports, in the order of the world, then of each interface's members.", "of": "export" },
+    "sources": { "$type": "list", "$doc": "The source files of a template set, in ascending order of label. A position in the program is a byte offset in them laid end to end, where each has one more position, its end.", "of": "sourceFile" }
+  },
+  "typeRef": {
+    "$type": "record",
+    "$doc": "A type of the program's schema or of a linked one.",
+    "link": { "$type": "u32", "$doc": "The schema: 0 for the one the program is of, or 1 plus an index into `links`." },
+    "node": { "$type": "u32", "$doc": "The index of the type in `types` of that schema's layout. In the program's `types` it is a data node, with aliases and imports followed." }
+  },
+  "node": {
+    "$type": "record",
+    "$doc": "One type of the schema.",
+    "names": { "$type": "u32", "$doc": "The index in `consts` of the first of the names of the type's fields, cases or flags. They follow one another in order." },
+    "check": { "$type": "option", "$doc": "The index in `funcs` of the type's check, if it has one (`program.md` Checks).", "of": "u32" }
+  },
+  "checkRule": {
+    "$type": "record",
+    "$doc": "A rule that a check runs.",
+    "id": { "$type": "string", "$doc": "The rule's `id`." },
+    "message": { "$type": "string", "$doc": "The rule's `message`, or its `id` if it has none." },
+    "func": { "$type": "u32", "$doc": "The index in `funcs` of the rule's function. Its params are `this`, then the params of the rule's declaration in order. Rules of one expression, params and type of `this` share it." },
+    "args": { "$type": "list", "$doc": "The index in `consts` of the argument of each param of the rule's declaration, in order. The argument of a param that is a pattern of `matches` is a `uint`, the index of its regex in `regexes`. Empty for a rule written in place.", "of": "u32" }
+  },
+  "function": {
+    "$type": "record",
+    "$doc": "A compiled function: a rule, a template's define or an expression.",
+    "code": { "$type": "list", "$doc": "The instructions (`program.md` Instructions).", "of": "u32" },
+    "params": { "$type": "u32", "$doc": "The number of params. They are the first locals." },
+    "locals": { "$type": "u32", "$doc": "The number of locals, with the params." },
+    "stack": { "$type": "u32", "$doc": "The most operands the function holds at once." },
+    "spans": { "$type": "list", "$doc": "Where the instructions of a template come from, as pairs in ascending order: the index of an instruction in `code`, and the position in `sources` of it and of those up to the next pair. Empty for a rule or an expression.", "of": "u32" }
+  },
+  "constant": {
+    "$type": "variant",
+    "$doc": "A literal, or the name of a field or case.",
+    "bool": "bool",
+    "int": "s64",
+    "uint": "u64",
+    "double": "f64",
+    "string": "string"
+  },
+  "select": {
+    "$type": "record",
+    "$doc": "A field that code selects, such as `this.name`, from an object or a map with string keys.",
+    "field": { "$type": "u32", "$doc": "The index of the field, case or flag in the object's type." },
+    "name": { "$type": "u32", "$doc": "For a map, the index of the key in `consts`. For an object, 0." },
+    "offset": { "$type": "u32", "$doc": "Where the field starts in the record." },
+    "load": { "$type": "u32", "$doc": "How to read the field. Bits 0 to 7 are a `load`, and the bits above them the index in `types` that it takes, or 0 (`program.md` Loads)." }
+  },
+  "regex": {
+    "$type": "record",
+    "$doc": "A compiled regular expression (`program.md` Regular expressions).",
+    "start": { "$type": "u32", "$doc": "The index of the first instruction." },
+    "code": { "$type": "list", "$doc": "The instructions, two words each.", "of": "u32" },
+    "ranges": { "$type": "list", "$doc": "The sets of characters the instructions match. Each is a count, then for a count above 1 four words whose bits 0 to 127 mark the ASCII characters in the set, then the first and the last character of that many ranges, in ascending order.", "of": "u32" }
+  },
+  "sizes": {
+    "$type": "record",
+    "$doc": "The most that any part of a program needs.",
+    "stack": { "$type": "u32", "$doc": "The most operands that a function holds at once." },
+    "locals": { "$type": "u32", "$doc": "The most locals of a function." },
+    "regex": { "$type": "u32", "$doc": "The most instructions of a regex." }
+  },
+  "import": {
+    "$type": "record",
+    "$doc": "An interface that a template set imports.",
+    "link": { "$type": "u32", "$doc": "The package that declares it, as `link` of `typeRef` names one: 1 plus an index into `links`." },
+    "interface": { "$type": "u32", "$doc": "The index of the interface in `interfaces` of that package's layout." }
+  },
+  "value": {
+    "$type": "record",
+    "$doc": "A value member that a template set reads. An instance reads it once.",
+    "import": { "$type": "u32", "$doc": "The index of its interface in `imports`." },
+    "member": { "$type": "u32", "$doc": "The index of the member in the interface." },
+    "type": { "$type": "u32", "$doc": "The index of its type in `types`." }
+  },
+  "export": {
+    "$type": "record",
+    "$doc": "A func of an interface that a template set exports, which the define of its name runs.",
+    "link": { "$type": "u32", "$doc": "The set's package, as `link` of `typeRef` names one." },
+    "interface": { "$type": "u32", "$doc": "The index of the interface in `interfaces` of the package's layout." },
+    "member": { "$type": "u32", "$doc": "The index of the func in the interface." },
+    "func": { "$type": "u32", "$doc": "The index of its define's function in `funcs`." }
+  },
+  "host": {
+    "$type": "record",
+    "$doc": "A func member that a template set calls.",
+    "import": { "$type": "u32", "$doc": "The index of its interface in `imports`." },
+    "member": { "$type": "u32", "$doc": "The index of the member in the interface." }
+  },
+  "sourceFile": {
+    "$type": "record",
+    "$doc": "A source file of a template set.",
+    "label": { "$type": "string", "$doc": "The file's label, such as its path in the set." },
+    "start": { "$type": "u32", "$doc": "The position of the file's first byte." },
+    "lines": { "$type": "list", "$doc": "The offset in the file of the first byte of each line. The first is 0.", "of": "u32" }
+  },
+  "opcode": {
+    "$type": "enum",
+    "$doc": "The instructions, numbered from 0. An instruction's first word has its opcode in bits 0 to 7 (`program.md` Instructions).",
+    "cases": [
+      "ret", "jump", "jumpUnlessTrue", "jumpUnlessFalse", "branch",
+      "andLeft", "orLeft", "andJoin", "orJoin", "optOr", "optOrValue",
+      "load", "store", "const", "none",
+      "sel", "index", "hasSel", "chainEnd", "noneFalse",
+      "eq", "ne", "lt", "le", "gt", "ge", "add", "sub", "mul", "div", "mod", "neg", "not", "in",
+      "iterInit", "iterNext", "iterList", "iterLists", "allJoin", "existsJoin", "pushAcc",
+      "listNew", "listPush", "listPushOpt", "mapNew", "mapPut", "mapPutOpt", "mapPutAt", "mapSeal",
+      "call", "matches", "callHost", "callDefine", "exitIfError",
+      "text", "emit", "test", "bind", "value", "forInit", "forNext", "end",
+      "rule", "check", "checkCase", "each", "checkEnd"
+    ]
+  },
+  "load": {
+    "$type": "enum",
+    "$doc": "How to read a field from memory, by the field's type (`program.md` Loads).",
+    "cases": [
+      "none", "general",
+      "bool", "s8", "u8", "s16", "u16", "s32", "u32", "s64", "u64", "f32", "f64", "char", "string",
+      "list", "map", "object"
+    ]
+  },
+  "escaper": {
+    "$type": "enum",
+    "$doc": "How a template writes a value, by where in the page it is (`template.md` Escapers).",
+    "cases": ["text", "verbatim", "url", "normalise", "component", "resourceComponent", "json"]
+  },
+  "builtin": {
+    "$type": "enum",
+    "$doc": "The functions `call` runs, numbered from 0 (`program.md` Builtins).",
+    "cases": [
+      "size", "contains", "startsWith", "endsWith",
+      "toInt", "toUint", "toDouble", "toBool", "toString",
+      "optOf", "optOfNonZero", "hasValue", "value",
+      "charAt", "indexOf", "indexOfFrom", "lastIndexOf", "lastIndexOfFrom",
+      "lowerAscii", "upperAscii", "replace", "replaceN", "split", "splitN",
+      "substring", "substringRange", "trim", "join", "joinSep", "quote"
+    ]
+  },
+  "error": {
+    "$type": "enum",
+    "$doc": "The codes of the errors an expression can give, numbered from 0 (`program.md` Errors).",
+    "cases": [
+      "divisionByZero", "modulusByZero", "intOverflow", "uintOverflow", "indexOutOfBounds",
+      "noSuchKey", "caseUnset", "noneDereference", "conversion", "compareDepth",
+      "indexOutOfRange", "substringRange"
+    ]
+  }
+}

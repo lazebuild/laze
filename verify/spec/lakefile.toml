@@ -1,0 +1,11 @@
+name = "spec"
+defaultTargets = ["Spec", "suite"]
+
+[[lean_lib]]
+name = "Spec"
+globs = ["Spec.+"]
+leanOptions = { warningAsError = true }
+
+[[lean_exe]]
+name = "suite"
+root = "Suite"

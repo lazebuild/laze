@@ -1,0 +1,24 @@
+{
+  "$schema": "laze:schema",
+  "$package": "example:pages",
+  "$use": { "shop": "example:shop", "html": "laze:html" },
+  "data": { "$type": "interface", "site": "shop.site", "tags": "shop.tags" },
+  "i18n": {
+    "$type": "interface",
+    "t": { "$type": "func", "params": { "key": "string" }, "result": "string" },
+    "label": { "$type": "func", "params": { "i": "shop.item" }, "result": "html.html" }
+  },
+  "pages": {
+    "$type": "interface",
+    "order": {
+      "$type": "func",
+      "params": {
+        "o": "shop.order",
+        "coupon": "string",
+        "out": { "$type": "sink", "of": "html.html" },
+        "reports": { "$type": "sink", "of": "html.report" }
+      }
+    }
+  },
+  "web": { "$type": "world", "imports": ["data", "i18n"], "exports": ["pages"] }
+}

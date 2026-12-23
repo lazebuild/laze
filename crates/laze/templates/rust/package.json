@@ -1,0 +1,6 @@
+{
+  "$schema": "laze:schema",
+  "$package": "laze:rust",
+  "$use": { "gen": "laze:generator", "layout": "laze:layout", "meta": "laze:schema" },
+  "rust": { "$type": "world", "imports": ["gen.input"], "exports": ["gen.generator"] }
+}
