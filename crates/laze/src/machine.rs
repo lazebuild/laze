@@ -1107,17 +1107,39 @@ mod exec {
                     Opcode::CheckEnd => {
                         let last = self.memory.records::<check::Frame>(CHECKS) - 1;
                         let f: check::Frame = self.memory.record(CHECKS, last);
-                        self.memory.truncate_records::<check::Frame>(CHECKS, last);
                         if last == 0 {
+                            self.memory.truncate_records::<check::Frame>(CHECKS, last);
                             return Ok(Exit::Done(Slot::EMPTY));
                         }
-                        (func, pc, base, sp) = (f.func, f.pc as usize, f.base as usize, f.sp as usize);
-                        let k = self.memory.record::<check::Frame>(CHECKS, last - 1).k;
-                        if k != f.k {
-                            run = run.of(k);
+                        let mut caller: check::Frame = self.memory.record(CHECKS, last - 1);
+                        if caller.k != f.k {
+                            run = run.of(caller.k);
                             funcs = run.program.funcs();
                         }
+                        (func, pc, base, sp) = (f.func, f.pc as usize, f.base as usize, f.sp as usize);
                         code = Words::code(funcs.get(func));
+                        let w = code.at(pc);
+                        if w & 0xff == Opcode::Each as u32 {
+                            let callee = run.bound.checks[(w >> 8) as usize];
+                            if let Some((off, step)) = caller.next_element(&run, code.at(pc + 1), callee.size) {
+                                // The next element takes the frame of the last, whose stack has room
+                                // for the same func.
+                                self.memory.set_record(CHECKS, last - 1, caller);
+                                let frame = check::Frame { k: callee.k, node: callee.node, off, step, at: off, next: 0, read: false, ..f };
+                                self.memory.set_record(CHECKS, last, frame);
+                                if callee.k != caller.k {
+                                    run = run.of(callee.k);
+                                    funcs = run.program.funcs();
+                                }
+                                (func, base, pc) = (callee.func, sp, 0);
+                                let f = funcs.get(func);
+                                code = Words::code(f);
+                                sp = base + f.locals() as usize;
+                                continue;
+                            }
+                            pc += 2;
+                        }
+                        self.memory.truncate_records::<check::Frame>(CHECKS, last);
                     }
                     Opcode::Check | Opcode::CheckCase | Opcode::Each => {
                         let last = self.memory.records::<check::Frame>(CHECKS) - 1;
@@ -1151,16 +1173,10 @@ mod exec {
                             _ => {
                                 let w = code.at(pc);
                                 pc += 1;
-                                let (ptr, n) = read::span(ty, mem, top.off);
-                                if top.next == n {
-                                    continue;
-                                }
-                                let i = top.next;
-                                top.next += 1;
-                                self.memory.set_record(CHECKS, last, top);
                                 let size = run.bound.checks[a as usize].size;
-                                let step = [check::INDEX | i, check::KEY, check::SAME][w as usize];
-                                (a, ptr + i * size, step, start, None)
+                                let Some((off, step)) = top.next_element(&run, w, size) else { continue };
+                                self.memory.set_record(CHECKS, last, top);
+                                (a, off, step, start, None)
                             }
                         };
                         let callee = run.bound.checks[c as usize];
