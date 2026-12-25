@@ -485,7 +485,7 @@ uses the free space of a work arena, or in Go `out`'s spare tail.
 - An integer is a sign and up to 20 digits, written into a `[u8; 21]` on the stack. `s64` and `u64`
   beyond 2^53 - 1 are quoted.
 - Floats test for NaN and ±Inf first, and write them as quoted names. Any other float is its
-  shortest round-trip digits rearranged to ES `Number::toString`, built in a `[u8; 32]` on the
+  shortest round-trip digits rearranged to ES `Number::toString`, built in a small buffer on the
   stack.
 - Options, boxes and untagged variants are followed in one loop. A none, or an untagged case without
   a payload, inside a some is `unrepresentable`. Each hop crosses to another cell of `mem`, so the
@@ -746,11 +746,17 @@ let off = json::decode(library::TYPE_SHELF, input, &mut arena)?;
 - The tokenizer is the library's own, over `&[u8]` with a `u32` position. A number token is
   ASCII, so `core::str::from_utf8` on it is cheap and safe, then `parse::<f64>()` or
   `parse::<f32>()`.
-- Float output is `core::fmt` `{:e}` into a `[u8; 32]` through a small `fmt::Write` adaptor, then
-  the ES rearrangement. `{:e}` breaks a tie between two shortest digit strings upward. When the last
-  digit is odd and the value's exact digits (from its bits, at most 18) are that midpoint, the even
-  neighbour replaces it if it parses back. A shortest-digits routine is a later speedup if
-  benchmarks show a need.
+- The shortest digits of a float are the library's own (`json/float.rs`), a port of the method of
+  Go's `internal/strconv`, which <https://research.swtch.com/fp> explains. The numbers that read back
+  as the float are an interval, scaled by a power of ten to a width of 1 to 10. Its number that ends
+  in 0 is the shortest. Without one, the number nearest to the float is, and the even one on a tie.
+  This takes two or three multiplications by a power of ten, for `f32` as for `f64`.
+- The powers are a table of 617 entries, 9,872 bytes, which the compiler computes from their
+  definition. The 17 digits are split eight at a time with 64-bit arithmetic. The ES rearrangement is
+  built in a `[u8; 40]` and put at once.
+- `core::fmt` does not write floats here. A list of floats took five times as many instructions to
+  encode with its `{:e}`, which also rounds a tie up where ECMAScript takes the even digit. Its code
+  and tables in `liblaze.wasm` were larger than these.
 - `Keys::sort` sorts the permutation item, a `&mut [[u8; 4]]` of entry indexes, with
   `sort_unstable_by` by key and then index. The entries it compares lie past it in the top, split
   off with `split_at_mut`.

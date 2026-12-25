@@ -21,8 +21,10 @@ use crate::view::Lease;
 use crate::view::{Arena, KeyRef, Keys, Staged, Str, View, MAX_BYTES, MAX_DEPTH};
 
 mod base64;
+mod float;
 mod node;
 
+pub(crate) use float::{shortest, Decimal};
 use node::Schemas;
 use crate::linked::{u32_at, Ty};
 use crate::node::LayoutNode;
@@ -2566,34 +2568,41 @@ pub(crate) fn write_float(out: &mut impl Output, bits: u64, single: bool) {
             _ => b"\"NaN\"",
         });
     }
-    let (digits, x10) = shortest(bits, single);
-    let (digits, n) = (digits.as_bytes(), x10 + 1);
-    let k = digits.len();
-    let zeros = |m: i32| &[b'0'; 21][..m as usize];
-    if x.is_sign_negative() {
-        out.put(b"-");
-    }
-    if k as i32 <= n && n <= 21 {
-        out.put(digits);
-        out.put(zeros(n - k as i32));
-    } else if 0 < n && n <= 21 {
-        out.put(&digits[..n as usize]);
-        out.put(b".");
-        out.put(&digits[n as usize..]);
-    } else if -6 < n && n <= 0 {
-        out.put(b"0.");
-        out.put(zeros(-n));
-        out.put(digits);
+    let Decimal { digits, len, point } = shortest(bits, single);
+    // The number starts after the sign. A copy of 16 or 17 digits is faster than one of `len`, and
+    // the bytes past the end are not written.
+    let mut text = [b'0'; 40];
+    text[0] = b'-';
+    let end = if len as i32 <= point && point <= 21 {
+        text[1..18].copy_from_slice(&digits[..17]);
+        1 + point as usize
+    } else if 0 < point && point <= 21 {
+        let n = point as usize;
+        text[1..17].copy_from_slice(&digits[..16]);
+        text[1 + n] = b'.';
+        text[2 + n..18 + n].copy_from_slice(&digits[n..n + 16]);
+        2 + len
+    } else if -6 < point && point <= 0 {
+        let at = 3 + -point as usize;
+        text[2] = b'.';
+        text[at..at + 17].copy_from_slice(&digits[..17]);
+        at + len
     } else {
-        out.put(&digits[..1]);
-        if k > 1 {
-            out.put(b".");
-            out.put(&digits[1..]);
+        text[1] = digits[0];
+        text[2] = b'.';
+        text[3..19].copy_from_slice(&digits[1..17]);
+        let at = if len == 1 { 2 } else { 2 + len };
+        text[at] = b'e';
+        text[at + 1] = if point > 0 { b'+' } else { b'-' };
+        let mut exp = (point - 1).unsigned_abs();
+        let end = at + 3 + (exp >= 10) as usize + (exp >= 100) as usize;
+        for c in text[at + 2..end].iter_mut().rev() {
+            *c = b'0' + (exp % 10) as u8;
+            exp /= 10;
         }
-        out.put(b"e");
-        out.put(if n > 0 { b"+" } else { b"-" });
-        out.put(itoa(&mut [0; 21], false, x10.unsigned_abs() as u64));
-    }
+        end
+    };
+    out.put(&text[x.is_sign_positive() as usize..end]);
 }
 
 /// The float nearest to `text`, which is digits with an optional sign, point and exponent. A tie
@@ -2616,136 +2625,6 @@ pub(crate) fn nearest<F: FromStr<Err = ParseFloatError>>(text: &str) -> F {
     near.push(if digits.any(|b| b != b'0') { '1' } else { '0' });
     write!(near, "e{}", x10.clamp(-9999, 9999)).unwrap();
     near.parse().expect("a number")
-}
-
-/// The shortest digits that read back as the finite float `bits`, an `f32` if `single`, without its
-/// sign, and the decimal exponent of the first digit. A tie goes to the even digits, as in
-/// ECMAScript and Go.
-pub(crate) fn shortest(bits: u64, single: bool) -> (Short, i32) {
-    let bits = bits & !(1 << if single { 31 } else { 63 });
-    let mut e = Short::default();
-    if single {
-        write!(e, "{:e}", f32::from_bits(bits as u32)).unwrap();
-    } else {
-        write!(e, "{:e}", f64::from_bits(bits)).unwrap();
-    }
-    e.even(bits, single);
-    let (mantissa, x10) = e.as_str().split_once('e').expect("{:e} writes an exponent");
-    let mut digits = Short::default();
-    mantissa.split('.').for_each(|d| digits.put(d.as_bytes()));
-    (digits, x10.parse().expect("{:e} writes an integer exponent"))
-}
-
-/// A text of at most 32 bytes, such as a number.
-#[derive(Default)]
-pub(crate) struct Short {
-    b: [u8; 32],
-    n: usize,
-}
-
-impl Short {
-    pub(crate) fn as_bytes(&self) -> &[u8] {
-        &self.b[..self.n]
-    }
-
-    pub(crate) fn as_str(&self) -> &str {
-        core::str::from_utf8(self.as_bytes()).expect("a number is ASCII")
-    }
-
-    /// Breaks a tie as ECMAScript does. Of two shortest digit strings that are equally close to the
-    /// value, ECMAScript takes the even one and `{:e}` the upper one. So this moves an odd last
-    /// digit to its even neighbour, if the value is their midpoint and the neighbour reads back.
-    /// Just below a power of two the neighbour may not read back, because the gap between floats
-    /// halves there.
-    fn even(&mut self, bits: u64, single: bool) {
-        let e = self.b[..self.n].iter().position(|&c| c == b'e').unwrap();
-        let last = self.b[e - 1];
-        if last.is_multiple_of(2) {
-            return;
-        }
-        let Some(m) = midpoint(bits, single) else {
-            return;
-        };
-        let digits = self.b[..e].iter().filter(|c| c.is_ascii_digit());
-        let k = digits.clone().count();
-        let mut buf = [0; 21];
-        let exact = itoa(&mut buf, false, m);
-        if exact.len() != k + 1 {
-            return;
-        }
-        assert!(digits.zip(exact).take(k - 1).all(|(a, b)| a == b));
-        let next = match exact[k - 1] {
-            d if d == last => last + 1,
-            d => {
-                assert_eq!(d + 1, last);
-                last - 1
-            }
-        };
-        if next > b'9' {
-            return;
-        }
-        self.b[e - 1] = next;
-        let text = self.as_str();
-        let back =
-            if single { text.parse::<f32>().unwrap().to_bits() as u64 } else { text.parse::<f64>().unwrap().to_bits() };
-        if back != bits {
-            self.b[e - 1] = last;
-        }
-    }
-}
-
-/// The significant digits of the exact value of the finite float `bits`, if there are at most 18
-/// and the last is 5. Only such a value can be the midpoint of two digit strings of at most 17
-/// digits.
-///
-/// For an odd `m`, the digits of `m × 2^e` are those of `m × 5^-e` if `e < 0`, which are more than
-/// 18 if `e < -25`. Otherwise the value ends in 5 only if `5^(e+1)` divides `m < 2^53`, so `e ≤
-/// 21`.
-fn midpoint(bits: u64, single: bool) -> Option<u64> {
-    let (frac, exp, bias) = if single { (23, 8, 150) } else { (52, 11, 1075) };
-    let f = bits & ((1 << frac) - 1);
-    let b = (bits >> frac) & ((1 << exp) - 1);
-    let (m, e) = if b == 0 { (f, 1 - bias) } else { (f | 1 << frac, b as i32 - bias) };
-    if m == 0 {
-        return None;
-    }
-    let (m, e) = (m >> m.trailing_zeros(), e + m.trailing_zeros() as i32);
-    if !(-25..=21).contains(&e) {
-        return None;
-    }
-    if e < 0 {
-        let n = m as u128 * 5u128.pow(e.unsigned_abs());
-        (n < 10u128.pow(18)).then_some(n as u64)
-    } else {
-        let p = 5u64.pow(e as u32);
-        (m % (p * 5) == 0).then_some(m / p)
-    }
-}
-
-impl fmt::Write for Short {
-    fn write_str(&mut self, s: &str) -> fmt::Result {
-        self.put(s.as_bytes());
-        Ok(())
-    }
-}
-
-impl Output for Short {
-    fn put(&mut self, b: &[u8]) {
-        self.b[self.n..self.n + b.len()].copy_from_slice(b);
-        self.n += b.len();
-    }
-
-    fn written(&self) -> u64 {
-        self.n as u64
-    }
-
-    fn last_byte(&self) -> Option<u8> {
-        self.as_bytes().last().copied()
-    }
-
-    fn scratch<R>(&mut self, _: usize, _: impl FnOnce(&mut [u8]) -> R) -> Option<R> {
-        unreachable!("a short text has no keys to sort")
-    }
 }
 
 #[cfg(all(test, feature = "compile"))]

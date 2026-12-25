@@ -1,7 +1,7 @@
 use super::read::{checked_int, checked_uint, elem, item, peek, text};
 use super::{kind, space, Machine, Run, Slot, Stop};
 use crate::formats::program::{Builtin, Error};
-use crate::json::{nearest, shortest, Short};
+use crate::json::{nearest, shortest, Decimal, Output};
 use crate::templates::escape::{Fill, Sink};
 use core::fmt::Write;
 
@@ -372,6 +372,45 @@ fn last_index_of(s: &str, sub: &str, off: i64) -> Slot {
     }
 }
 
+/// A text of at most 32 bytes, such as a number.
+#[derive(Default)]
+pub(super) struct Short {
+    b: [u8; 32],
+    n: usize,
+}
+
+impl Short {
+    pub(super) fn as_bytes(&self) -> &[u8] {
+        &self.b[..self.n]
+    }
+}
+
+impl Write for Short {
+    fn write_str(&mut self, s: &str) -> core::fmt::Result {
+        self.put(s.as_bytes());
+        Ok(())
+    }
+}
+
+impl Output for Short {
+    fn put(&mut self, b: &[u8]) {
+        self.b[self.n..self.n + b.len()].copy_from_slice(b);
+        self.n += b.len();
+    }
+
+    fn written(&self) -> u64 {
+        self.n as u64
+    }
+
+    fn last_byte(&self) -> Option<u8> {
+        self.as_bytes().last().copied()
+    }
+
+    fn scratch<R>(&mut self, _: usize, _: impl FnOnce(&mut [u8]) -> R) -> Option<R> {
+        unreachable!("a short text has no keys to sort")
+    }
+}
+
 /// Formats a double as Go's `%g` does: the shortest digits that round-trip, in exponent form if
 /// the exponent is below -4 or at least 6.
 pub(crate) fn format_double(d: f64, out: &mut impl Write) {
@@ -383,8 +422,9 @@ pub(crate) fn format_double(d: f64, out: &mut impl Write) {
         let _ = out.write_str(if d > 0.0 { "+Inf" } else { "-Inf" });
         return;
     }
-    let (digits, exp) = shortest(d.to_bits(), false);
-    let digits = digits.as_str();
+    let Decimal { digits, len, point } = shortest(d.to_bits(), false);
+    let digits = core::str::from_utf8(&digits[..len]).expect("a digit is ASCII");
+    let exp = point - 1;
     if d.is_sign_negative() {
         let _ = out.write_char('-');
     }
@@ -398,21 +438,20 @@ pub(crate) fn format_double(d: f64, out: &mut impl Write) {
         let _ = write!(out, "e{}{:02}", if exp < 0 { '-' } else { '+' }, exp.abs());
         return;
     }
-    let dp = exp + 1;
-    let nd = digits.len() as i32;
-    if dp <= 0 {
+    let nd = len as i32;
+    if point <= 0 {
         let _ = out.write_str("0.");
-        for _ in 0..-dp {
+        for _ in 0..-point {
             let _ = out.write_char('0');
         }
         let _ = out.write_str(digits);
-    } else if dp >= nd {
+    } else if point >= nd {
         let _ = out.write_str(digits);
-        for _ in 0..dp - nd {
+        for _ in 0..point - nd {
             let _ = out.write_char('0');
         }
     } else {
-        let (int, frac) = digits.split_at(dp as usize);
+        let (int, frac) = digits.split_at(point as usize);
         let _ = write!(out, "{int}.{frac}");
     }
 }
