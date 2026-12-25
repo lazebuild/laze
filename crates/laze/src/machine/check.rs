@@ -3,7 +3,7 @@
 
 use super::memory::{Cell, Record, CHECKS, REGIONS};
 use super::bundles::Callee;
-use super::{Bound, Bundles, Exit, Limit, LoadError, Machine, Plan, Run, Sizes, Start, Stop};
+use super::{read, Bound, Bundles, Exit, Limit, LoadError, Machine, Plan, Run, Sizes, Start, Stop};
 use crate::{Budget, Limits, Spent};
 use crate::json::{itoa, key_text};
 use crate::formats::meta::TypeCase;
@@ -162,6 +162,21 @@ pub(crate) struct Frame {
     pub(crate) next: u32,
     /// Whether local 0 already holds the value.
     pub(crate) read: bool,
+}
+
+impl Frame {
+    /// Goes on to the next element or entry of the list or map in the frame, whose elements take
+    /// `size` bytes. Returns its offset, and the step to it that the word `w` of `each` names.
+    #[inline]
+    pub(crate) fn next_element(&mut self, run: &Run, w: u32, size: u32) -> Option<(u32, u32)> {
+        let (ptr, n) = read::span(run.bundles.node(self.node), run.mem, self.off);
+        let i = self.next;
+        if i == n {
+            return None;
+        }
+        self.next += 1;
+        Some((ptr + i * size, [INDEX | i, KEY, SAME][w as usize]))
+    }
 }
 
 impl Record for Frame {

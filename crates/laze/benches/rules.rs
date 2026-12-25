@@ -90,6 +90,8 @@ const TYPES: &str = r#"{
     "$rules": [{ "id": "email", "expression": "this.matches('^[a-z0-9.]+@[a-z0-9-]+(\\\\.[a-z0-9-]+)+$')" }]
   },
   "scores": { "$type": "list", "of": "s64", "$rules": [{ "id": "scores.all", "expression": "this.all(x, x >= 0)" }] },
+  "doubled": { "$type": "list", "of": "s64", "$rules": [{ "id": "doubled.all", "expression": "this.all(x, x * 2 + 1 - x >= 0)" }] },
+  "small": { "$type": "list", "of": { "$type": "s64", "$rules": [{ "id": "small.max", "expression": "this < 1000" }] } },
   "ids": { "$type": "list", "of": "s64", "$rules": [{ "id": "ids.in", "expression": "999 in this" }] }
 }"#;
 
@@ -154,6 +156,18 @@ pub(crate) fn workloads() -> Vec<Workload> {
         Workload {
             name: "all, 1000 elements",
             ty: ty(types, "scores"),
+            json: format!("[{}]", repeat(1000, "{i}")),
+            violations: 0,
+        },
+        Workload {
+            name: "arithmetic, 1000 elements",
+            ty: ty(types, "doubled"),
+            json: format!("[{}]", repeat(1000, "{i}")),
+            violations: 0,
+        },
+        Workload {
+            name: "a rule on each of 1000 elements",
+            ty: ty(types, "small"),
             json: format!("[{}]", repeat(1000, "{i}")),
             violations: 0,
         },
