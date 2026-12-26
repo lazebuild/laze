@@ -139,24 +139,30 @@ pub fn validate<'a, T: Elem<'a> + Typed>(work: &mut Arena, v: View<'a>) -> Resul
 }
 
 #[cfg(feature = "runtime")]
-pub(crate) fn text_at(mem: &[u8]) -> Result<&[u8], Error> {
+pub(crate) fn text_at(v: View<'_>) -> Result<&[u8], Error> {
+    let View { mem, off } = v;
     let fail = |code, offset| Err(Error { code, offset });
-    let (r, end) = (RESERVED as usize, RESERVED as usize + 8);
-    if mem.len() < r || mem.len() as u64 > u32::MAX as u64 {
+    if mem.len() < RESERVED as usize || mem.len() as u64 > u32::MAX as u64 {
         return fail(Code::OutOfBounds, 0);
     }
-    if mem.len() < end {
-        return fail(Code::OutOfBounds, RESERVED);
+    if off % 4 != 0 {
+        return fail(Code::Misaligned, off);
     }
-    let v = View { mem, off: RESERVED };
+    let end = off as u64 + 8;
+    if end > mem.len() as u64 {
+        return fail(Code::OutOfBounds, off);
+    }
+    if off < RESERVED {
+        return fail(Code::Overlap, off);
+    }
     let (ptr, n) = (v.u32(0), v.u32(4));
     if n as u64 > MAX_BYTES {
-        return fail(Code::TooLarge, RESERVED);
+        return fail(Code::TooLarge, off);
     }
     if ptr as u64 + n as u64 > mem.len() as u64 {
         return fail(Code::OutOfBounds, ptr);
     }
-    if n > 0 && ((ptr as usize) < end && ptr as usize + n as usize > r || ptr < RESERVED) {
+    if n > 0 && ((ptr as u64) < end && ptr as u64 + n as u64 > off as u64 || ptr < RESERVED) {
         return fail(Code::Overlap, ptr);
     }
     let b = &mem[ptr as usize..][..n as usize];
@@ -614,13 +620,18 @@ mod tests {
     #[test]
     fn text_at_validates_as_a_string() {
         let t = model(r#""s": "string""#).get("s").unwrap();
-        for len in [0, 4, 8, 12, 16, 20, 24] {
-            for ptr in 0..26 {
-                for n in [0, 1, 4, 8, 9, 30, 1 << 28] {
-                    let mut mem = buf(&[0, 0, ptr, n, 0x6869, 0xff]);
-                    mem.resize(len, b'a');
-                    let want = validate(t, &mem, RESERVED);
-                    assert_eq!(text_at(&mem).map(drop), want, "len {len} ptr {ptr} n {n}");
+        for off in [0, 4, 8, 10, 12, 16] {
+            for len in [0, 4, 8, 12, 16, 20, 24, 28] {
+                for ptr in 0..30 {
+                    for n in [0, 1, 4, 8, 9, 30, 1 << 28] {
+                        let mut mem = buf(&[0; 8]);
+                        mem[off..][..8].copy_from_slice(&buf(&[ptr, n]));
+                        mem[24..].copy_from_slice(&buf(&[0x6869, 0xff]));
+                        mem.resize(len, b'a');
+                        let v = View { mem: &mem, off: off as u32 };
+                        let want = validate(t, &mem, v.off);
+                        assert_eq!(text_at(v).map(drop), want, "off {off} len {len} ptr {ptr} n {n}");
+                    }
                 }
             }
         }

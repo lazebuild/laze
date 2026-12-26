@@ -108,7 +108,7 @@ impl<T: Greeter> link::Implementation for ImplementGreeter<'_, T> {
                 let who = ::laze::view::Elem::of(who.value(PACKAGE.at(3), call.out)?);
                 let result = call.out.alloc::<Reply<'static>>()?;
                 self.0.greet(who, call.out, result)?;
-                Ok(0)
+                Ok(result.off().into())
             }
             _ => Err(link::CallError::Failed("no such member".into())),
         }
@@ -138,16 +138,14 @@ impl<'a> GreeterClient<'a> {
         })
     }
 
-    pub fn greet<'o>(
+    pub fn greet(
         &self,
         who: User<'_>,
-        call: &'o mut link::Call<'_>,
-    ) -> Result<Reply<'o>, link::CallError> {
-        call.clear();
+        call: &mut link::Call<'_>,
+    ) -> Result<view::Ref<Reply<'static>>, link::CallError> {
         let mut args = [link::Arg::Value(who.0)];
-        self.implementation.call(self.members[0], &mut args, call)?;
-        let result = call.result::<Reply<'static>>();
-        Ok(result)
+        let result = call.run(self.implementation, self.members[0], &mut args)?;
+        Ok(call.result(result))
     }
 }
 

@@ -315,6 +315,8 @@ pub struct Arena {
     hi: u32,
     max: u32,
     id: u32,
+    /// The length of the values that a call in progress protects, or 0.
+    held: u32,
     #[cfg(feature = "runtime")]
     pub(crate) calls: Option<alloc::boxed::Box<[Arena; 4]>>,
 }
@@ -349,7 +351,7 @@ impl Arena {
     #[inline]
     pub(crate) fn claims(&mut self) -> Claims<Arena> {
         let room = self.free_len();
-        let none = Arena { buf: Vec::new(), lo: 0, hi: 0, max: 0, id: 0, #[cfg(feature = "runtime")] calls: None };
+        let none = Arena { buf: Vec::new(), lo: 0, hi: 0, max: 0, id: 0, held: 0, #[cfg(feature = "runtime")] calls: None };
         Claims { mem: core::mem::replace(self, none), at: 0, room }
     }
 
@@ -369,6 +371,7 @@ impl Arena {
             hi: n,
             max: u32::MAX,
             id: next_id(),
+            held: 0,
             #[cfg(feature = "runtime")]
             calls: None,
         }
@@ -405,8 +408,9 @@ impl Arena {
     }
 
     /// Drops every value and keeps the allocation. The handles from before then panic if they are
-    /// used.
+    /// used. Panics if the arena is the [`Call::out`](crate::link::Call::out) of a call in progress.
     pub fn clear(&mut self) {
+        assert!(self.held == 0, "laze: an arena cleared during a call that adds to it");
         self.buf[..RESERVED as usize].fill(0);
         self.lo = RESERVED;
         self.hi = self.buf.len() as u32;
@@ -433,10 +437,19 @@ impl Arena {
         self.max.saturating_sub(self.lo + self.top_len())
     }
 
-    /// Drops the bytes from `len` on. Panics if `len` is below [`RESERVED`].
+    /// Drops the bytes from `len` on. Panics if `len` is below [`RESERVED`], or if the arena is the
+    /// [`Call::out`](crate::link::Call::out) of a call in progress and `len` is below its length at
+    /// the start of the call.
     pub fn truncate(&mut self, len: u32) {
         assert!(len >= RESERVED, "bad arena length");
+        assert!(len >= self.held, "laze: an arena truncated below its length before the call that adds to it");
         self.lo = self.lo.min(len);
+    }
+
+    /// Protects the values below `len` from [`Arena::clear`] and [`Arena::truncate`], or none if it
+    /// is 0. Returns the length that it replaces.
+    pub(crate) fn hold(&mut self, len: u32) -> u32 {
+        core::mem::replace(&mut self.held, len)
     }
 
     #[inline]
@@ -718,7 +731,7 @@ impl Arena {
         kept.iter().for_each(|k| buf.extend_from_slice(k));
         buf.resize(hi, 0);
         buf.extend_from_slice(top);
-        Some(Arena { buf, lo: self.lo, hi: hi as u32, max: self.max, id: self.id, calls: None })
+        Some(Arena { buf, lo: self.lo, hi: hi as u32, max: self.max, id: self.id, held: self.held, calls: None })
     }
 
     /// The bytes in the top region.
@@ -1053,6 +1066,18 @@ impl Type<'_> {
     /// and keeps its pointer.
     pub fn relocate(self, mem: &mut [u8], off: u32, delta: u32) {
         let Ok(()) = walk(&mut Relocate { mem, delta }, self, off, off);
+    }
+}
+
+impl Type<'_> {
+    /// Adds the values of the arena `mem` to `dst`, and returns the offset there of the valid value
+    /// of this type at `off` in `mem`. Fails `too_large` if `dst` has no room.
+    pub(crate) fn append(self, mem: &[u8], off: u32, dst: &mut Arena) -> Result<u32, Error> {
+        let delta = dst.push_raw(&mem[RESERVED as usize..], 8)? - RESERVED;
+        if delta != 0 {
+            self.relocate(&mut dst.as_bytes_mut()[delta as usize..], off, delta);
+        }
+        Ok(off + delta)
     }
 }
 

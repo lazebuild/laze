@@ -672,9 +672,8 @@ impl<'a> GeneratorClient<'a> {
         out_: &mut dyn link::Sink,
         call: &mut link::Call<'_>,
     ) -> Result<(), link::CallError> {
-        call.clear();
         let mut args = [link::Arg::Sink(out_)];
-        self.implementation.call(self.members[0], &mut args, call)?;
+        call.run(self.implementation, self.members[0], &mut args)?;
         Ok(())
     }
 
@@ -684,9 +683,8 @@ impl<'a> GeneratorClient<'a> {
         out_: &mut dyn link::Sink,
         call: &mut link::Call<'_>,
     ) -> Result<(), link::CallError> {
-        call.clear();
         let mut args = [link::Arg::Sink(out_)];
-        self.implementation.call(self.members[1], &mut args, call)?;
+        call.run(self.implementation, self.members[1], &mut args)?;
         Ok(())
     }
 }
@@ -784,55 +782,55 @@ impl<T: Input> link::Implementation for ImplementInput<'_, T> {
                 let [] = link::args(args)?;
                 let result = call.out.alloc::<meta::Schema<'static>>()?;
                 self.0.schema(call.out, result)?;
-                Ok(0)
+                Ok(result.off().into())
             }
             1 => {
                 let [] = link::args(args)?;
                 let result = call.out.alloc::<layout::Layout<'static>>()?;
                 self.0.layout(call.out, result)?;
-                Ok(0)
+                Ok(result.off().into())
             }
             2 => {
                 let [] = link::args(args)?;
                 let result = call.out.alloc::<view::Str<'static>>()?;
                 self.0.location(call.out, result)?;
-                Ok(0)
+                Ok(result.off().into())
             }
             3 => {
                 let [] = link::args(args)?;
                 let result = call.out.alloc::<Nodes<'static>>()?;
                 self.0.nodes(call.out, result)?;
-                Ok(0)
+                Ok(result.off().into())
             }
             4 => {
                 let [] = link::args(args)?;
                 let result = call.out.alloc::<Links<'static>>()?;
                 self.0.links(call.out, result)?;
-                Ok(0)
+                Ok(result.off().into())
             }
             5 => {
                 let [] = link::args(args)?;
                 let result = call.out.alloc::<Schemas<'static>>()?;
                 self.0.schemas(call.out, result)?;
-                Ok(0)
+                Ok(result.off().into())
             }
             6 => {
                 let [] = link::args(args)?;
                 let result = call.out.alloc::<Embed<'static>>()?;
                 self.0.embed(call.out, result)?;
-                Ok(0)
+                Ok(result.off().into())
             }
             7 => {
                 let [] = link::args(args)?;
                 let result = call.out.alloc::<Inline<'static>>()?;
                 self.0.inline(call.out, result)?;
-                Ok(0)
+                Ok(result.off().into())
             }
             8 => {
                 let [] = link::args(args)?;
                 let result = call.out.alloc::<Worlds<'static>>()?;
                 self.0.worlds(call.out, result)?;
-                Ok(0)
+                Ok(result.off().into())
             }
             _ => Err(link::CallError::Failed("no such member".into())),
         }
@@ -863,83 +861,83 @@ impl<'a> InputClient<'a> {
     }
 
     /// The package's document.
-    pub fn schema<'o>(
+    pub fn schema(
         &self,
-        call: &'o mut link::Call<'_>,
-    ) -> Result<meta::Schema<'o>, link::CallError> {
-        call.clear();
-        self.implementation.call(self.members[0], &mut [], call)?;
-        let result = call.result::<meta::Schema<'static>>();
-        Ok(result)
+        call: &mut link::Call<'_>,
+    ) -> Result<view::Ref<meta::Schema<'static>>, link::CallError> {
+        let result = call.run(self.implementation, self.members[0], &mut [])?;
+        Ok(call.result(result))
     }
 
     /// The package's layout.
-    pub fn layout<'o>(
+    pub fn layout(
         &self,
-        call: &'o mut link::Call<'_>,
-    ) -> Result<layout::Layout<'o>, link::CallError> {
-        call.clear();
-        self.implementation.call(self.members[1], &mut [], call)?;
-        let result = call.result::<layout::Layout<'static>>();
-        Ok(result)
+        call: &mut link::Call<'_>,
+    ) -> Result<view::Ref<layout::Layout<'static>>, link::CallError> {
+        let result = call.run(self.implementation, self.members[1], &mut [])?;
+        Ok(call.result(result))
     }
 
     /// Where the package's generated code goes, as `-L` gives it, or empty.
-    pub fn location<'o>(&self, call: &'o mut link::Call<'_>) -> Result<&'o str, link::CallError> {
-        call.clear();
-        self.implementation.call(self.members[2], &mut [], call)?;
-        let result = call.result::<view::Str<'static>>().as_str();
-        Ok(result)
+    pub fn location(
+        &self,
+        call: &mut link::Call<'_>,
+    ) -> Result<view::Ref<view::Str<'static>>, link::CallError> {
+        let result = call.run(self.implementation, self.members[2], &mut [])?;
+        Ok(call.result(result))
     }
 
     /// What a template needs of each node of the layout that is not in it.
-    pub fn nodes<'o>(&self, call: &'o mut link::Call<'_>) -> Result<Nodes<'o>, link::CallError> {
-        call.clear();
-        self.implementation.call(self.members[3], &mut [], call)?;
-        let result = call.result::<Nodes<'static>>();
-        Ok(result)
+    pub fn nodes(
+        &self,
+        call: &mut link::Call<'_>,
+    ) -> Result<view::Ref<Nodes<'static>>, link::CallError> {
+        let result = call.run(self.implementation, self.members[3], &mut [])?;
+        Ok(call.result(result))
     }
 
     /// The packages the package uses, in the order of its layout's `imports`.
-    pub fn links<'o>(&self, call: &'o mut link::Call<'_>) -> Result<Links<'o>, link::CallError> {
-        call.clear();
-        self.implementation.call(self.members[4], &mut [], call)?;
-        let result = call.result::<Links<'static>>();
-        Ok(result)
+    pub fn links(
+        &self,
+        call: &mut link::Call<'_>,
+    ) -> Result<view::Ref<Links<'static>>, link::CallError> {
+        let result = call.run(self.implementation, self.members[4], &mut [])?;
+        Ok(call.result(result))
     }
 
     /// The schemas the package imports, directly or not, once each, each after those it imports. Generated code embeds them, then the package's own, as one list, in which a schema names its imports by place.
-    pub fn schemas<'o>(
+    pub fn schemas(
         &self,
-        call: &'o mut link::Call<'_>,
-    ) -> Result<Schemas<'o>, link::CallError> {
-        call.clear();
-        self.implementation.call(self.members[5], &mut [], call)?;
-        let result = call.result::<Schemas<'static>>();
-        Ok(result)
+        call: &mut link::Call<'_>,
+    ) -> Result<view::Ref<Schemas<'static>>, link::CallError> {
+        let result = call.run(self.implementation, self.members[5], &mut [])?;
+        Ok(call.result(result))
     }
 
     /// The package's `.laze` file, which is written beside its code once the set reads this.
-    pub fn embed<'o>(&self, call: &'o mut link::Call<'_>) -> Result<Embed<'o>, link::CallError> {
-        call.clear();
-        self.implementation.call(self.members[6], &mut [], call)?;
-        let result = call.result::<Embed<'static>>();
-        Ok(result)
+    pub fn embed(
+        &self,
+        call: &mut link::Call<'_>,
+    ) -> Result<view::Ref<Embed<'static>>, link::CallError> {
+        let result = call.run(self.implementation, self.members[6], &mut [])?;
+        Ok(call.result(result))
     }
 
     /// The package's `.laze` file as text, for code that holds it.
-    pub fn inline<'o>(&self, call: &'o mut link::Call<'_>) -> Result<Inline<'o>, link::CallError> {
-        call.clear();
-        self.implementation.call(self.members[7], &mut [], call)?;
-        let result = call.result::<Inline<'static>>();
-        Ok(result)
+    pub fn inline(
+        &self,
+        call: &mut link::Call<'_>,
+    ) -> Result<view::Ref<Inline<'static>>, link::CallError> {
+        let result = call.run(self.implementation, self.members[7], &mut [])?;
+        Ok(call.result(result))
     }
 
     /// The worlds the package declares, in declaration order, with the wasm name and core signature of each func (laze `spec/abi.md`).
-    pub fn worlds<'o>(&self, call: &'o mut link::Call<'_>) -> Result<Worlds<'o>, link::CallError> {
-        call.clear();
-        self.implementation.call(self.members[8], &mut [], call)?;
-        let result = call.result::<Worlds<'static>>();
-        Ok(result)
+    pub fn worlds(
+        &self,
+        call: &mut link::Call<'_>,
+    ) -> Result<view::Ref<Worlds<'static>>, link::CallError> {
+        let result = call.run(self.implementation, self.members[8], &mut [])?;
+        Ok(call.result(result))
     }
 }

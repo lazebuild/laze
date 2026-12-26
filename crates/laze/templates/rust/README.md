@@ -91,16 +91,18 @@ links the set to, and `<Interface>Client` calls an export, since a `laze::templa
     of `u8`, `&mut dyn laze::link::Sink` for a sink of bytes or text, `&mut dyn laze::link::Values`
     for a sink of values, `&mut dyn laze::link::Source` for a source, and a read view for any other
     type. A scalar result is the method's return value. Any other result is allocated by the call
-    at `RESERVED` of the call's arena, and the method takes that arena, `out`, and the result's
-    handle, `result`. The method allocates what the result points to in `out`, then sets it, so a
-    result fills `out` and nothing else. `?` turns an allocation's `laze::view::Error` into
-    `CallError::Arena`. A value member is a method without params.
+    in the call's arena, and the method takes that arena, `out`, and the result's handle, `result`.
+    The method allocates what the result points to in `out`, then sets it. Clearing `out` there
+    panics. `?` turns an allocation's `laze::view::Error` into `CallError::Arena`. A value member is
+    a method without params.
   - `implement_x(&host)`, which makes a `laze::link::Implementation` of a host's `X`. It validates
     each argument in memory before the host reads it.
   - `XClient`, a typed client over any `Implementation` of the interface. `XClient::new` binds
     every member once (`laze::link::bind`), and a method per member calls it with a
-    `laze::link::Call`, which `Call::new` makes from an arena. A result in memory borrows the call's
-    arena until the next call. A call allocates nothing.
+    `laze::link::Call`, which `Call::new` makes from an arena. Clear the arena before each call. The
+    method adds a result in memory to it, and returns the result's handle, a `Ref`. Text is a `Ref`
+    of `Str` or of the trusted type, and a `list` of `u8` a `Ref` of `List`. A warm call allocates
+    nothing.
   - A param named `out`, `call`, `args`, `member` or `result` takes a `_` after it, and so does a
     client method named `new`. `link` is reserved like `view`, so an import of that alias becomes
     `link_`.

@@ -249,6 +249,7 @@ unsafe extern "C" fn stock(ctx: *mut c_void, member: u32, args: *mut LazeArg, n:
         0 => {
             assert!(laze_arena_alloc(c.out, 8, 4, &mut at));
             put(c.out, at, b"Oslo");
+            c.bits = at.into();
         }
         1 => {
             assert_eq!((args.len(), args[0].kind, args[1].kind), (2, LAZE_STRING, LAZE_SCALAR));
@@ -261,6 +262,7 @@ unsafe extern "C" fn stock(ctx: *mut c_void, member: u32, args: *mut LazeArg, n:
             }
             put(c.out, at, &[get(args[0].bytes), b"!"].concat());
             laze_arena_data(c.out).add(at as usize + 8).write(args[1].bits as u8);
+            c.bits = at.into();
         }
         2 => c.bits = 0b10,
         3 => {
@@ -355,10 +357,13 @@ fn renders() {
         let sink = LazeArg { kind: LAZE_SINK, write: Some(append), ctx: ptr::addr_of_mut!(out).cast(), ..LazeArg::ZERO };
         let mut call = LazeCall { out: work, limits: ptr::null(), bits: 0, spent: LazeSpent::default(), message: UNSET };
         laze_arena_clear(work);
+        assert!(laze_arena_alloc(work, 4, 1, &mut 0));
+        laze_arena_data(work).add(8).cast::<[u8; 4]>().write(*b"kept");
         assert_eq!((x.call)(x.ctx, 0, [keys(&[b"a", b"b"]), sink].as_mut_ptr(), 2, &mut call), LAZE_OK);
         assert_eq!((String::from_utf8(out.clone()).unwrap(), call.spent), (want.into(), whole));
         assert_eq!((x.call)(x.ctx, 0, [keys(&[b"none"]), sink].as_mut_ptr(), 2, &mut call), LAZE_FAILED);
         assert_eq!(text(call.message), "page.tmpl:1:82: call_failed: stock.find: no such item");
+        assert_eq!(&get(laze_arena_bytes(work))[8..12], b"kept");
         laze_arena_free(a);
         laze_arena_free(work);
         laze_instance_free(instance);

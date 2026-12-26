@@ -152,13 +152,19 @@ impl Greeter for Host {
 ```rust
 let host = implement_greeter(&Host);
 let client = GreeterClient::new(&host)?;
-let mut results = Arena::new();
-let mut call = Call::new(&mut results); // reused for each call
-let reply = client.greet(arena.get(user), &mut call)?;
+let mut results = Arena::new(); // one for each thread
+
+for user in users {
+    results.clear();
+    let reply = client.greet(user, &mut Call::new(&mut results))?;
+    println!("{}", results.get(reply).greeting());
+}
 ```
 
-The result is in the arena of the call, until the next call with it. The caller does not know what runs the
-func. It is host code here, and it may be a template or a Wasm guest.
+Clear the result arena before each call. A call adds its result to the arena, so earlier results stay until you
+clear it.
+
+The caller does not know what runs the func. It is host code here, and it may be a template or a Wasm guest.
 
 ## Templates
 

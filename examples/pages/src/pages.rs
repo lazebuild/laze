@@ -122,13 +122,12 @@ impl<'a> PagesClient<'a> {
         reports: &mut dyn link::Values,
         call: &mut link::Call<'_>,
     ) -> Result<(), link::CallError> {
-        call.clear();
         let mut args = [
             link::Arg::Value(reply.0),
             link::Arg::Sink(out_),
             link::Arg::Values(reports),
         ];
-        self.implementation.call(self.members[0], &mut args, call)?;
+        call.run(self.implementation, self.members[0], &mut args)?;
         Ok(())
     }
 }

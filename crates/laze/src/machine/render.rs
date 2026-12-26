@@ -474,7 +474,7 @@ mod tests {
                 let r = call.out.alloc::<view::Str>()?;
                 let s = call.out.alloc_str(&alloc::format!("{x}"))?;
                 call.out.at(r).set(s);
-                Ok(0)
+                Ok(r.off().into())
             }),
         }));
         let src = "{% define d(x: s64) %}<{{ t.f(x) }}>{% end %}{% define main %}{% for x in xs %}{{ d(x) }}{% end %}{% end %}";
@@ -517,7 +517,7 @@ mod tests {
                 let r = call.out.alloc::<view::List<view::Str>>()?;
                 let l = call.out.alloc_strs(&["a", &"b".repeat(100_000)])?;
                 call.out.at(r).set(l);
-                Ok(0)
+                Ok(r.off().into())
             }),
         }));
         let export = export(l, &[("main.tmpl", &define_main("{{ size(t.f()[1]) }}"))], &[host]);

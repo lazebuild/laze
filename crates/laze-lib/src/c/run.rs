@@ -419,7 +419,6 @@ unsafe extern "C" fn call_export(ctx: *mut c_void, member: u32, args: *mut LazeA
         }
         Err(CallError::Failed(m)) => {
             // `out` holds the message, since a failed call has no result.
-            inner.out.clear();
             if let Ok(m) = inner.out.push_raw(m.as_bytes(), 1).map(|at| &inner.out.as_bytes()[at as usize..]) {
                 c.message = LazeBytes::of(m);
             }

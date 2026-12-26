@@ -1818,14 +1818,10 @@ mod tests {
                         let r = call.out.alloc::<crate::view::Str>()?;
                         let s = call.out.alloc_str(list.get(0).as_str())?;
                         call.out.at(r).set(s);
-                        Ok(0)
+                        Ok(r.off().into())
                     }
                     "count" => Ok(list.len() as u64),
-                    _ => {
-                        call.out.clear();
-                        strs.copy(xs, call.out).unwrap();
-                        Ok(0)
-                    }
+                    _ => Ok(strs.copy(xs, call.out)?.into()),
                 }
             }),
         }));

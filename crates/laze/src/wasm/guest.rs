@@ -255,7 +255,7 @@ pub fn export(implementation: &dyn Implementation, member: u32, raw: &[u64]) -> 
     }
     let mut out = Arena::with_max(MAX_LEN - 1);
     let mut call = Call::new(&mut out);
-    let r = implementation.call(member, &mut args, &mut call);
+    let r = call.run(implementation, member, &mut args);
     drop(args);
     STATE.with_borrow_mut(|s| s.fds.clear());
     let refused = r == Err(CallError::Refused);
@@ -268,12 +268,16 @@ pub fn export(implementation: &dyn Implementation, member: u32, raw: &[u64]) -> 
     if kind == ArgKind::Scalar {
         return r;
     }
+    let v = View { mem: out.as_bytes(), off: r as u32 };
     let (start, len) = match kind {
-        ArgKind::Value => (0, out.len()),
-        _ => {
-            let v = View { mem: out.as_bytes(), off: RESERVED };
-            (v.u32(0), v.u32(4))
+        ArgKind::Value if v.off == RESERVED => (0, out.len()),
+        ArgKind::Value => {
+            let mut copy = Arena::with_max(MAX_LEN - 1);
+            interface.at(t).copy(v, &mut copy).unwrap_or_else(|e| panic!("laze: {e}"));
+            let len = copy.len();
+            return u64::from(give(copy.into_vec(), 0, len));
         }
+        _ => (v.u32(0), v.u32(4)),
     };
     u64::from(give(out.into_vec(), start, len))
 }
@@ -363,8 +367,7 @@ impl Implementation for Import {
             return Err(CallError::Refused);
         }
         let bytes = take(word(0), word(4));
-        lift(t, &bytes, call.out)?;
-        Ok(0)
+        lift(t, &bytes, call.out)
     }
 }
 

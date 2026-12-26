@@ -164,7 +164,7 @@ fn imported_fixed_lists() {
     let client = library::PackerClient::new(&host).unwrap();
     let mut call = Call::new(&mut out);
     let packed = client.pack(parcel.dims(), parcel.labels(), &mut call).unwrap();
-    assert_eq!(packed.get(0).as_str(), "box[1, 2, 3]");
+    assert_eq!(out.get(packed).get(0).as_str(), "box[1, 2, 3]");
 }
 
 #[test]

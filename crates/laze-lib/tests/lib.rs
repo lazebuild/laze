@@ -281,13 +281,14 @@ fn results_of_2_28_bytes() {
     let mut call = Call::new(&mut guest);
 
     let r = c.decode(list, root(&type_ref(list, 0, "zeros")), b"{}", RESERVED, u32::MAX, &mut call).unwrap();
-    assert_eq!(r.get().unwrap_err().code().as_str(), "too_large");
+    assert_eq!(call.out.get(r).get().unwrap_err().code().as_str(), "too_large");
+    call.out.clear();
     let mut a = Arena::new();
     let r = a.alloc::<List<u8>>().unwrap();
     let l = a.alloc_slice(&[1u8; 1 << 12]).unwrap();
     a.at(r).set(l);
     let r = c.encode(list, root(&type_ref(list, 0, "long")), a.as_bytes(), RESERVED, &mut call).unwrap();
-    assert_eq!(r.get().unwrap_err().code().as_str(), "too_large");
+    assert_eq!(call.out.get(r).get().unwrap_err().code().as_str(), "too_large");
 }
 
 #[test]

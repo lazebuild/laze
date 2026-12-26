@@ -4,7 +4,7 @@ use crate::formats::program::{Escaper, Opcode, Program};
 use crate::formats::layout::NodeKind as Kind;
 use crate::machine::views::ValueRef;
 use crate::view::{self, Arena, View};
-use crate::{Budget, Interface, Limits, Package, Spent, Type, RESERVED};
+use crate::{Budget, Interface, Limits, Package, Spent, Type};
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::sync::Arc;
@@ -301,21 +301,22 @@ impl<'s> Instance<'s> {
             let t = i.at(m.type_().get().expect("a value has a type"));
             out.clear();
             let b = &bound[k as usize];
-            let mut call = Call::new(&mut out);
-            let bits = b.implementation.call(b.members[pos], &mut [], &mut call).map_err(fail)?;
+            let bits = Call::new(&mut out).run(b.implementation, b.members[pos], &mut []).map_err(fail)?;
             let node = t.deref().node();
-            if node.kind().is_scalar() {
-                if !read::fits(node, bits) {
-                    return Err(fail(CallError::Failed("it is not a value of its type".into())));
-                }
-                read::store(t, bits, &mut out).map_err(|_| fail(CallError::Arena))?;
-            }
-            match t.validate(&mut work, View { mem: out.as_bytes(), off: RESERVED }) {
+            let off = if !node.kind().is_scalar() {
+                bits as u32
+            } else if read::fits(node, bits) {
+                read::store(t, bits, &mut out).map_err(|_| fail(CallError::Arena))?
+            } else {
+                return Err(fail(CallError::Failed("it is not a value of its type".into())));
+            };
+            let v = View { mem: out.as_bytes(), off };
+            match t.validate(&mut work, v) {
                 Ok(_) => {}
                 Err(view::ValidateError::Arena) => return Err(fail(CallError::Arena)),
                 Err(view::ValidateError::Invalid(e)) => return Err(fail(CallError::Failed(format!("its value is not valid: {e}")))),
             }
-            at.push(t.copy(View { mem: out.as_bytes(), off: RESERVED }, &mut arena).map_err(|_| fail(CallError::Arena))?);
+            at.push(t.copy(v, &mut arena).map_err(|_| fail(CallError::Arena))?);
         }
         let run = Run { bundles: &set.bundles, program: p, bound: &set.bound, mem: arena.as_bytes(), args: &[], values: &[], bounds: &[] };
         let mut counters = machine::Counters::unlimited();
@@ -547,7 +548,7 @@ impl<'i> Export<'i> {
             }
             let ms = with(mems, used, kept.as_bytes());
             let now = Run { args: &ms[..=used], ..run };
-            let valid = match members.call(m, &now, (func, offset), args, [out, written, collected], &mut o, stream) {
+            let (off, valid) = match members.call(m, &now, (func, offset), args, [out, written, collected], &mut o, stream) {
                 Ok(Answer::Slot(s)) => match m.memory.share(kept.len() as usize) {
                     Ok(()) => {
                         start = Start::Resume(s);
@@ -555,19 +556,17 @@ impl<'i> Export<'i> {
                     }
                     Err(e) => break Err(e),
                 },
-                Ok(Answer::Memory(valid)) => valid,
+                Ok(Answer::Memory(off, valid)) => (off, valid),
                 Err(e) => break Err(e),
             };
             let ty = inst.callees[func as usize].result.expect("a result in memory");
             kept.set_max(m.memory.left().saturating_sub(out.len()));
-            let Ok(off) = kept.push_raw(&out.as_bytes()[RESERVED as usize..], 8) else {
+            let Ok(off) = ty.append(out.as_bytes(), off, kept) else {
                 break Err(Stop::Arena);
             };
             if let Err(e) = m.memory.share(kept.len() as usize) {
                 break Err(e);
             }
-            let shift = off - RESERVED;
-            ty.relocate(&mut kept.as_bytes_mut()[shift as usize..], RESERVED, shift);
             let ms = with(mems, used, kept.as_bytes());
             let now = Run { args: &ms[..=used], ..run };
             match m.give_result(&now, (func, offset), results, ty, off, valid) {
@@ -643,7 +642,7 @@ impl Implementation for Export<'_> {
         self.instance.height
     }
 
-    /// Renders the func `member`, with `call.out` as the work arena.
+    /// Renders the func `member`, with the free space of `call.out` as the work arena.
     fn call(&self, member: u32, args: &mut [Arg<'_>], call: &mut Call<'_>) -> Result<u64, CallError> {
         let mut m = Machine::new(call.out);
         let r = self.run(&mut m, member, args, call.limits);
@@ -729,7 +728,7 @@ impl Members<'_, '_> {
             // The sink limits the output.
             let limits = Budget::Fixed(Limits { steps, bytes, output: u32::MAX, depth: 64 });
             let mut call = Call { limits, ..Call::new(out) };
-            let r = c.implementation.call(c.member, &mut argv[..end], &mut call);
+            let r = call.run(c.implementation, c.member, &mut argv[..end]);
             *spent = call.spent;
             // A refused write ends the render, even if the func ignored it.
             if through.over {
