@@ -20,9 +20,9 @@ impl bookstore::Bookstore for Store {
         if path.starts_with("publishers/restricted/") {
             return fail(out, result, Code::PermissionDenied, &format!("no access to {path}"));
         }
-        let mut arena = Arena::new();
-        let mut call = Call::new(&mut arena);
-        match SHELF.find(path, &mut call)?.get() {
+        let mut found = Arena::new();
+        let book = SHELF.find(path, &mut Call::new(&mut found))?;
+        match found.get(book).get() {
             Some(book) => Ok(<Book<'static> as Family>::copy(book, out.at(result).set_ok().0)?),
             None => fail(out, result, Code::NotFound, &format!("{path} not found")),
         }

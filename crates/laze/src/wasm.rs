@@ -197,10 +197,10 @@ pub fn lower<'a>(ty: Type<'_>, arg: &'a Arg<'_>, work: &mut Arena, copy: &'a mut
     Ok(bytes)
 }
 
-/// The result in memory of type `ty` that an implementation wrote to `out`, as an argument to pass
-/// to [`lower`].
-pub fn read_result<'a>(ty: Type<'_>, out: &'a Arena) -> Result<Arg<'a>, CallError> {
-    let v = View { mem: out.as_bytes(), off: RESERVED };
+/// The result in memory of type `ty` that a call added to `out`, as an argument to pass to
+/// [`lower`]. `result` is what [`Call::run`](crate::link::Call::run) returned.
+pub fn read_result<'a>(ty: Type<'_>, out: &'a Arena, result: u64) -> Result<Arg<'a>, CallError> {
+    let v = View { mem: out.as_bytes(), off: result as u32 };
     match ty.arg_kind() {
         ArgKind::Text => arg(ty, Str(v).bytes()),
         ArgKind::Bytes => Ok(Arg::Bytes(List::<u8>::of(v).bytes())),
@@ -209,31 +209,29 @@ pub fn read_result<'a>(ty: Type<'_>, out: &'a Arena) -> Result<Arg<'a>, CallErro
     }
 }
 
-/// Empties `out`, then writes the result in memory of type `ty` to it at [`RESERVED`], from the
-/// `bytes` that a call returned.
+/// Adds the result in memory of type `ty` to `out`, from the `bytes` that a call returned, and
+/// returns its offset, as [`Implementation::call`](crate::link::Implementation::call) does.
 ///
-/// Text must be UTF-8. A value is not validated, so a caller that does not trust the other side
-/// validates it in `out`.
+/// Text must be UTF-8. A value must be valid, so a caller that does not trust the other side
+/// validates it in `bytes` first, at [`RESERVED`].
 ///
 /// Fails with [`CallError::Arena`] if `out` has no room.
-pub fn lift(ty: Type<'_>, bytes: &[u8], out: &mut Arena) -> Result<(), CallError> {
-    out.clear();
-    match arg(ty, bytes)? {
+pub fn lift(ty: Type<'_>, bytes: &[u8], out: &mut Arena) -> Result<u64, CallError> {
+    let off = match arg(ty, bytes)? {
         Arg::Text(t) => {
             let r = out.alloc::<Str>()?;
             let s = out.alloc_str(t)?;
             out.at(r).set(s);
+            r.off()
         }
         Arg::Bytes(b) => {
             let r = out.alloc::<List<u8>>()?;
             let l = out.alloc_slice(b)?;
             out.at(r).set(l);
+            r.off()
         }
-        _ if bytes.len() < RESERVED as usize => return Err(CallError::Failed("a value shorter than its reserved bytes".into())),
-        _ => {
-            out.push_raw(&bytes[RESERVED as usize..], 1)?;
-        }
-    }
-    Ok(())
+        _ => ty.append(bytes, RESERVED, out)?,
+    };
+    Ok(off.into())
 }
 

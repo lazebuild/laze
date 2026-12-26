@@ -37,7 +37,7 @@
 //!         let r = call.out.alloc::<Str>()?;
 //!         let s = call.out.alloc_str(&format!("Hello, {}", name.text()?))?;
 //!         call.out.at(r).set(s);
-//!         Ok(0)
+//!         Ok(r.off().into())
 //!     }
 //! }
 //!
@@ -49,8 +49,9 @@
 //!
 //! let mut out = Arena::new();
 //! let mut call = Call::new(&mut out);
-//! bound[0].implementation.call(bound[0].members[0], &mut [Arg::Text("Ada")], &mut call)?;
-//! assert_eq!(call.result::<Str>().as_str(), "Hello, Ada");
+//! let result = call.run(bound[0].implementation, bound[0].members[0], &mut [Arg::Text("Ada")])?;
+//! let greeting = call.result::<Str>(result);
+//! assert_eq!(out.get(greeting).as_str(), "Hello, Ada");
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
@@ -60,8 +61,8 @@ use core::fmt;
 
 use crate::formats::layout::{Member, NodeKind};
 use crate::linked::line_of;
-use crate::view::{Arena, Family, ValidateError, View, ViewOf};
-use crate::{Budget, Interface, Spent, Type, RESERVED};
+use crate::view::{Arena, Ref, ValidateError, View};
+use crate::{Budget, Interface, Spent, Type};
 
 /// The greatest height of an instance. The height is 1 more than that of the instance's highest
 /// implementation, so calls between instances nest at most 16 deep.
@@ -82,9 +83,10 @@ pub trait Implementation: Sync {
     /// param, and is empty for a value member. The implementation validates each value in `args`
     /// before it reads it.
     ///
-    /// Returns the bits of a scalar result, as [`Arg::Scalar`] holds them. For a result in memory
-    /// it writes the value at [`RESERVED`] of [`Call::out`] and returns 0. It also returns 0 if the
-    /// func has no result.
+    /// Returns the bits of a scalar result, as [`Arg::Scalar`] holds them, or 0 if the func has no
+    /// result. It adds a result in memory to [`Call::out`], and returns its offset there.
+    ///
+    /// Callers use [`Call::run`], which calls this.
     fn call(&self, member: u32, args: &mut [Arg<'_>], call: &mut Call<'_>) -> Result<u64, CallError>;
 }
 
@@ -385,33 +387,62 @@ pub fn scalar<T: Bits>(bits: u64) -> Result<T, CallError> {
     T::try_from_bits(bits).ok_or_else(|| CallError::Failed(alloc::format!("{bits:#x} is not a value of its type")))
 }
 
-/// The result arena, the limits and the cost of a call. A caller keeps one for each thread, and
-/// [clears](Call::clear) it before each call. A generated client clears it itself.
+/// The result arena, the limits and the cost of a call.
+///
+/// Clear [`Call::out`] before each call. A call adds its result to the arena, so earlier results stay
+/// until you clear it.
 pub struct Call<'a> {
-    /// The arena of the result, which is empty when a call starts. The implementation may use its
-    /// free space as work memory.
+    /// The arena that takes the result. The implementation may use its free space as work memory.
     pub out: &'a mut Arena,
     /// The limits of each call. Only a template set counts what it spends.
     pub limits: Budget,
-    /// What the call spent, also if the call failed. It stays zero unless a template set ran.
+    /// What the last call spent, also if it failed. It is zero unless a template set ran.
     pub spent: Spent,
 }
 
 impl<'a> Call<'a> {
-    /// A call with the empty arena `out` for its result, and the limits of [`Budget::Untrusted`].
+    /// A call that adds its result to `out`, with the limits of [`Budget::Untrusted`].
     pub fn new(out: &'a mut Arena) -> Call<'a> {
         Call { out, limits: Budget::Untrusted, spent: Spent::default() }
     }
 
-    /// Empties [`Call::out`] and zeroes [`Call::spent`], for the next call.
-    pub fn clear(&mut self) {
-        self.out.clear();
+    /// Runs the member at index `member` of `implementation` with `args`, and returns what
+    /// [`Implementation::call`] does. A call that fails adds nothing to [`Call::out`].
+    ///
+    /// # Panics
+    ///
+    /// If the implementation clears [`Call::out`], or truncates it below its length at the start of
+    /// the call.
+    pub fn run(&mut self, implementation: &dyn Implementation, member: u32, args: &mut [Arg<'_>]) -> Result<u64, CallError> {
         self.spent = Spent::default();
+        let start = self.out.len();
+        let mut held = Held { start, outer: self.out.hold(start), done: false, call: self };
+        let r = implementation.call(member, args, held.call);
+        held.done = r.is_ok();
+        r
     }
 
-    /// The result in memory of the last call: the value of `T` at [`RESERVED`] of [`Call::out`].
-    pub fn result<T: Family>(&self) -> ViewOf<'_, T> {
-        self.out.get(self.out.ref_at::<T>(RESERVED))
+    /// A handle to the result in memory at `result`, the offset that [`Call::run`] returned.
+    pub fn result<T>(&self, result: u64) -> Ref<T> {
+        self.out.ref_at(result as u32)
+    }
+}
+
+/// A call in progress. It protects the values of [`Call::out`] below `start`. If the call fails or
+/// panics, it drops what the call added.
+struct Held<'c, 'a> {
+    call: &'c mut Call<'a>,
+    start: u32,
+    outer: u32,
+    done: bool,
+}
+
+impl Drop for Held<'_, '_> {
+    fn drop(&mut self) {
+        self.call.out.hold(self.outer);
+        if !self.done {
+            self.call.out.truncate(self.start);
+        }
     }
 }
 

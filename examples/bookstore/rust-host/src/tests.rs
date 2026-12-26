@@ -38,10 +38,9 @@ fn guest() {
             let (old, new) = (a.alloc_str("a path that the request no longer has").unwrap(), a.alloc_str(path).unwrap());
             a.at(req).set_path(old);
             a.at(req).set_path(new);
-            let mut call = Call::new(&mut out);
-            let res = client.get_book(a.get(req), &mut call).unwrap();
+            let res = client.get_book(a.get(req), &mut Call::new(&mut out)).unwrap();
             let mut text = Vec::new();
-            json::encode(&mut Arena::new(), TYPE_GET_BOOK_RESULT, View { mem: res.0.mem, off: res.0.off }, &mut text).unwrap();
+            json::encode(&mut Arena::new(), TYPE_GET_BOOK_RESULT, out.get(res).0, &mut text).unwrap();
             assert_eq!(String::from_utf8(text).unwrap(), w, "{path}, after {garbage} bytes");
         }
     }
@@ -90,7 +89,7 @@ impl Implementation for Echo {
         let r = call.out.alloc::<laze::view::Str>()?;
         let s = call.out.alloc_str(text.text()?)?;
         call.out.at(r).set(s);
-        Ok(0)
+        Ok(r.off().into())
     }
 }
 
@@ -242,21 +241,20 @@ fn guests(file: &str) {
                     Given::Values(v) => Arg::Values(v),
                 })
                 .collect();
-            let got = export.call(member, &mut args, &mut Call::new(&mut out));
+            let got = Call::new(&mut out).run(&export, member, &mut args);
             drop(args);
             match (got, call.get("error").and_then(Value::as_str)) {
                 (Err(e), Some(want)) => assert_eq!(e.to_string(), want, "{name}"),
                 (Ok(bits), None) => {
                     if let Some(want) = call.get("result").and_then(Value::as_str) {
                         let ty = l.at(x.members().get(member).type_().get().unwrap());
+                        let mut off = bits as u32;
                         if ty.arg_kind() == laze::link::ArgKind::Scalar {
-                            out.clear();
                             let n = ty.node().size();
-                            let at = out.alloc_raw(n, n).unwrap() as usize;
-                            out.as_bytes_mut()[at..][..n as usize].copy_from_slice(&bits.to_le_bytes()[..n as usize]);
+                            off = out.push_raw(&bits.to_le_bytes()[..n as usize], n).unwrap();
                         }
                         let mut text = Vec::new();
-                        json::encode(&mut Arena::new(), ty, View { mem: out.as_bytes(), off: laze::RESERVED }, &mut text).unwrap();
+                        json::encode(&mut Arena::new(), ty, View { mem: out.as_bytes(), off }, &mut text).unwrap();
                         assert_eq!(String::from_utf8(text).unwrap(), want, "{name}");
                     }
                 }

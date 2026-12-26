@@ -78,10 +78,11 @@ typedef struct laze_arena laze_arena;
 laze_arena *laze_arena_new(uint32_t max);
 void laze_arena_free(laze_arena *a);
 
-/* Drops every value, and keeps the buffer. */
+/* Drops every value, and keeps the buffer. a is not the out of a call in progress. */
 void laze_arena_clear(laze_arena *a);
 
-/* Drops what lies from offset len on, which is at least 8. It frees what a host allocated for one call. */
+/* Drops what lies from offset len on, which is at least 8. It frees what a host allocated for one call.
+ * For the out of a call in progress, len is at least the length at the start of the call. */
 void laze_arena_truncate(laze_arena *a, uint32_t len);
 
 /* The arena's bytes, from offset 0. They move when the arena grows. */
@@ -231,12 +232,12 @@ enum {
 	LAZE_REFUSED = 6 /* a sink or a source refused */
 };
 
-/* A call of a member. The caller sets out, which is empty, and limits, and the implementation the
- * rest. */
+/* A call of a member. The caller clears out before each call, and sets out and limits. The implementation
+ * sets the rest. */
 typedef struct {
-	laze_arena *out;           /* takes a result in memory, at offset 8 */
+	laze_arena *out;           /* takes a result in memory */
 	const laze_limits *limits; /* may be NULL */
-	uint64_t bits;             /* a scalar result */
+	uint64_t bits;             /* a scalar result, or the offset in out of a result in memory */
 	laze_spent spent;          /* what a template set spent */
 	laze_bytes message;        /* why the call failed. It is read right after the call, and may be in out. */
 } laze_call;

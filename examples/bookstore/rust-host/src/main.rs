@@ -52,10 +52,10 @@ fn main() -> Result<()> {
         let req: GetBookRequestRef = a.ref_at(off);
         let req = a.get(req);
         for ((name, _), client) in guests.iter().zip(&clients) {
-            let mut call = Call::new(&mut out);
-            let res = client.get_book(req, &mut call).map_err(|e| anyhow!("{name}: {e}"))?;
+            out.clear();
+            let res = client.get_book(req, &mut Call::new(&mut out)).map_err(|e| anyhow!("{name}: {e}"))?;
             let mut text = Vec::new();
-            json::encode(&mut work, TYPE_GET_BOOK_RESULT, res.0, &mut text).map_err(|e| anyhow!("{}", e.code.name()))?;
+            json::encode(&mut work, TYPE_GET_BOOK_RESULT, out.get(res).0, &mut text).map_err(|e| anyhow!("{}", e.code.name()))?;
             println!("{line} -> {name}: {}", String::from_utf8(text)?);
         }
     }

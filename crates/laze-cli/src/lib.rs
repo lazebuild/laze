@@ -8,7 +8,7 @@
 use laze::link::{Arg, Call, CallError, Implementation, Refused, Sink};
 use laze::schemas::{Built, Code};
 use laze::templates::{At, CompileError, Diagnostic, Error, Export, Instance, Mode, RenderError, Set, Severity};
-use laze::view::{Arena, Str};
+use laze::view::{self, Arena, Str};
 use laze::formats::{bundle, layout, meta, program};
 use laze::{Budget, Interface, Limits, Linked, Package, Schemas, html};
 use std::path::Path;
@@ -348,21 +348,20 @@ impl Implementation for Input<'_> {
     fn call(&self, member: u32, _: &mut [Arg<'_>], call: &mut Call<'_>) -> Result<u64, CallError> {
         let (p, out) = (self.package, &mut *call.out);
         let l = p.linked();
-        out.clear();
-        let copied = match generator::INTERFACE_INPUT.members().get(member).name().as_str() {
-            "schema" => meta::TYPE_SCHEMA.copy(l.schema.0, out).map(|_| ()),
-            "layout" => layout::TYPE_LAYOUT.copy(l.layout.0, out).map(|_| ()),
+        let result = match generator::INTERFACE_INPUT.members().get(member).name().as_str() {
+            "schema" => meta::TYPE_SCHEMA.copy(l.schema.0, out),
+            "layout" => layout::TYPE_LAYOUT.copy(l.layout.0, out),
             "location" => {
                 let r = out.alloc::<Str>()?;
                 let s = out.alloc_str(self.location)?;
                 out.at(r).set(s);
-                Ok(())
+                Ok(r.off())
             }
             "nodes" => {
                 let r = out.alloc::<generator::Nodes>()?;
                 let l = nodes::write(p, out)?;
                 out.at(r).set(l);
-                Ok(())
+                Ok(r.off())
             }
             "links" => {
                 let r = out.alloc::<generator::Links>()?;
@@ -378,7 +377,7 @@ impl Implementation for Input<'_> {
                     m.set_at(at);
                 }
                 out.at(r).set(to);
-                Ok(())
+                Ok(r.off())
             }
             "schemas" => {
                 let r = out.alloc::<generator::Schemas>()?;
@@ -391,14 +390,14 @@ impl Implementation for Input<'_> {
                     m.set_imports(imports);
                 }
                 out.at(r).set(to);
-                Ok(())
+                Ok(r.off())
             }
             "embed" => {
                 let r = out.alloc::<generator::Embed>()?;
                 let hash = out.alloc_str(l.hash)?;
                 out.at(r).set_hash(hash);
                 self.embedded.store(true, Ordering::Relaxed);
-                Ok(())
+                Ok(r.off())
             }
             "inline" => {
                 let r = out.alloc::<generator::Inline>()?;
@@ -406,17 +405,16 @@ impl Implementation for Input<'_> {
                 let mut m = out.at(r);
                 m.set_hash(hash);
                 m.set_base64(text);
-                Ok(())
+                Ok(r.off())
             }
             _ => {
                 let r = out.alloc::<generator::Worlds>()?;
                 let l = worlds::write(p, out)?;
                 out.at(r).set(l);
-                Ok(())
+                Ok(r.off())
             }
         };
-        copied.map_err(|e| CallError::Failed(e.to_string()))?;
-        Ok(0)
+        result.map(u64::from).map_err(|e: view::Error| CallError::Failed(e.to_string()))
     }
 }
 
@@ -445,10 +443,9 @@ impl Implementation for Params<'_> {
     fn call(&self, member: u32, _: &mut [Arg<'_>], call: &mut Call<'_>) -> Result<u64, CallError> {
         let name = self.interface().members().get(member).name().as_str();
         let (_, value) = self.params.iter().find(|(n, _)| n == name).ok_or_else(|| CallError::Failed(format!("no -D {name}")))?;
-        call.out.clear();
         let r = call.out.alloc::<Str>()?;
         let s = call.out.alloc_str(value)?;
         call.out.at(r).set(s);
-        Ok(0)
+        Ok(r.off().into())
     }
 }

@@ -287,7 +287,7 @@ impl<T: Bookstore> link::Implementation for ImplementBookstore<'_, T> {
                 let request = ::laze::view::Elem::of(request.value(PACKAGE.at(5), call.out)?);
                 let result = call.out.alloc::<GetBookResult<'static>>()?;
                 self.0.get_book(request, call.out, result)?;
-                Ok(0)
+                Ok(result.off().into())
             }
             _ => Err(link::CallError::Failed("no such member".into())),
         }
@@ -317,16 +317,14 @@ impl<'a> BookstoreClient<'a> {
         })
     }
 
-    pub fn get_book<'o>(
+    pub fn get_book(
         &self,
         request: GetBookRequest<'_>,
-        call: &'o mut link::Call<'_>,
-    ) -> Result<GetBookResult<'o>, link::CallError> {
-        call.clear();
+        call: &mut link::Call<'_>,
+    ) -> Result<view::Ref<GetBookResult<'static>>, link::CallError> {
         let mut args = [link::Arg::Value(request.0)];
-        self.implementation.call(self.members[0], &mut args, call)?;
-        let result = call.result::<GetBookResult<'static>>();
-        Ok(result)
+        let result = call.run(self.implementation, self.members[0], &mut args)?;
+        Ok(call.result(result))
     }
 }
 
@@ -369,7 +367,7 @@ impl<T: Shelf> link::Implementation for ImplementShelf<'_, T> {
                 let path = path.text()?;
                 let result = call.out.alloc::<view::Opt<'static, Book<'static>>>()?;
                 self.0.find(path, call.out, result)?;
-                Ok(0)
+                Ok(result.off().into())
             }
             _ => Err(link::CallError::Failed("no such member".into())),
         }
@@ -400,16 +398,14 @@ impl<'a> ShelfClient<'a> {
     }
 
     /// The book with the path `path`, if there is one.
-    pub fn find<'o>(
+    pub fn find(
         &self,
         path: &str,
-        call: &'o mut link::Call<'_>,
-    ) -> Result<view::Opt<'o, Book<'o>>, link::CallError> {
-        call.clear();
+        call: &mut link::Call<'_>,
+    ) -> Result<view::Ref<view::Opt<'static, Book<'static>>>, link::CallError> {
         let mut args = [link::Arg::Text(path)];
-        self.implementation.call(self.members[0], &mut args, call)?;
-        let result = call.result::<view::Opt<'static, Book<'static>>>();
-        Ok(result)
+        let result = call.run(self.implementation, self.members[0], &mut args)?;
+        Ok(call.result(result))
     }
 }
 

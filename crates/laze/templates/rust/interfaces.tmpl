@@ -79,7 +79,7 @@ impl<T: {{ n }}> link::Implementation for Implement{{ n }}<'_, T> {
                 {% let t = int(m.type.value()) %}
                 let result = call.out.alloc::<{{ outfamily(t) }}>()?;
                 self.0.{{ fname(m.name) }}({{ (args + ["call.out", "result"]).join(", ") }})?;
-                Ok(0)
+                Ok(result.off().into())
             {% end %}
             }
         {% end %}
@@ -117,25 +117,20 @@ impl<'a> {{ n }}Client<'a> {
             {% end %}
             {% let o = m.type.hasValue() && gen.input.nodes[int(m.type.value())].arg != "scalar" %}
             {% let ps = ["&self"] + m.params.map(p, pname(p.name) + ": " + argtype(int(p.type),
-                "'_")) + ["call: &" + (o ? "'o " : "") + "mut link::Call<'_>"] %}
-{{ many("    ", size(ps)) }}{{ sig("    ", "pub fn " + cname(m.name) + (o ? "<'o>" : ""), ps,
+                "'_")) + ["call: &mut link::Call<'_>"] %}
+{{ many("    ", size(ps)) }}{{ sig("    ", "pub fn " + cname(m.name), ps,
     " -> Result<" + clientresult(m) + ", link::CallError> {") }}
-        call.clear();
             {% let items = m.params.map(p, argof(int(p.type), pname(p.name))) %}
             {% if size(items) > 0 %}
 {{ array("        ", "let mut args = ", items, ";") }}
             {% end %}
-            {% let made = "self.implementation.call(self.members[" + string(j) + "], &mut " + (size(items) > 0 ? "args" : "[]") + ", call)?" %}
+            {% let made = "call.run(self.implementation, self.members[" + string(j) + "], &mut " + (size(items) > 0 ? "args" : "[]") + ")?" %}
             {% if !m.type.hasValue() %}
         {{ made }};
         Ok(())
-            {% elif !o %}
-        let result = {{ made }};
-        link::scalar(result)
             {% else %}
-        {{ made }};
-        let result = call.result::<{{ outfamily(int(m.type.value())) }}>(){{ readview(int(m.type.value())) }};
-        Ok({{ readout(int(m.type.value())) }})
+        let result = {{ made }};
+        {{ o ? "Ok(call.result(result))" : "link::scalar(result)" }}
             {% end %}
     }
         {% end %}
@@ -191,21 +186,12 @@ impl<'a> {{ n }}Client<'a> {
     && gen.input.nodes[int(m.type.value())].arg == "scalar"
     ? argtype(int(m.type.value()), "'_")
     : "()" }}{% end %}
-{# What member m's client method returns, borrowing a result in memory for 'o. #}
-{% define clientresult(m: layout.member) %}{{ m.type.hasValue()
-    ? argtype(int(m.type.value()), "'o")
-    : "()" }}{% end %}
-{# What the client reads of the view of a result in memory of node i. #}
-{% define readview(i: s64) %}{{ gen.input.nodes[i].arg == "text"
-    ? ".as_str()"
-    : gen.input.nodes[i].arg == "bytes"
-    ? ".bytes()"
-    : "" }}{% end %}
-{# The client's result, of a result in memory of node i that it read. #}
-{% define readout(i: s64) %}{% let k = endkind(i) %}{{ gen.input.nodes[i].arg == "text"
-    && k != "string"
-    ? trustedty(i) + "::known_to_satisfy_contract(result)"
-    : "result" }}{% end %}
+{# What member m's client method returns: a scalar, a handle to a result in memory, or (). #}
+{% define clientresult(m: layout.member) %}{{ !m.type.hasValue()
+    ? "()"
+    : gen.input.nodes[int(m.type.value())].arg == "scalar"
+    ? argtype(int(m.type.value()), "'_")
+    : "view::Ref<" + outfamily(int(m.type.value())) + ">" }}{% end %}
 {# The attribute, after ind, that allows clippy's too_many_arguments on a method of n params. #}
 {% define many(ind: string, n: s64) %}{{ n > 7
     ? ind + "#[allow(clippy::too_many_arguments)]\n"

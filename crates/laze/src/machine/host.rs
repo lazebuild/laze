@@ -91,16 +91,17 @@ impl Machine<'_> {
         };
         let k = d.node().kind();
         // Flags are an object, which is read in memory.
-        if k == Kind::Flags {
-            store(d, bits, calls[0]).map_err(|_| Stop::Arena)?;
-        }
+        let off = match k {
+            Kind::Flags => store(d, bits, calls[0]).map_err(|_| Stop::Arena)?,
+            _ => bits as u32,
+        };
         let mem = calls[0].as_bytes();
         if k == Kind::Flags || !k.is_scalar() && !k.is_text() {
             let (grown, layout) = above.finish();
             self.memory.adopt(grown, layout);
             self.memory.share(run.args.last().expect("the render's results").len() + mem.len())?;
-            return match validated(d.validate_in(mem, crate::RESERVED, self.memory.claims()))? {
-                Ok(valid) => Ok(Answer::Memory(valid)),
+            return match validated(d.validate_in(mem, off, self.memory.claims()))? {
+                Ok(valid) => Ok(Answer::Memory(off, valid)),
                 Err(e) => Err(invalid((func, offset), e)),
             };
         }
@@ -109,7 +110,7 @@ impl Machine<'_> {
             let s = scalar(run.bundles, global(run.bundles, d), bits);
             out.scalar(s.ok_or_else(|| Stop::Call { func, offset, code: "call_failed", message: "its result is not a value of its type".into() })?);
         } else {
-            let text = crate::view::text_at(mem).map_err(|e| invalid((func, offset), e))?;
+            let text = crate::view::text_at(crate::view::View { mem, off }).map_err(|e| invalid((func, offset), e))?;
             if text.len() > calls[0].room() as usize {
                 return Err(Stop::Arena);
             }
@@ -300,5 +301,6 @@ pub(crate) enum Gives<'t> {
 
 pub(crate) enum Answer {
     Slot(Slot),
-    Memory((u64, u64)),
+    /// The offset of a value in the arena of the call, and the size and span of the value.
+    Memory(u32, (u64, u64)),
 }

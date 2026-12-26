@@ -146,8 +146,8 @@ It may also pass a result to a later call without a copy.
 | 3 | host | Calls the export, with the pointer and length of each region. |
 | 4 | guest | Reads each argument where it is: text, bytes, or a value at byte 8. Runs the func, which writes a result in memory at byte 8 of a new arena. |
 | 5 | guest | Holds the result's bytes, writes the pair, and returns its address. |
-| 6 | host | Reads the pair, and copies the bytes into an empty arena: a value's arena as it is, or text or bytes as a value. Or it keeps the region where it is, to pass to a later call. |
-| 7 | host | Validates the copy: a value, or UTF-8 text. A scalar result is checked by its receiver. |
+| 6 | host | Reads the pair, and validates the bytes where they are: a value, or UTF-8 text. A scalar result is checked by its receiver. |
+| 7 | host | Adds the result to `out` (`interface.md` Calling a member). It copies the bytes of a value whole, and adds the distance they moved to each pointer. It adds text or bytes as a value. Or it keeps the region where it is, to pass to a later call. |
 | 8 | host | Frees each region it is done with: `cabi_realloc(ptr, len, 1, 0)`, with the pointer and length of an argument, or those of the result's pair. |
 
 - Steps 6 and 7 are only for a result in memory.

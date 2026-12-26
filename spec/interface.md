@@ -68,15 +68,18 @@ index in the interface, one argument for each param, and what the call may use.
 
 | A call has | |
 | --- | --- |
-| out | an empty arena. The implementation may use its free space while it runs. |
+| out | the arena that takes a result in memory (Arenas). The implementation may use its free space while it runs. |
 | limits | the steps, bytes, output and depth that a template set may spend (`template.md` Limits). The default is the limits for untrusted values. A template set gives a call that it makes the steps and bytes it has left. |
 | spent | the steps and bytes that a template set spent, which it sets, also in a call that fails |
 
-A scalar result is 64 bits, as for a scalar argument. A result of any other type is a value at the
-first offset of the `out` arena after its reserved bytes (`layout.md` Arena). That includes a
-`string`, a trusted type and a `list` of `u8`. A func without a result returns none. A caller reads
-a value member with a call without arguments.
+A call returns 64 bits. A scalar result is those bits, as for a scalar argument. A result of any other
+type is a value that the implementation adds to `out`, and the bits are its offset there. That includes
+a `string`, a trusted type and a `list` of `u8`. A func without a result returns 0. A caller reads a
+value member with a call without arguments.
 
+- An implementation that resets `out`, or truncates it below its length at the start of the call, has a
+  programming error.
+- If a call fails, the caller truncates `out` to its length at the start of the call.
 - The implementation validates each argument in memory that it reads. The caller validates a result
   that came from a wasm module, and trusts a result from host code or a template set.
 - A call never changes its limits. A template set pays for the arguments that it passes
@@ -91,6 +94,23 @@ a value member with a call without arguments.
 | `busy` | The implementation is in another call and does not wait for it. A wasm instance runs one call at a time (`abi.md` Call). |
 | `refused` | The caller refused a write or a read (Sinks and sources). |
 | `cost_limit`, `memory_limit` | The call went past its steps or its bytes. |
+
+## Arenas
+
+An operation is a decode, a validation, a check, an encode, a copy, a render or a call. Each uses its
+arenas in the same way, and the output of a call is `out`:
+
+| Role | What the operation does with the arena |
+| --- | --- |
+| input | reads values |
+| output | adds the result after the values that the arena holds |
+| work | uses the free space, and leaves the values and the length as they are |
+
+- The arenas of one operation are different arenas. For the next operation an arena can take another
+  role, so a request and its reply can share one.
+- An operation never resets an arena. The caller does.
+- A caller resets `out` before each call. To use the results of several calls together, it resets `out`
+  before the first of them.
 
 ## Sinks and sources
 

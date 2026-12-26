@@ -161,7 +161,7 @@ impl Implementation for Catalog {
                 let r = call.out.alloc::<Str>()?;
                 let s = call.out.alloc_str(&format!("<b>{}</b>", title.as_str()))?;
                 call.out.at(r).set(s);
-                Ok(0)
+                Ok(r.off().into())
             }
             _ => {
                 let [data] = laze::link::args(args)?;
@@ -169,7 +169,7 @@ impl Implementation for Catalog {
                 let r = call.out.alloc::<List<u8>>()?;
                 let l = call.out.alloc_slice(&data.iter().rev().copied().collect::<Vec<u8>>())?;
                 call.out.at(r).set(l);
-                Ok(0)
+                Ok(r.off().into())
             }
         }
     }
@@ -183,7 +183,7 @@ fn host_code_without_generated_code() {
     let members = ["price", "blurb", "cover"].map(|m| x.member(m).unwrap());
     let given: [&dyn Implementation; 1] = [&host];
     let bound = bind(&[Need { interface: x, members: &members }], &given).unwrap();
-    let (implementation, members) = (bound[0].implementation, &bound[0].members);
+    let (host, members) = (bound[0].implementation, &bound[0].members);
 
     let book = l.get("book").unwrap();
     let mut a = Arena::new();
@@ -192,16 +192,55 @@ fn host_code_without_generated_code() {
 
     let mut out = Arena::new();
     let mut call = Call::new(&mut out);
-    assert_eq!(implementation.call(members[0], &mut [Arg::Value(book), Arg::Scalar(3)], &mut call), Ok(27));
-
-    call.clear();
-    assert_eq!(implementation.call(members[1], &mut [Arg::Value(book)], &mut call), Ok(0));
-    assert_eq!(call.result::<Str>().as_str(), "<b>Dune</b>");
-
-    call.clear();
-    assert_eq!(implementation.call(members[2], &mut [Arg::Bytes(&[1, 2, 3])], &mut call), Ok(0));
-    assert_eq!(call.result::<List<u8>>().bytes(), [3, 2, 1]);
+    assert_eq!(call.run(host, members[0], &mut [Arg::Value(book), Arg::Scalar(3)]), Ok(27));
+    let blurb = call.run(host, members[1], &mut [Arg::Value(book)]).unwrap();
+    let cover = call.run(host, members[2], &mut [Arg::Bytes(&[1, 2, 3])]).unwrap();
+    let (blurb, cover) = (call.result::<Str>(blurb), call.result::<List<u8>>(cover));
+    assert_eq!(out.get(blurb).as_str(), "<b>Dune</b>");
+    assert_eq!(out.get(cover).bytes(), [3, 2, 1]);
 
     let bad = Arg::Value(View { mem: &[0xff; 16], off: 0 });
-    assert!(matches!(implementation.call(members[0], &mut [bad, Arg::Scalar(1)], &mut call), Err(CallError::Failed(_))));
+    assert!(matches!(Call::new(&mut out).run(host, members[0], &mut [bad, Arg::Scalar(1)]), Err(CallError::Failed(_))));
+}
+
+/// Host code that drops values of its call's arena. It holds the length of the arena before the call.
+struct Drops(Interface<'static>, u32);
+
+impl Implementation for Drops {
+    fn interface(&self) -> Interface<'_> {
+        self.0
+    }
+
+    fn call(&self, member: u32, _: &mut [Arg<'_>], call: &mut Call<'_>) -> Result<u64, CallError> {
+        call.out.alloc_str("dropped")?;
+        match member {
+            0 => return Err(CallError::Busy),
+            1 => call.out.clear(),
+            2 => call.out.truncate(laze::RESERVED),
+            _ => call.out.truncate(self.1),
+        }
+        Ok(0)
+    }
+}
+
+#[test]
+fn a_call_leaves_the_values_of_its_arena() {
+    let x = leak(CATALOG.as_bytes(), &[]).unwrap().interface("catalog").unwrap();
+    let mut out = Arena::new();
+    let kept = out.alloc::<Str>().unwrap();
+    let s = out.alloc_str("kept").unwrap();
+    out.at(kept).set(s);
+    let before = out.as_bytes().to_vec();
+    let host = Drops(x, out.len());
+    assert_eq!(Call::new(&mut out).run(&host, 0, &mut []), Err(CallError::Busy));
+    assert_eq!(out.as_bytes(), before);
+    for member in [1, 2] {
+        let run = std::panic::AssertUnwindSafe(|| Call::new(&mut out).run(&host, member, &mut []));
+        assert!(std::panic::catch_unwind(run).is_err(), "member {member}");
+        assert_eq!(out.as_bytes(), before);
+    }
+    assert_eq!(Call::new(&mut out).run(&host, 3, &mut []), Ok(0));
+    assert_eq!(out.as_bytes(), before);
+    out.clear();
+    assert!(out.is_empty());
 }

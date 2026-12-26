@@ -345,18 +345,19 @@ impl State {
             Err(CallError::Failed(e)) => return Err(broke(&mut self.broken, e)),
             Err(e) => return Err(e),
         };
-        let lifted = if refused { Err(CallError::Refused) } else { wasm::lift(t, &mem[ptr as usize..][..len as usize], out) };
+        let bytes = &mem[ptr as usize..][..len as usize];
+        if !refused
+            && t.arg_kind() == ArgKind::Value
+            && let Err(e) = t.validate(&mut self.work, View { mem: bytes, off: RESERVED })
+        {
+            return Err(broke(&mut self.broken, format!("the result is not valid: {e}")));
+        }
+        let lifted = if refused { Err(CallError::Refused) } else { wasm::lift(t, bytes, out) };
         if let Err(CallError::Failed(e)) = lifted {
             return Err(broke(&mut self.broken, e));
         }
         self.free(ptr, len)?;
-        lifted?;
-        if t.arg_kind() == ArgKind::Value
-            && let Err(e) = t.validate(&mut self.work, View { mem: out.as_bytes(), off: RESERVED })
-        {
-            return Err(broke(&mut self.broken, format!("the result is not valid: {e}")));
-        }
-        Ok(0)
+        lifted
     }
 }
 
@@ -647,7 +648,7 @@ fn serve(
         i += wasm::params(ty).len();
     }
     out.clear();
-    let r = host.call(member, &mut args[..m.params().len() as usize], &mut Call::new(out));
+    let r = Call::new(out).run(host, member, &mut args[..m.params().len() as usize]);
     let fds = &mut caller.data_mut().fds;
     (fds.relay, fds.refused) = (relay, refused.get());
     let r = match r {
@@ -659,7 +660,7 @@ fn serve(
         results[0] = val(wasm::result(t), r);
         return Ok(());
     }
-    let result = wasm::read_result(t, out)?;
+    let result = wasm::read_result(t, out, r)?;
     let bytes = wasm::lower(t, &result, work, copy)?;
     let realloc = caller.get_export("cabi_realloc").and_then(Extern::into_func).ok_or_else(|| format_err!("no cabi_realloc"))?;
     let ptr = realloc.typed::<(u32, u32, u32, u32), u32>(&caller)?.call(&mut caller, (0, 0, 1, bytes.len() as u32))?;

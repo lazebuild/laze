@@ -24,42 +24,43 @@ impl Implementation for Host<'_> {
 }
 
 pub fn give(t: Type<'_>, json: &str, call: &mut Call<'_>) -> Result<u64, CallError> {
-    call.out.clear();
     let off = laze::json::decode(t, json.as_bytes(), call.out).map_err(|e| {
         let mut p = Vec::new();
         laze::json::decode_pointer(json.as_bytes(), e, &mut p);
         CallError::Failed(format!("{} at {:?}", e.code, String::from_utf8_lossy(&p)))
     })?;
-    assert_eq!(off, RESERVED, "a result at RESERVED");
     let node = t.deref().node();
     if !node.kind().is_scalar() {
-        return Ok(0);
+        return Ok(off.into());
     }
     let mut bits = [0; 8];
-    bits[..node.size() as usize].copy_from_slice(&call.out.as_bytes()[RESERVED as usize..][..node.size() as usize]);
+    bits[..node.size() as usize].copy_from_slice(&call.out.as_bytes()[off as usize..][..node.size() as usize]);
     Ok(u64::from_le_bytes(bits))
 }
 
-/// Makes a value of the trusted type `name` with the constructor that `v` names.
-pub fn made(name: &str, v: &Value, out: &mut Arena) {
+/// Makes a value of the trusted type `name` with the constructor that `v` names, and returns its
+/// offset in `out`.
+pub fn made(name: &str, v: &Value, out: &mut Arena) -> u32 {
     let Value::Object(m) = v else { panic!("a constructor: {v:?}") };
     let [(c, Value::String(s))] = m.as_slice() else { panic!("a constructor: {v:?}") };
-    out.clear();
     match (c.as_str(), name) {
         ("known", _) => {
             let r = out.alloc::<Str>().unwrap();
             let s = out.alloc_str(s).unwrap();
             out.at(r).set(s);
+            r.off()
         }
         ("escape", "html") => {
             let r = out.alloc::<Html>().unwrap();
             let h = HtmlRef::escape(out, s).unwrap();
             out.at(r).set(h);
+            r.off()
         }
         ("sanitize", "url") => {
             let r = out.alloc::<Url>().unwrap();
             let u = UrlRef::sanitize(out, s).unwrap();
             out.at(r).set(u);
+            r.off()
         }
         _ => panic!("no constructor {c} of {name}"),
     }
@@ -82,10 +83,7 @@ pub fn hosts(imports: impl Iterator<Item = Interface<'static>>, answers: &Value)
                     let m = i.members().get(i.member(member).unwrap());
                     let t = i.at(m.type_().get().unwrap());
                     match trusted(t) {
-                        Some(k) => {
-                            made(k, v, call.out);
-                            Ok(0)
-                        }
+                        Some(k) => Ok(made(k, v, call.out).into()),
                         None => give(t, &v.to_string(), call),
                     }
                 }),
@@ -135,8 +133,8 @@ impl Args {
                         _ => k,
                     };
                     let mut a = Arena::new();
-                    made(k, v, &mut a);
-                    Pending::Text(a.get(a.ref_at::<Str>(RESERVED)).as_str().to_string())
+                    let off = made(k, v, &mut a);
+                    Pending::Text(a.get(a.ref_at::<Str>(off)).as_str().to_string())
                 }
                 (ArgKind::Text, _, Value::String(s)) => Pending::Text(s.clone()),
                 (ArgKind::Bytes, _, Value::Array(xs)) => Pending::Bytes(xs.iter().map(|x| x.as_u64().unwrap() as u8).collect()),

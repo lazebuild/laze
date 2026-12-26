@@ -89,6 +89,12 @@ fn lower_and_lift() {
     let mut out = Arena::new();
     wasm::lift(ty, &bytes, &mut out).unwrap();
     assert_eq!(out.as_bytes(), &bytes[..]);
+    // The pointers of a value that goes after others are shifted.
+    let off = wasm::lift(ty, &bytes, &mut out).unwrap() as u32;
+    assert_eq!(out.as_bytes()[..bytes.len()], bytes);
+    let mut text = Vec::new();
+    laze::json::encode(&mut work, ty, View { mem: out.as_bytes(), off }, &mut text).unwrap();
+    assert_eq!((off, &text[..]), (bytes.len().next_multiple_of(8) as u32, &br#"{"id":7,"name":"Ada"}"#[..]));
     assert_eq!(wasm::lift(ty, &bytes, &mut Arena::with_max(16)), Err(laze::link::CallError::Arena));
     assert_eq!(wasm::pair(&[0; 12], 8).unwrap_err().to_string(), "call_failed: a pair at 8 past the end of memory");
     let mut mem = vec![0; 16];

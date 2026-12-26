@@ -126,7 +126,7 @@ These are the methods of the hand-written types:
 | `laze.ArgKind` | `String` |
 | `laze.BindError` | `Error` |
 | `laze.Builder` | `Append`, `Arena`, `Discard`, `Finish`, `FinishMap` |
-| `laze.Call` | `Args`, `Reset` |
+| `laze.Call` | `Args`, `Run` |
 | `laze.CallError` | `Error`, `Unwrap` |
 | `laze.Interface` | `CheckArgs`, `Hash`, `Member`, `MemberName`, `MemberType`, `Members`, `Name`, `Package`, `ParamName`, `ParamType`, `Params` |
 | `laze.Limit` | `Error` |
@@ -413,6 +413,8 @@ These rules hold in Rust and in every port, and the names differ only as the lan
    their own, with its own place, and each holds that type.
 4. **The generated client is the way to render.** A dynamic render by a func's name or index is for a
    caller without generated code.
+5. **The caller resets the arena before each call.** A call adds its result to the arena, and never
+   resets it (`spec/interface.md` Arenas).
 
 | | Rust | Go | TypeScript | Swift |
 | --- | --- | --- | --- | --- |
@@ -420,7 +422,8 @@ These rules hold in Rust and in every port, and the names differ only as the lan
 | Its limits, by default | `limits: Budget::Untrusted` | `Limits: nil` | `limits` undefined | `limits` nil |
 | Its limits, set | `limits: Budget::Fixed(l)` | `Limits: &l` | `limits = l` | `limits = l` |
 | What it spent | `spent: Spent` | `Spent Spent` | `spent` | `spent` |
-| Ready it for the next call, as a client does | `clear()` | `Reset()` | `clear()` | `clear()` |
+| Reset its arena, before each call | `out.clear()` | `out.Reset()` | `out.reset()` | `out.clear()` |
+| Run a member by its index, as a client does | `run(x, member, args)` | `Run(ctx, x, member, args)` | `run(x, member, args)` | `run(x, member, args)` |
 | Limits for `n` bytes of values | `Limits::untrusted(n)` | `laze.UntrustedLimits(n)` | `Limits.untrusted(n)` | `Limits.untrusted(n)` |
 | Which limit | `link::Limit` | `laze.Limit`, which `errors.As` finds | `limit` of the error | `Limit` |
 | The errors that hold it | `CheckError`, `RenderError`, `CallError` | `*CheckError`, `*RenderError`, `*laze.CallError` | `CheckError`, `RenderError`, `CallError` | `CheckError`, `RenderError`, `CallError` |

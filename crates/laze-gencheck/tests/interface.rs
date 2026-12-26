@@ -67,20 +67,28 @@ fn client_calls_host_code() {
     let (mut out, mut held) = (Arena::new(), Arena::new());
     let mut call = Call::new(&mut out);
 
-    let book = client.find("Dune", &mut call).unwrap();
-    assert_eq!((book.title().as_str(), book.price()), ("Dune", 9));
-    let book = held.copy(book).unwrap();
+    let found = client.find("Dune", &mut call).unwrap();
+    let book = held.copy(call.out.get(found)).unwrap();
     let book = held.get(book);
+    assert_eq!((book.title().as_str(), book.price()), ("Dune", 9));
     assert_eq!(client.price(book, &mut call), Ok(900));
-    assert_eq!(client.title(book, &mut call).unwrap(), "Dune");
+    let title = client.title(book, &mut call).unwrap();
     let html = Html::known_to_satisfy_contract("<i>Dune</i>");
-    assert_eq!(client.blurb(book, html, &mut call).unwrap().as_str(), "<i>Dune</i>");
+    let blurb = client.blurb(book, html, &mut call).unwrap();
     assert_eq!(client.count(Format::Paper, 1, true, &mut call), Ok(1));
     assert_eq!(client.count(Format::Ebook, 1, true, &mut call), Ok(0));
-    assert_eq!(client.cover(&[1, 2], &mut call).unwrap(), [1, 2]);
+    let cover = client.cover(&[1, 2], &mut call).unwrap();
     assert_eq!(client.restock(&mut call), Ok(()));
-    assert_eq!(client.name(&mut call).unwrap(), "Books");
+    let name = client.name(&mut call).unwrap();
+    let len = call.out.len();
     assert_eq!(client.find("Emma", &mut call).unwrap_err().code(), "call_failed");
+    assert_eq!(call.out.len(), len);
+    // The arena holds the results of all the calls.
+    assert_eq!(call.out.get(found).title(), "Dune");
+    assert_eq!(call.out.get(title), "Dune");
+    assert_eq!(call.out.get(blurb), html);
+    assert_eq!(call.out.get(cover).bytes(), [1, 2]);
+    assert_eq!(call.out.get(name), "Books");
 
     let bad = Book(laze::view::View { mem: &[0xff; 16], off: 0 });
     assert_eq!(client.price(bad, &mut call).unwrap_err().code(), "call_failed");
@@ -103,7 +111,7 @@ fn a_package_declares_a_trusted_type() {
     let mut call = Call::new(&mut out);
     let query = Query::known_to_satisfy_contract("SELECT 1");
     let saved = client.saved(query, &mut call).unwrap();
-    let copy = held.copy(saved).unwrap();
+    let copy = held.copy(out.get(saved)).unwrap();
     assert_eq!(held.get(copy), query);
 }
 
@@ -115,10 +123,11 @@ fn warm_call_allocates_nothing() {
     let (mut out, mut held) = (Arena::new(), Arena::new());
     let mut call = Call::new(&mut out);
     let book = client.find("Dune", &mut call).unwrap();
-    let book = held.copy(book).unwrap();
+    let book = held.copy(call.out.get(book)).unwrap();
     let book = held.get(book);
     let html = Html::known_to_satisfy_contract("<i>Dune</i>");
     let mut pass = || {
+        call.out.clear();
         client.find("Dune", &mut call).unwrap();
         client.price(book, &mut call).unwrap();
         client.title(book, &mut call).unwrap();

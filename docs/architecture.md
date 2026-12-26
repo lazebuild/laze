@@ -172,19 +172,22 @@ A sink or a source is only a param. The func writes and reads while it runs, and
 when it returns. A write takes all its bytes or fails, so a caller stops a func by refusing one, and
 the func then fails `refused`. A func that fails has failed, whatever it wrote.
 
-`link::Call` holds what a call may use, `out`, an empty arena for the result, and `limits`, a
-`Budget`, with what the call `spent`. The limits are those for untrusted values unless the caller sets
-others, and each call has all of them. A result in memory is a value at `RESERVED` of `out`. The side
-that reads a value validates it: an implementation validates each argument in memory that it reads
-(`Arg::value` does so), and a caller validates a result from a wasm module. A template set spends its
-caller's steps and bytes, so nesting sets does not multiply the work. It pays for the bytes of each
+`link::Call` holds the result arena `out`, the `limits` (a `Budget`) and what the call `spent`. The
+limits are those for untrusted values unless the caller sets others, and each call has all of them. An
+implementation adds a result in memory to `out` and returns its offset. The caller clears `out` before
+each call (`spec/interface.md` Arenas).
+
+The side that reads a value validates it: an implementation validates each argument in memory that it
+reads (`Arg::value` does so), and a caller validates a result from a wasm module. A template set spends
+its caller's steps and bytes, so nesting sets does not multiply the work. It pays for the bytes of each
 argument it passes, so a loop that passes a whole list to each call stops at a limit. What host code
 and wasm do is not counted.
 
-This contract keeps each call's memory apart. A host writes only into its own empty arena, so it
-cannot touch another call's result. The render moves the result out as raw bytes with its pointers
-shifted (`Type::relocate`), which costs about 0.9 µs per page of the template bench, against 2.6 µs
-for a copy that walked the type.
+`Call::run` makes every call. If the implementation drops a value that `out` held at the start, it
+panics. If the call fails, `run` truncates `out` to its length at the start. A render gives each call an
+arena apart from its own memory, so a host cannot touch another call's result. The render moves the
+result out as raw bytes with its pointers shifted (`Type::relocate`), which costs about 0.9 µs per page
+of the template bench, against 2.6 µs for a copy that walks the type.
 
 Generated code wraps the contract in each direction. `templates/rust` writes, for each interface, a
 trait, `implement_<interface>` that turns the trait into an `Implementation`, and a typed
@@ -365,9 +368,9 @@ One call with an argument and a result in memory:
 2. The host calls `cabi_realloc` and copies the bytes into the guest with one `memcpy`.
 3. The guest reads views over the bytes in place, and writes its result at byte 8 of a new arena.
    A call borrows its arguments, and its result is the caller's until it frees it.
-4. The host copies the result into an arena of its own, validates it, and frees the argument and the
-   result with `cabi_realloc(ptr, len, 1, 0)`. A host may instead keep either in the guest, to pass
-   to a later call.
+4. The host validates the result in the guest's memory, adds it to the call's `out` with its pointers
+   shifted, and frees the argument and the result with `cabi_realloc(ptr, len, 1, 0)`. A host may
+   instead keep either in the guest, to pass to a later call.
 
 A sink or a source in wasm is an fd, one `i32`, which the host opens for the call. The guest writes
 with `fd_write` and reads with `fd_read` of `wasi_snapshot_preview1`, so it uses the file API of its
@@ -450,7 +453,7 @@ names its Rust runner.
 | Values | A value member of an imported interface replaces globals. | A template set reads and validates it once, at instantiate. |
 | Working memory | An arena in every port. | One type and one limit. Go may use `unsafe` for its slots only if measurements prove that safe code is too slow. |
 | Memories | A render reads values and arguments where they are. | No copy of an argument, and a list crosses to a host call in place. |
-| Call contract | A host writes its result at `RESERVED` of an empty arena. | No host can touch another call's result. The move costs about 0.9 µs per bench page. |
+| Call contract | A call adds its result to `out` and returns the offset. The caller resets `out` before each call. | A call treats its output as a decode and a copy do, and the same way in every language. A render gives each call an arena of its own, and the move out of it costs about 0.9 µs per bench page. |
 | Build | It takes decoded documents and does no I/O. | The host finds documents, and the build has no callback and no steps. |
 | `.laze` files | One value, a compiled package or a program, and the header says which. | A set cannot be opened as a package, or a package as a set, and a compile's result is a file but for its header. |
 | Sinks and sources | A param of a func, written and read while it runs. In wasm, an fd. | A render, a check and a JSON codec stream, and a caller stops any of them by refusing a write. |

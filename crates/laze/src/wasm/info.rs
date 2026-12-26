@@ -112,7 +112,7 @@ impl<T: Info> link::Implementation for ImplementInfo<'_, T> {
                 let [] = link::args(args)?;
                 let result = call.out.alloc::<view::List<'static, FuncInfo<'static>>>()?;
                 self.0.funcs(call.out, result)?;
-                Ok(0)
+                Ok(result.off().into())
             }
             _ => Err(link::CallError::Failed("no such member".into())),
         }
@@ -143,13 +143,11 @@ impl<'a> InfoClient<'a> {
     }
 
     /// Each func of the guest's world but this one: those of the interfaces it exports, then those of the interfaces it imports.
-    pub fn funcs<'o>(
+    pub fn funcs(
         &self,
-        call: &'o mut link::Call<'_>,
-    ) -> Result<view::List<'o, FuncInfo<'o>>, link::CallError> {
-        call.clear();
-        self.implementation.call(self.members[0], &mut [], call)?;
-        let result = call.result::<view::List<'static, FuncInfo<'static>>>();
-        Ok(result)
+        call: &mut link::Call<'_>,
+    ) -> Result<view::Ref<view::List<'static, FuncInfo<'static>>>, link::CallError> {
+        let result = call.run(self.implementation, self.members[0], &mut [])?;
+        Ok(call.result(result))
     }
 }

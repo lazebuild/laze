@@ -9,7 +9,7 @@ implementation in Rust.
 | `conformance/` | The test suites, in JSON, for a port in any language. |
 | `crates/` | The Rust crates, listed below. |
 | `examples/` | `hello`, the program of the README, `pages`, a template set, and `bookstore`, a Wasm guest behind a host. |
-| `docs/` | The architecture and its decisions (`architecture.md`), guides to encoding values and to the JSON codec (`encoding.md`, `json-codec.md`), the public API of each language (`api.md`), and measurements (`benchmarks.md`). |
+| `docs/` | The architecture and its decisions (`architecture.md`), guides to encoding values, to the JSON codec and to writing a port (`encoding.md`, `json-codec.md`, `ports.md`), the public API of each language (`api.md`), and measurements (`benchmarks.md`). |
 | `tools/` | Build and update scripts. |
 | `verify/` | The proofs in Lean that `validate`, the readers of a value and generated Rust follow the layout specification (`verify/README.md`). |
 | `testdata/` | Rust test data: generated views to match, and layouts from the Canonical ABI. |

@@ -131,14 +131,13 @@ pub(crate) fn fits(n: Node<'_>, bits: u64) -> bool {
     }
 }
 
-/// Empties `out`, and writes the scalar `bits` of type `ty` to it as a result in memory.
-pub(crate) fn store(ty: crate::Type<'_>, bits: u64, out: &mut crate::view::Arena) -> Result<(), crate::view::Error> {
+/// Adds the scalar `bits` of type `ty` to `out`, and returns its offset.
+pub(crate) fn store(ty: crate::Type<'_>, bits: u64, out: &mut crate::view::Arena) -> Result<u32, crate::view::Error> {
     let node = ty.deref().node();
     let n = node.size() as usize;
-    out.clear();
-    out.alloc_raw(n as u32, node.align() as u32)?;
-    out.as_bytes_mut()[crate::RESERVED as usize..][..n].copy_from_slice(&bits.to_le_bytes()[..n]);
-    Ok(())
+    let off = out.alloc_raw(n as u32, node.align() as u32)?;
+    out.as_bytes_mut()[off as usize..][..n].copy_from_slice(&bits.to_le_bytes()[..n]);
+    Ok(off)
 }
 
 #[inline(never)]

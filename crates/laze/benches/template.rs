@@ -92,7 +92,7 @@ impl Implementation for Strings {
         match member {
             0 | 1 => {
                 let b = if member == 0 { &self.echo } else { &self.lens };
-                call.out.push_raw(&b[RESERVED as usize..], 8)?;
+                Ok(call.out.push_raw(&b[RESERVED as usize..], 8)?.into())
             }
             _ => {
                 let s = args[0].text()?;
@@ -103,9 +103,9 @@ impl Implementation for Strings {
                 let r = call.out.alloc::<Str>()?;
                 let s = call.out.alloc_str(std::str::from_utf8(b).unwrap())?;
                 call.out.at(r).set(s);
+                Ok(r.off().into())
             }
         }
-        Ok(0)
     }
 }
 

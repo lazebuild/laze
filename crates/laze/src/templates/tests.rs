@@ -816,7 +816,7 @@ fn host_functions() {
                     let r = call.out.alloc::<crate::view::Str>()?;
                     let s = call.out.alloc_str("hello")?;
                     call.out.at(r).set(s);
-                    Ok(0)
+                    Ok(r.off().into())
                 }
                 _ => Err(CallError::Failed("no message".into())),
             }
@@ -835,7 +835,7 @@ fn host_functions() {
             let r = call.out.alloc::<crate::view::Str>()?;
             let s = call.out.alloc_str(&s)?;
             call.out.at(r).set(s);
-            Ok(0)
+            Ok(r.off().into())
         }),
     };
     let hosts: [&dyn Implementation; 2] = [&i18n, &h];
@@ -895,7 +895,7 @@ fn results_past_the_work_arena() {
             let r = call.out.alloc::<crate::view::Str>()?;
             let s = call.out.alloc_str(&text)?;
             call.out.at(r).set(s);
-            Ok(0)
+            Ok(r.off().into())
         }),
     };
     for (body, least) in [("{{ h.text() }}", 100_000), ("{{ h.list()[0] }}", 100_000)] {
@@ -923,10 +923,7 @@ fn invalid_results() {
     let l = package(SCHEMA, decls, &["h"], &main_of("string"));
     let h = Host {
         interface: l.interface("h").unwrap(),
-        answer: Box::new(|_, _, call| {
-            call.out.clear();
-            Ok(2)
-        }),
+        answer: Box::new(|name, _, _| Ok(if matches!(name, "s" | "l") { 8 } else { 2 })),
     };
     for (call, want) in [
         ("h.b() ? 1 : 2", "2:4: call_failed: h.b: its result is not a value of its type"),
@@ -977,7 +974,7 @@ fn results_after_the_most_arguments_in_memory() {
             let r = call.out.alloc::<crate::view::List<crate::view::Str>>()?;
             let l = call.out.alloc_strs(&["result"])?;
             call.out.at(r).set(l);
-            Ok(0)
+            Ok(r.off().into())
         }),
     };
     let args: [Arg; 7] = core::array::from_fn(|_| Arg::Text("argument"));
@@ -1675,7 +1672,6 @@ fn trusted_values() {
     let site = |url: &'static str| Host {
         interface: l.interface("site").unwrap(),
         answer: Box::new(move |name, _, call| {
-            call.out.clear();
             let r = call.out.alloc::<crate::view::Str>()?.off();
             match name {
                 "h" => {
@@ -1691,7 +1687,7 @@ fn trusted_values() {
                     call.out.at(call.out.ref_at::<crate::view::Str>(r)).set(s);
                 }
             }
-            Ok(0)
+            Ok(r.into())
         }),
     };
     let render = |host: &Host, func: &str, args: &[Arg]| {
@@ -1717,7 +1713,7 @@ fn trusted_host_functions() {
             let r = call.out.alloc::<crate::view::Str>()?;
             let s = call.out.alloc_str(&format!("<{}>", s.text()?))?;
             call.out.at(r).set(s);
-            Ok(0)
+            Ok(r.off().into())
         }),
     };
     let render = |body: &str| sets::run(l, &[("main.tmpl", &define_main(body))], &[&host], &[], Budget::Fixed(GEN)).map(|r| r.0);

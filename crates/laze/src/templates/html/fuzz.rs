@@ -771,7 +771,6 @@ fn case(schema: &str, seed: u64, counts: &mut Counts, bad: &mut Vec<String>) {
             let host = Host {
                 interface: site,
                 answer: Box::new(move |name, _, call| {
-                    call.out.clear();
                     match name {
                         "c" => return Ok(c as u64),
                         "l" => return given::give(site.at(site.members().get(site.member("l").unwrap()).type_().get().unwrap()), &format!("{:?}", vec!["x"; n]), call),
@@ -789,7 +788,7 @@ fn case(schema: &str, seed: u64, counts: &mut Counts, bad: &mut Vec<String>) {
                             call.out.at(r).set(s);
                         }
                     }
-                    Ok(0)
+                    Ok(r.off().into())
                 }),
             };
             let instance = Instance::new(&set, &[&host]).map_err(|e| e.to_string())?;
