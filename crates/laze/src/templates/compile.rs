@@ -1,5 +1,6 @@
-use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
+use alloc::{boxed::Box, format, string::String, string::ToString, vec, vec::Vec};
+use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::sync::Arc;
 
 use super::declare::{fault, line_starts, Declared};
 use super::flow::Flow;
@@ -13,7 +14,7 @@ use crate::cel::{is_name, Expression, Scope};
 use crate::html::TrustedKind;
 use crate::formats::program::Escaper;
 use crate::link::Refused;
-use crate::Package;
+use crate::{Package, Text};
 use core::fmt;
 
 pub(super) const MAX_SOURCE: usize = 1 << 22;
@@ -33,7 +34,7 @@ pub(super) struct Source {
 }
 
 impl Source {
-    pub(super) fn error(&self, at: u32, message: impl Into<String>) -> Error {
+    pub(super) fn error(&self, at: u32, message: impl Into<Text>) -> Error {
         locate(&self.label, &self.lines, at, message)
     }
 }
@@ -100,7 +101,7 @@ pub struct Diagnostic {
     /// Where it is.
     pub at: At,
     /// A description for a person to read.
-    pub message: String,
+    pub message: Text,
 }
 
 impl fmt::Display for Diagnostic {
@@ -142,7 +143,7 @@ struct Decl<'a> {
 fn build(mode: Mode, package: Package<'_>, sources: &[(&str, &str)], found: &mut Found) -> Result<Option<Vec<u8>>, Error> {
     let mut declared = Declared::new(package, mode)?;
     if sources.len() > MAX_SOURCES {
-        return Err(Error { at: At::None, message: format!("a set has more than {MAX_SOURCES} sources") });
+        return Err(Error { at: At::None, message: format!("a set has more than {MAX_SOURCES} sources").into() });
     }
     let mut size = 0;
     for &(label, text) in sources {
@@ -153,7 +154,7 @@ fn build(mode: Mode, package: Package<'_>, sources: &[(&str, &str)], found: &mut
     let mut labels = BTreeMap::new();
     for &(label, text) in sources {
         if labels.contains_key(label) {
-            found.errors.push(Error { at: At::Source(label.to_string()), message: "duplicate source".into() });
+            found.errors.push(Error { at: At::Source(Text::new(label)), message: "duplicate source".into() });
             continue;
         }
         labels.insert(label, parsed.len());
@@ -204,7 +205,7 @@ fn build(mode: Mode, package: Package<'_>, sources: &[(&str, &str)], found: &mut
                 (Some(params), _) => c.source.error(params[i].0.at, "").at,
                 (None, Some(e)) => {
                     let e = &declared.exports[e as usize];
-                    At::Package(format!("{}.{}.{name}", e.interface.name(), e.name))
+                    At::Package(format!("{}.{}.{name}", e.interface.name(), e.name).into())
                 }
                 (None, None) => unreachable!("a define that is not an export has a line"),
             };
@@ -298,15 +299,15 @@ fn declare<'a>(declared: &mut Declared, sources: &'a [Source], found: &mut Found
 pub(super) fn within(label: &str, size: usize) -> Result<(), Error> {
     if size > MAX_SOURCE {
         let message = format!("the sources are larger than {MAX_SOURCE} bytes");
-        return Err(Error { at: At::Source(label.to_string()), message });
+        return Err(Error { at: At::Source(Text::new(label)), message: message.into() });
     }
     Ok(())
 }
 
-pub(super) fn locate(label: &Arc<str>, lines: &[u32], at: u32, message: impl Into<String>) -> Error {
+pub(super) fn locate(label: &Arc<str>, lines: &[u32], at: u32, message: impl Into<Text>) -> Error {
     let line = lines.partition_point(|&s| s <= at);
     let col = at - lines[line - 1] + 1;
-    Error { at: At::Place { label: label.clone(), line: line as u32, col }, message: message.into() }
+    Error { at: At::Place { label: label.clone().into(), line: line as u32, col }, message: message.into() }
 }
 
 pub(super) struct CExpr {
@@ -428,7 +429,7 @@ impl<'a, 's> Compiler<'a, 's> {
     fn unbind(&mut self, mark: usize) {
         for (name, v) in self.vars.leave(mark) {
             if let (Some((at, what)), false, false) = (v.bound, v.used, name == "_") {
-                self.warnings.push((self.source.rank, Error { at, message: format!("{what} {name} is never used") }));
+                self.warnings.push((self.source.rank, Error { at, message: format!("{what} {name} is never used").into() }));
             }
         }
     }

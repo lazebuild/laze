@@ -8,7 +8,7 @@ use crate::templates::escape::{self, Escaped, Fill};
 use crate::link::{Sink, Values};
 use crate::templates::CHUNK;
 use crate::view::{self, ValidateError};
-use alloc::format;
+use crate::Text;
 
 /// The sinks of a render, and what it has written.
 pub(crate) struct Out<'r> {
@@ -227,7 +227,7 @@ impl Machine<'_> {
     }
 
     fn json_value(&mut self, run: &Run, o: &mut Out, s: Slot) -> Result<(), Stop> {
-        let fail = |m: &str| Stop::Render(m.into());
+        let fail = |m: &'static str| Stop::Render(m.into());
         let s = if s.is_error() { s } else { Slot { somes: 0, ..s } };
         let mut text = Short::default();
         match s.tag() {
@@ -260,7 +260,7 @@ impl Machine<'_> {
             return Err(Stop::Arena);
         }
         if let Err(e) = r {
-            return Err(Stop::Render(format!("can't write JSON: {}", e.code)));
+            return Err(Stop::Render(Text::new_in(format_args!("can't write JSON: {}", e.code), self.memory.heap())));
         }
         self.counters.read_bytes(ty.measure(run.mem(s.mem()), off).0)?;
         pay(&mut self.counters, o.held > 0, o, n)?;
@@ -382,7 +382,7 @@ fn pay(counters: &mut Counters, buffered: bool, o: &mut Out, n: u64) -> Result<(
         return counters.alloc(n);
     }
     if o.written + n > o.output {
-        return Err(Stop::Render(format!("the output is larger than {} bytes", o.output)));
+        return Err(Stop::Render(Text::new(format_args!("the output is larger than {} bytes", o.output))));
     }
     o.written += n;
     Ok(())

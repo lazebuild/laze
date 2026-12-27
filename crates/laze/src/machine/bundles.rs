@@ -1,14 +1,15 @@
 use super::{space, Sizes, Slot, VERSION};
+use crate::heap::{self, Heap};
 use crate::node::{Base, LayoutNode};
-use crate::{Linked, Package, Type};
-use alloc::collections::BTreeMap;
-use alloc::{format, string::String, vec, vec::Vec};
+use crate::{Linked, Package, Text, Type};
+use alloc::vec::Vec;
+use core::alloc::AllocError;
 use core::fmt;
 
-/// Why a program does not load, as a message for a person: its version is another, it links a
-/// schema that is not given, or the file does not hold a program.
+/// Why a program does not load, as a message for a person. The file does not hold a program, the
+/// program has another version or links a schema that is not given, or the heap refused.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LoadError(pub String);
+pub struct LoadError(pub Text);
 
 impl fmt::Display for LoadError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -18,49 +19,76 @@ impl fmt::Display for LoadError {
 
 impl core::error::Error for LoadError {}
 
-#[derive(Clone, Default)]
+impl From<AllocError> for LoadError {
+    fn from(_: AllocError) -> LoadError {
+        LoadError("the heap has no room for the program".into())
+    }
+}
+
+#[derive(Clone)]
 pub(crate) struct Schemas<'a> {
-    packages: Vec<Package<'a>>,
-    linked: Vec<&'a Linked<'a>>,
-    base: Vec<u32>,
-    owner: Vec<u32>,
-    by_hash: BTreeMap<&'a str, u32>,
+    packages: Vec<Package<'a>, Heap>,
+    linked: Vec<&'a Linked<'a>, Heap>,
+    base: Vec<u32, Heap>,
+    owner: Vec<u32, Heap>,
+    /// The place of each schema, in the order of their hashes.
+    by_hash: Vec<u32, Heap>,
 }
 
 impl<'a> Schemas<'a> {
-    pub(crate) fn new(roots: &[Package<'a>]) -> Schemas<'a> {
-        let mut s = Schemas::default();
+    pub(crate) fn new(roots: &[Package<'a>], heap: Heap) -> Result<Schemas<'a>, AllocError> {
+        let mut s = Schemas {
+            packages: Vec::new_in(heap),
+            linked: Vec::new_in(heap),
+            base: Vec::new_in(heap),
+            owner: Vec::new_in(heap),
+            by_hash: Vec::new_in(heap),
+        };
+        let (mut seen, mut work) = (Vec::new_in(heap), Vec::new_in(heap));
         for &root in roots {
-            let mut seen = vec![false; root.schemas.len()];
-            let mut work = vec![root];
+            seen.clear();
+            heap::extend(&mut seen, core::iter::repeat_n(false, root.schemas.len()))?;
+            heap::extend(&mut work, [root])?;
             while let Some(p) = work.pop() {
                 let l = p.linked();
-                if core::mem::replace(&mut seen[p.schema as usize], true) || s.by_hash.contains_key(l.hash) {
+                if core::mem::replace(&mut seen[p.schema as usize], true) {
                     continue;
                 }
+                let Err(at) = s.search(l.hash) else { continue };
                 let k = s.linked.len() as u32;
-                s.by_hash.insert(l.hash, k);
-                s.packages.push(p);
-                s.linked.push(l);
-                s.base.push(s.owner.len() as u32);
-                s.owner.resize(s.owner.len() + l.count() as usize, k);
-                work.extend(l.imports.iter().rev().filter(|&&i| !seen[i as usize]).map(|&schema| Package { schema, ..p }));
+                heap::extend(&mut s.by_hash, [k])?;
+                s.by_hash[at..].rotate_right(1);
+                heap::extend(&mut s.packages, [p])?;
+                heap::extend(&mut s.linked, [l])?;
+                heap::extend(&mut s.base, [s.owner.len() as u32])?;
+                heap::extend(&mut s.owner, core::iter::repeat_n(k, l.count() as usize))?;
+                heap::extend(&mut work, l.imports.iter().rev().map(|&schema| Package { schema, ..p }))?;
             }
         }
-        s
+        Ok(s)
+    }
+
+    /// Where in `by_hash` the schema `hash` is, or where it would be.
+    fn search(&self, hash: &str) -> Result<usize, usize> {
+        self.by_hash.binary_search_by(|&k| self.linked[k as usize].hash.cmp(hash))
+    }
+
+    fn heap(&self) -> Heap {
+        *self.linked.allocator()
     }
 
     pub(crate) fn check(&self) -> Result<(), LoadError> {
+        let fail = |message: fmt::Arguments<'_>| LoadError(Text::new_in(message, self.heap()));
         for l in &self.linked {
             let version = l.program.version();
             if version != VERSION {
-                return Err(LoadError(format!(
+                return Err(fail(format_args!(
                     "the program of {} is of version {version}, and this runtime reads version {VERSION}: run laze gen on its schema again, with a laze that writes version {VERSION}",
                     l.hash
                 )));
             }
             if let Some(h) = l.program.links().iter().find(|h| self.find(h.as_str()).is_none()) {
-                return Err(LoadError(format!(
+                return Err(fail(format_args!(
                     "the program of {} links the schema {}, which is not loaded: run laze gen again on its schema and on those it imports",
                     l.hash,
                     h.as_str()
@@ -83,11 +111,11 @@ impl<'a> Schemas<'a> {
     }
 
     pub(crate) fn find(&self, hash: &str) -> Option<u32> {
-        self.by_hash.get(hash).copied()
+        self.search(hash).ok().map(|at| self.by_hash[at])
     }
 
     pub(crate) fn id(&self, t: Type<'_>) -> u32 {
-        self.base[self.by_hash[t.linked().hash] as usize] + t.index
+        self.base[self.find(t.linked().hash).expect("a type of a loaded schema") as usize] + t.index
     }
 
     pub(crate) fn type_of(&self, g: u32) -> Type<'a> {
@@ -105,7 +133,7 @@ impl<'a> Schemas<'a> {
 
 pub(crate) struct Bundles<'a> {
     pub(crate) schemas: Schemas<'a>,
-    globals: Vec<Global<'a>>,
+    globals: Vec<Global<'a>, Heap>,
 }
 
 #[derive(Clone, Copy)]
@@ -116,15 +144,15 @@ struct Global<'a> {
 }
 
 impl<'a> Bundles<'a> {
-    pub(crate) fn load(roots: &[Package<'a>]) -> Result<Bundles<'a>, LoadError> {
-        let schemas = Schemas::new(roots);
+    pub(crate) fn load(roots: &[Package<'a>], heap: Heap) -> Result<Bundles<'a>, LoadError> {
+        let schemas = Schemas::new(roots, heap)?;
         schemas.check()?;
-        Ok(Bundles::number(schemas))
+        Ok(Bundles::number(schemas)?)
     }
 
-    pub(crate) fn number(schemas: Schemas<'a>) -> Bundles<'a> {
+    pub(crate) fn number(schemas: Schemas<'a>) -> Result<Bundles<'a>, AllocError> {
         let n = schemas.count();
-        let mut globals = Vec::with_capacity(n as usize);
+        let mut globals = heap::list(n as usize, schemas.heap())?;
         for (&p, &base) in schemas.packages.iter().zip(&schemas.base) {
             let l = p.linked();
             globals.extend((0..l.count()).map(|i| {
@@ -141,7 +169,7 @@ impl<'a> Bundles<'a> {
         for g in 0..n {
             b.globals[g as usize].data = core::iter::successors(Some(g), |&g| b.base_of(g)).last().expect("itself");
         }
-        b
+        Ok(b)
     }
 
     pub(crate) fn base_of(&self, g: u32) -> Option<u32> {
@@ -224,69 +252,44 @@ pub(crate) struct Callee {
 #[derive(Clone, Debug)]
 pub(crate) struct Bound {
     pub(super) space: u64,
-    pub(crate) types: Vec<u32>,
-    pub(crate) checks: Vec<Callee>,
-    pub(crate) rules: Vec<RuleCall>,
-    pub(crate) args: Vec<Slot>,
-    pub(super) consts: Vec<Slot>,
+    pub(crate) types: Vec<u32, Heap>,
+    pub(crate) checks: Vec<Callee, Heap>,
+    pub(crate) rules: Vec<RuleCall, Heap>,
+    pub(crate) args: Vec<Slot, Heap>,
+    pub(super) consts: Vec<Slot, Heap>,
     /// The number of params of each host function.
-    pub(crate) hosts: Vec<u32>,
+    pub(crate) hosts: Vec<u32, Heap>,
     pub sizes: Sizes,
 }
 
 impl Bound {
-    pub(crate) fn new(bundles: &Bundles<'_>, program: crate::formats::program::Program<'_>, own: Option<u32>, hosts: Vec<u32>) -> Bound {
-        let links: Vec<u32> =
-            program.links().iter().map(|h| bundles.schemas.find(h.as_str()).expect("a loaded program's links are loaded")).collect();
-        let types: Vec<u32> = program
-            .types()
-            .iter()
-            .map(|t| {
-                let k = match t.link() {
-                    0 => own.expect("a bundle's own type"),
-                    l => links[l as usize - 1],
-                };
-                bundles.deref(bundles.schemas.base[k as usize] + t.node())
-            })
-            .collect();
-        let checks = program
-            .checks()
-            .iter()
-            .map(|t| {
-                let k = match t.link() {
-                    0 => own.expect("a bundle's own type"),
-                    l => links[l as usize - 1],
-                };
-                let g = bundles.schemas.base[k as usize] + t.node();
-                let func = bundles.check(g).expect("a check that code calls exists");
-                let node = bundles.deref(g);
-                Callee { k: bundles.schemas.owner(g), func, node, size: bundles.node(node).size() }
-            })
-            .collect();
+    pub(crate) fn new(bundles: &Bundles<'_>, program: crate::formats::program::Program<'_>, own: Option<u32>, hosts: Vec<u32, Heap>) -> Result<Bound, AllocError> {
+        let (schemas, heap) = (&bundles.schemas, bundles.schemas.heap());
+        let links = heap::collect(program.links().iter().map(|h| schemas.find(h.as_str()).expect("a loaded program's links are loaded")), heap)?;
+        let node = |link: u32, node: u32| {
+            let k = match link {
+                0 => own.expect("a bundle's own type"),
+                l => links[l as usize - 1],
+            };
+            schemas.base[k as usize] + node
+        };
+        let types = heap::collect(program.types().iter().map(|t| bundles.deref(node(t.link(), t.node()))), heap)?;
+        let checks = heap::collect(program.checks().iter().map(|t| {
+            let g = node(t.link(), t.node());
+            let func = bundles.check(g).expect("a check that code calls exists");
+            let node = bundles.deref(g);
+            Callee { k: schemas.owner(g), func, node, size: bundles.node(node).size() }
+        }), heap)?;
         let l = program.sizes();
-        let space = space::PROGRAM + own.unwrap_or(bundles.schemas.linked.len() as u32) as u64;
-        let consts: Vec<Slot> = program.consts().iter().map(|c| constant(c, space)).collect();
-        let args: Vec<Slot> = program.rules().iter().flat_map(|r| r.args().iter()).map(|c| consts[c as usize]).collect();
-        let mut at = 0;
-        let rules = program
-            .rules()
-            .iter()
-            .map(|r| {
-                let call = RuleCall { func: r.func(), args: at, n: r.args().len() };
-                at += call.n;
-                call
-            })
-            .collect();
+        let space = space::PROGRAM + own.unwrap_or(schemas.linked.len() as u32) as u64;
+        let consts = heap::collect(program.consts().iter().map(|c| constant(c, space)), heap)?;
+        let mut args = heap::list(program.rules().iter().map(|r| r.args().len() as usize).sum(), heap)?;
+        let rules = heap::collect(program.rules().iter().map(|r| {
+            let call = RuleCall { func: r.func(), args: args.len() as u32, n: r.args().len() };
+            args.extend(r.args().iter().map(|c| consts[c as usize]));
+            call
+        }), heap)?;
         let sizes = Sizes { stack: l.stack(), locals: l.locals(), regex: l.regex() };
-        Bound {
-            space,
-            types,
-            checks,
-            rules,
-            args,
-            consts,
-            hosts,
-            sizes,
-        }
+        Ok(Bound { space, types, checks, rules, args, consts, hosts, sizes })
     }
 }

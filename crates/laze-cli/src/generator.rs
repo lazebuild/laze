@@ -653,16 +653,14 @@ impl<'a> GeneratorClient<'a> {
     /// A client of `implementation`, whose members it finds once, by name, and whose func hashes
     /// it compares with those of [`INTERFACE_GENERATOR`].
     pub fn new(implementation: &'a dyn link::Implementation) -> Result<Self, link::BindError> {
-        let all: [u32; 2] = core::array::from_fn(|i| i as u32);
-        let need = link::Need {
-            interface: INTERFACE_GENERATOR,
-            members: &all,
-        };
-        let mut bound = link::bind(&[need], &[implementation])?;
-        let members = core::mem::take(&mut bound[0].members);
+        let bound = link::bind(INTERFACE_GENERATOR, &[implementation], ::laze::GLOBAL)?;
+        let mut members = [0; 2];
+        for (i, member) in (0..).zip(&mut members) {
+            *member = bound.member(i)?;
+        }
         Ok(Self {
             implementation,
-            members: members.try_into().expect("an index for each member"),
+            members,
         })
     }
 
@@ -847,16 +845,14 @@ impl<'a> InputClient<'a> {
     /// A client of `implementation`, whose members it finds once, by name, and whose func hashes
     /// it compares with those of [`INTERFACE_INPUT`].
     pub fn new(implementation: &'a dyn link::Implementation) -> Result<Self, link::BindError> {
-        let all: [u32; 9] = core::array::from_fn(|i| i as u32);
-        let need = link::Need {
-            interface: INTERFACE_INPUT,
-            members: &all,
-        };
-        let mut bound = link::bind(&[need], &[implementation])?;
-        let members = core::mem::take(&mut bound[0].members);
+        let bound = link::bind(INTERFACE_INPUT, &[implementation], ::laze::GLOBAL)?;
+        let mut members = [0; 9];
+        for (i, member) in (0..).zip(&mut members) {
+            *member = bound.member(i)?;
+        }
         Ok(Self {
             implementation,
-            members: members.try_into().expect("an index for each member"),
+            members,
         })
     }
 

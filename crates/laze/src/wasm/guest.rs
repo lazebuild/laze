@@ -12,18 +12,18 @@
 //! result type instead. When the host refuses a sink or a source the export returns, and the host
 //! discards its result.
 
-use std::cell::RefCell;
-use std::rc::Rc;
-use std::fs::File;
-use std::io::{Read, Write};
-use std::mem::ManuallyDrop;
-use std::vec::Vec;
+use alloc::string::ToString;
+use alloc::sync::Arc;
+use alloc::vec::Vec;
+use core::cell::UnsafeCell;
+use core::fmt;
+use core::sync::atomic::{AtomicBool, Ordering};
 
 use super::info::{FuncInfo, Info};
 use super::{arg, export_name, lift, lower, MAX_LEN};
 use crate::link::{Arg, ArgKind, Call, CallError, Implementation, Refused, Sink, Source, Values};
 use crate::view::{Arena, List, Ref, View};
-use crate::{Interface, Type, RESERVED};
+use crate::{Heap, Interface, Type, GLOBAL, RESERVED};
 
 /// The most buffers that the guest holds for its host at once. [`realloc`] makes one, and so does
 /// each [`export`] with a result in memory. The host frees them.
@@ -39,7 +39,7 @@ struct Held {
     at: u32,
     len: u32,
     start: u32,
-    bytes: Option<Rc<Vec<u8>>>,
+    bytes: Option<Arc<Vec<u8, Heap>>>,
 }
 
 impl Held {
@@ -57,39 +57,89 @@ struct State {
     fds: Vec<(usize, u32)>,
 }
 
-thread_local! {
-    static STATE: RefCell<State> = const {
-        RefCell::new(State { held: [const { Held { at: 0, len: 0, start: 0, bytes: None } }; MAX_BUFFERS], copies: Vec::new(), fds: Vec::new() })
-    };
+/// A value that one borrower at a time may change.
+struct Shared<T> {
+    borrowed: AtomicBool,
+    value: UnsafeCell<T>,
 }
 
-/// The fd of a sink or a source that the host opened for the export in progress (`spec/abi.md`
-/// Sinks and sources). Dropping this does not close the fd.
-struct Fd {
-    file: ManuallyDrop<File>,
-}
+// SAFETY: `with` gives the value to one borrower at a time.
+#[allow(unsafe_code)]
+unsafe impl<T: Send> Sync for Shared<T> {}
 
-impl Fd {
+impl<T> Shared<T> {
     #[allow(unsafe_code)]
-    fn new(fd: u32) -> Fd {
-        use std::os::fd::FromRawFd;
-        let fd = i32::try_from(fd).expect("laze: an fd below 2^31");
-        // SAFETY: the host keeps the fd open until the call returns, and this does not outlive the
-        // call. ManuallyDrop leaves the fd for the host to close.
-        let file = ManuallyDrop::new(unsafe { File::from_raw_fd(fd) });
-        Fd { file }
+    fn with<R>(&self, f: impl FnOnce(&mut T) -> R) -> R {
+        assert!(!self.borrowed.swap(true, Ordering::Acquire), "laze: the guest's state is in use");
+        // SAFETY: `borrowed` was false, so nothing else holds the value until it is false again.
+        let r = f(unsafe { &mut *self.value.get() });
+        self.borrowed.store(false, Ordering::Release);
+        r
     }
 }
 
+static STATE: Shared<State> = Shared {
+    borrowed: AtomicBool::new(false),
+    value: UnsafeCell::new(State { held: [const { Held { at: 0, len: 0, start: 0, bytes: None } }; MAX_BUFFERS], copies: Vec::new(), fds: Vec::new() }),
+};
+
+#[allow(unsafe_code)]
+mod wasi {
+    use super::Refused;
+
+    /// A `ciovec` or an `iovec`.
+    #[repr(C)]
+    struct Span(*mut u8, usize);
+
+    #[link(wasm_import_module = "wasi_snapshot_preview1")]
+    unsafe extern "C" {
+        fn fd_write(fd: u32, spans: *const Span, n: usize, written: *mut usize) -> u32;
+        fn fd_read(fd: u32, spans: *const Span, n: usize, read: *mut usize) -> u32;
+    }
+
+    /// Writes all of `bytes`. A host takes every byte of a write or none (`spec/abi.md` Sinks and
+    /// sources).
+    pub fn write(fd: u32, bytes: &[u8]) -> Result<(), Refused> {
+        let mut written = 0;
+        // SAFETY: the host reads `bytes` during the call, and writes only `written`.
+        match unsafe { fd_write(fd, &Span(bytes.as_ptr().cast_mut(), bytes.len()), 1, &mut written) } {
+            0 => Ok(()),
+            _ => Err(Refused),
+        }
+    }
+
+    pub fn read(fd: u32, buf: &mut [u8]) -> Result<usize, Refused> {
+        let mut read = 0;
+        // SAFETY: the host writes at most the bytes of `buf` during the call, and `read`.
+        match unsafe { fd_read(fd, &Span(buf.as_mut_ptr(), buf.len()), 1, &mut read) } {
+            0 => Ok(read),
+            _ => Err(Refused),
+        }
+    }
+}
+
+/// The stderr of the guest, for the panic handler of a guest without std.
+pub struct Stderr;
+
+impl fmt::Write for Stderr {
+    fn write_str(&mut self, s: &str) -> fmt::Result {
+        wasi::write(2, s.as_bytes()).map_err(|_| fmt::Error)
+    }
+}
+
+/// The fd of a sink or a source that the host opened for the export in progress (`spec/abi.md`
+/// Sinks and sources). The host closes it.
+struct Fd(u32);
+
 impl Sink for Fd {
     fn write(&mut self, bytes: &[u8]) -> Result<(), Refused> {
-        self.file.write_all(bytes).map_err(|_| Refused)
+        wasi::write(self.0, bytes)
     }
 }
 
 impl Source for Fd {
     fn read(&mut self, buf: &mut [u8]) -> Result<usize, Refused> {
-        self.file.read(buf).map_err(|_| Refused)
+        wasi::read(self.0, buf)
     }
 }
 
@@ -103,7 +153,7 @@ struct FdValues<'t> {
 
 impl<'t> FdValues<'t> {
     fn new(fd: u32, ty: Type<'t>) -> FdValues<'t> {
-        FdValues { fd: Fd::new(fd), ty, copy: Arena::with_max(MAX_LEN - 1) }
+        FdValues { fd: Fd(fd), ty, copy: Arena::with_max(MAX_LEN - 1) }
     }
 }
 
@@ -144,19 +194,20 @@ fn addr(b: &[u8]) -> u32 {
 pub fn realloc(old: u32, old_size: u32, align: u32, new_size: u32) -> u32 {
     assert!(align == 1, "laze: cabi_realloc of alignment {align}");
     if new_size == 0 && old != 0 {
-        STATE.with_borrow_mut(|s| *find(&mut s.held, old, old_size) = Held::default());
+        STATE.with(|s| *find(&mut s.held, old, old_size) = Held::default());
         return 0;
     }
     assert!(old == 0 && old_size == 0, "laze: cabi_realloc only allocates and frees");
     assert!(new_size < MAX_LEN, "laze: cabi_realloc of 2^28 bytes or more");
-    let buf = vec![0; new_size as usize + 1];
+    let mut buf = Vec::with_capacity_in(new_size as usize + 1, GLOBAL);
+    buf.resize(new_size as usize + 1, 0);
     let at = addr(&buf);
-    hold(Held { at, len: new_size, start: 0, bytes: Some(Rc::new(buf)) });
+    hold(Held { at, len: new_size, start: 0, bytes: Some(Arc::new(buf)) });
     at
 }
 
 fn hold(h: Held) {
-    STATE.with_borrow_mut(|s| {
+    STATE.with(|s| {
         let slot = s.held.iter_mut().find(|b| b.bytes.is_none()).expect("laze: more buffers held than MAX_BUFFERS");
         *slot = h;
     });
@@ -171,28 +222,28 @@ fn find(held: &mut [Held], at: u32, len: u32) -> &mut Held {
 
 /// The region of `len` bytes at `ptr`. Traps if the guest does not hold it.
 fn borrow(ptr: u32, len: u32) -> Held {
-    STATE.with_borrow_mut(|s| find(&mut s.held, ptr, len).clone())
+    STATE.with(|s| find(&mut s.held, ptr, len).clone())
 }
 
 /// Removes the buffer of `len` bytes that [`realloc`] made at `ptr` for the result of an import.
 /// Traps if the guest does not hold it.
-fn take(ptr: u32, len: u32) -> Vec<u8> {
-    let h = STATE.with_borrow_mut(|s| core::mem::take(find(&mut s.held, ptr, len)));
-    let mut buf = Rc::try_unwrap(h.bytes.expect("a held region")).expect("a buffer that no call borrows");
+fn take(ptr: u32, len: u32) -> Vec<u8, Heap> {
+    let h = STATE.with(|s| core::mem::take(find(&mut s.held, ptr, len)));
+    let mut buf = Arc::try_unwrap(h.bytes.expect("a held region")).expect("a buffer that no call borrows");
     buf.truncate(len as usize);
     buf
 }
 
 /// Holds `bytes` until the host frees the region of `len` bytes at `start`, and returns the address
 /// of a pointer and a length of that region.
-fn give(mut bytes: Vec<u8>, start: u32, len: u32) -> u32 {
+fn give(mut bytes: Vec<u8, Heap>, start: u32, len: u32) -> u32 {
     let n = bytes.len();
     bytes.reserve_exact(8);
     let at = addr(&bytes) + start;
     bytes.extend_from_slice(&at.to_le_bytes());
     bytes.extend_from_slice(&len.to_le_bytes());
     let pair = addr(&bytes) + n as u32;
-    hold(Held { at, len, start, bytes: Some(Rc::new(bytes)) });
+    hold(Held { at, len, start, bytes: Some(Arc::new(bytes)) });
     pair
 }
 
@@ -219,8 +270,8 @@ pub fn export(implementation: &dyn Implementation, member: u32, raw: &[u64]) -> 
         let fd = raw[i] as u32;
         match ty.arg_kind() {
             ArgKind::Scalar => {}
-            ArgKind::Sink => ports.push(Port::Sink(Fd::new(fd))),
-            ArgKind::Source => ports.push(Port::Source(Fd::new(fd))),
+            ArgKind::Sink => ports.push(Port::Sink(Fd(fd))),
+            ArgKind::Source => ports.push(Port::Source(Fd(fd))),
             ArgKind::Values => ports.push(Port::Values(FdValues::new(fd, ty.at(ty.node().elem_ty())))),
             ArgKind::Text | ArgKind::Bytes | ArgKind::Value => {
                 buffers[b] = borrow(raw[i] as u32, raw[i + 1] as u32);
@@ -230,10 +281,10 @@ pub fn export(implementation: &dyn Implementation, member: u32, raw: &[u64]) -> 
         i += super::params(ty).len();
     }
     let fds = ports.iter().map(|p| match p {
-        Port::Sink(f) | Port::Source(f) => (address(f), raw_fd(f)),
-        Port::Values(f) => (address(f), raw_fd(&f.fd)),
+        Port::Sink(f) | Port::Source(f) => (address(f), f.0),
+        Port::Values(f) => (address(f), f.fd.0),
     });
-    STATE.with_borrow_mut(|s| s.fds = fds.collect());
+    STATE.with(|s| s.fds = fds.collect());
     let mut args = Vec::with_capacity(params.len() as usize);
     let (mut i, mut b) = (0, 0);
     let mut ports = ports.iter_mut();
@@ -257,13 +308,13 @@ pub fn export(implementation: &dyn Implementation, member: u32, raw: &[u64]) -> 
     let mut call = Call::new(&mut out);
     let r = call.run(implementation, member, &mut args);
     drop(args);
-    STATE.with_borrow_mut(|s| s.fds.clear());
+    STATE.with(|s| s.fds.clear());
     let refused = r == Err(CallError::Refused);
     let r = if refused { 0 } else { r.unwrap_or_else(|e| panic!("laze: {e}")) };
     let Some(t) = m.type_().get() else { return 0 };
     let kind = interface.at(t).arg_kind();
     if refused && kind != ArgKind::Scalar {
-        return u64::from(give(Vec::new(), 0, 0));
+        return u64::from(give(Vec::new_in(GLOBAL), 0, 0));
     }
     if kind == ArgKind::Scalar {
         return r;
@@ -282,16 +333,11 @@ pub fn export(implementation: &dyn Implementation, member: u32, raw: &[u64]) -> 
     u64::from(give(out.into_vec(), start, len))
 }
 
-fn raw_fd(f: &Fd) -> u32 {
-    use std::os::fd::AsRawFd;
-    f.file.as_raw_fd() as u32
-}
-
 /// The fd of the sink or source `x`. Fails if the host did not open it for the export in progress,
 /// since a guest can't make its own.
 fn fd_of<T: ?Sized>(x: &T) -> Result<u32, CallError> {
     let at = address(x);
-    let fd = STATE.with_borrow(|s| s.fds.iter().find(|&&(a, _)| a == at).map(|&(_, fd)| fd));
+    let fd = STATE.with(|s| s.fds.iter().find(|&&(a, _)| a == at).map(|&(_, fd)| fd));
     fd.ok_or_else(|| CallError::Failed("a sink or a source that the host did not open for this call".into()))
 }
 
@@ -325,7 +371,7 @@ impl Implementation for Import {
         if args.len() != m.params().len() as usize {
             return Err(CallError::Failed("the arguments are not those of the member".into()));
         }
-        let mut copies = STATE.with_borrow_mut(|s| core::mem::take(&mut s.copies));
+        let mut copies = STATE.with(|s| core::mem::take(&mut s.copies));
         copies.resize_with(MAX_ARGS, Arena::new);
         let mut raw = [0u64; MAX_PARAMS];
         let mut i = 0;
@@ -358,7 +404,7 @@ impl Implementation for Import {
             i += 1;
         }
         let r = (self.funcs[member as usize])(&raw[..i]);
-        STATE.with_borrow_mut(|s| s.copies = copies);
+        STATE.with(|s| s.copies = copies);
         let Some(t) = result.filter(|_| in_memory) else { return Ok(r) };
         // The host writes the pair through its address during the call, or leaves it if it ran no
         // import.
@@ -388,7 +434,7 @@ impl Info for World {
         let mut k = 0;
         for (x, import) in all() {
             for (j, m) in (0..).zip(x.members().iter()) {
-                let name = out.alloc_str(&export_name(x, j))?;
+                let name = out.alloc_str(&export_name(x, j).to_string())?;
                 let mut f = out.at(funcs.at(k));
                 f.set_name(name);
                 f.set_import(import);

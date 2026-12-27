@@ -197,9 +197,8 @@ impl<'m> Type<'m> {
     /// ```
     pub fn validate(self, work: &mut Arena, v: View<'_>) -> Result<u64, ValidateError> {
         let mut c = Validator::new(v.mem, work.claims());
-        let result = c.value(self, v.off);
-        *work = c.claims.mem;
-        result.map(|()| c.used.size)
+        c.value(self, v.off)?;
+        Ok(c.used.size)
     }
 
     #[cfg(feature = "runtime")]

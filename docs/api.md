@@ -32,26 +32,25 @@ The inventory was built from the code, not from other docs:
 | `laze-lib` | no | The core as `liblaze.a` with the C ABI of `laze.h`, and as `liblaze.wasm` for hosts without a native compiler. |
 | `laze-gencheck` | no | Test support: the views `templates/rust` generates for the test corpus, checked against `laze::schemas`, and of the package of a template set, linked to host code and to another set. |
 
-`laze` has these features:
+`laze` needs no `std`. It has these features:
 
-- `std`
 - `json`: the codec.
 - `runtime`: `values` and `templates`'s run side. It needs `json`.
-- `compile`: `schemas` and `templates`'s compiler. It needs `std`, `runtime` and `json`.
+- `compile`: `schemas` and `templates`'s compiler. It needs `runtime` and `json`.
 - `guest`: `wasm::guest`.
 
-The default is `std`, `compile`, `runtime` and `json`.
+The default is `compile`, `runtime` and `json`.
 
 #### `laze`
 
 | Module | Feature | For | Hand-written names | Generated names |
 | --- | --- | --- | --- | --- |
-| `laze` | | The crate root: the linked schema and type every module shares, the limits of a check or a render and what it spent, and the macros and `hash_eq` that generated code expands to, which the docs hide. | const `COMPILED_HEADER`, `PROGRAM_HEADER`, `RESERVED`; enum `Budget`, `LinkCode`; fn `hash_eq`; macro `view_enum`, `view_struct`; struct `Interface`, `Limits`, `LinkError`, `Linked`, `LoadError`, `Package`, `Schemas`, `Spent`, `Type` | |
+| `laze` | | The crate root: the linked schema and type every module shares, the limits of a check or a render and what it spent, the heap that memory comes from, and the macros and `hash_eq` that generated code expands to, which the docs hide. | const `COMPILED_HEADER`, `GLOBAL`, `PROGRAM_HEADER`, `RESERVED`; enum `Budget`, `LinkCode`; fn `hash_eq`; macro `view_enum`, `view_struct`; struct `Interface`, `Limits`, `LinkError`, `Linked`, `LoadError`, `Package`, `Schemas`, `Spent`, `Text`, `Type`; type `Heap` | |
 | `laze::view` | | Typed values in an arena, read and written in place. A value is allocated, then a field is set to point at it (Part 4). | const `MAX_BYTES`, `MAX_DEPTH`; enum `Code`, `KeyKind`, `KeyRef`, `ValidateError`; fn `validate`; struct `Arena`, `Boxed`, `BoxedMut`, `Builder`, `Case`, `Error`, `Field`, `FixedList`, `FixedListMut`, `Item`, `Iter`, `List`, `ListMut`, `ListRef`, `ListWriter`, `Map`, `MapBuilder`, `MapMut`, `MapRef`, `Opt`, `OptMut`, `Pair`, `PairMut`, `Place`, `Ref`, `Slot`, `Str`, `StrMut`, `StrRef`, `View`, `Writer`, `Whole`; trait `Elem`, `ElemMut`, `Family`, `FamilyElem`, `Key`, `MapKey`, `Part`, `Pointer`, `Reads`, `Scalar`, `Stores`, `Typed`; type `HandleOf`, `MutOf`, `ViewOf` | |
-| `laze::link` | | Calling the members of an interface (`spec/interface.md`): an implementation runs them, and `bind` finds them by name once. | const `MAX_HEIGHT`; enum `Arg`, `ArgKind`, `BindCode`, `CallError`, `Limit`; fn `args`, `bind`, `scalar`; struct `BindError`, `Bound`, `Call`, `Need`, `Refused`; trait `Bits`, `Implementation`, `Sink`, `Source`, `Values` | |
+| `laze::link` | | Calling the members of an interface (`spec/interface.md`): an implementation runs them, and `bind` finds them by name once. | const `MAX_HEIGHT`; enum `Arg`, `ArgKind`, `BindCode`, `CallError`, `Limit`; fn `args`, `bind`, `check_used`, `scalar`; struct `BindError`, `Bound`, `Call`, `Refused`; trait `Bits`, `Implementation`, `Sink`, `Source`, `Values` | |
 | `laze::html` | | The package `laze:html`: its trusted types, the reports of an HTML render, and the escaping and sanitizing that make their values. | const `BUNDLE`, `NAME`, `PACKAGE`, `SCHEMA_HASH`, `TYPE_FILTER`, `TYPE_HTML`, `TYPE_REPORT`, `TYPE_RESOURCE_URL`, `TYPE_URL`; static `SCHEMAS`; struct `Html`, `HtmlMut`, `HtmlRef`, `ResourceUrl`, `ResourceUrlMut`, `ResourceUrlRef`, `Url`, `UrlMut`, `UrlRef` | |
 | `laze::wasm` | | The wasm call ABI (`spec/abi.md`): the names and core signatures of funcs, and the bytes of arguments and results, shared by hosts and guests. | const `MAX_LEN`; enum `ValType`; fn `arg`, `export_name`, `field_name`, `lift`, `lower`, `module_name`, `pair`, `params`, `read_result`, `region`, `result`, `validate_contained` | |
-| `laze::wasm::guest` | `guest` | A wasm guest's side of the call ABI, which generated exports and imports call. | const `MAX_BUFFERS`; fn `export`, `realloc`; struct `Import`, `World` | |
+| `laze::wasm::guest` | `guest` | A wasm guest's side of the call ABI, which generated exports and imports call. | const `MAX_BUFFERS`; fn `export`, `realloc`; struct `Import`, `Stderr`, `World` | |
 | `laze::wasm::info` | | Views and interface code of `info.json`, the link info `laze:guest/info` of a guest. | | generated |
 | `laze::formats` | | Views of laze's own formats: a schema document, its layout, a program, and a compiled schema's `.laze` file. | | |
 | `laze::formats::bundle` | | Views of `bundle.json`, the value of a compiled schema's `.laze` file. `Compiled::open` checks a file's header and validates it. | | generated |

@@ -1,5 +1,5 @@
-use alloc::vec;
 use alloc::vec::Vec;
+use core::alloc::AllocError;
 use core::fmt;
 use core::hash::{Hash, Hasher};
 use core::marker::PhantomData;
@@ -9,6 +9,7 @@ use crate::formats::layout::NodeKind as Kind;
 use crate::view::*;
 use crate::linked::u32_at;
 use crate::node::LayoutNode;
+use crate::heap::{self, Heap, GLOBAL};
 use crate::{Type, RESERVED};
 
 /// Links the read view of a type to its write view. The read view with the lifetime `'static`
@@ -285,11 +286,11 @@ impl<K, V> fmt::Debug for MapRef<K, V> {
 
 /// A growable buffer of values, which refer to each other by their offsets in it.
 ///
-/// The first [`RESERVED`] bytes never hold a value, so an offset of 0 means none. The arena holds at
-/// most `u32::MAX` bytes, or the limit that [`Arena::with_max`] sets.
+/// The first [`RESERVED`] bytes never hold a value, so an offset of 0 means none. The arena grows
+/// on its [`Heap`]. It holds at most `u32::MAX` bytes, or the limit that [`Arena::with_max`] sets.
 ///
-/// Only an allocation can fail. It fails `too_large` if the arena would pass its limit, and leaves
-/// the arena as it was.
+/// Only an allocation can fail. It fails `too_large` if the arena would pass its limit or if the
+/// heap refuses, and leaves the arena as it was.
 ///
 /// Fields may share what they point to, and a write through one is then seen through the other.
 /// Validation fails `overlap` on such a value. Copy it with [`Arena::copy`] or [`Type::copy`] to
@@ -310,15 +311,16 @@ impl<K, V> fmt::Debug for MapRef<K, V> {
 /// # Ok::<(), laze::view::Error>(())
 /// ```
 pub struct Arena {
-    buf: Vec<u8>,
+    buf: Vec<u8, Heap>,
     lo: u32,
     hi: u32,
     max: u32,
     id: u32,
     /// The length of the values that a call in progress protects, or 0.
     held: u32,
+    /// The four arenas of the calls that a render makes, or none before the first render.
     #[cfg(feature = "runtime")]
-    pub(crate) calls: Option<alloc::boxed::Box<[Arena; 4]>>,
+    calls: Vec<Arena, Heap>,
 }
 
 impl Default for Arena {
@@ -328,9 +330,20 @@ impl Default for Arena {
 }
 
 impl Clone for Arena {
-    /// Copies the values. The handles of this arena are not handles of the copy.
+    /// Copies the values to the same heap. The handles of this arena are not handles of the copy.
     fn clone(&self) -> Self {
-        Arena { max: self.max, ..Arena::from_vec(self.as_bytes().to_vec()) }
+        let mut buf = Vec::with_capacity_in(self.lo as usize, self.heap());
+        buf.extend_from_slice(self.as_bytes());
+        Arena { max: self.max, ..Arena::from_vec(buf) }
+    }
+}
+
+impl From<&[u8]> for Arena {
+    /// Copies the values in `bytes` to an arena on [`GLOBAL`]. Panics as [`Arena::from_vec`] does.
+    fn from(bytes: &[u8]) -> Self {
+        let mut buf = Vec::with_capacity_in(bytes.len(), GLOBAL);
+        buf.extend_from_slice(bytes);
+        Arena::from_vec(buf)
     }
 }
 
@@ -341,30 +354,53 @@ impl fmt::Debug for Arena {
 }
 
 impl Arena {
-    /// An empty arena.
+    /// An empty arena on [`GLOBAL`].
     pub fn new() -> Self {
-        Arena::from_vec(vec![0; RESERVED as usize])
+        Arena::new_in(GLOBAL).expect("memory for an arena")
     }
 
-    /// The free part of the arena, for a validator to work in. This leaves an arena with no buffer
-    /// in its place, so the caller puts the validator's arena back.
+    /// An empty arena on `heap`. Fails if `heap` refuses its first bytes.
+    ///
+    /// ```
+    /// use std::alloc::System;
+    ///
+    /// use laze::view::Arena;
+    /// use laze::Heap;
+    ///
+    /// const HEAP: Heap = &System;
+    /// let mut arena = Arena::new_in(HEAP)?;
+    /// arena.alloc_str("Dune")?;
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn new_in(heap: Heap) -> Result<Self, AllocError> {
+        let mut buf = heap::list(RESERVED as usize, heap)?;
+        buf.resize(RESERVED as usize, 0);
+        Ok(Arena::from_vec(buf))
+    }
+
+    /// The free part of the arena, for a validator to work in.
     #[inline]
-    pub(crate) fn claims(&mut self) -> Claims<Arena> {
+    pub(crate) fn claims(&mut self) -> Claims<&mut Arena> {
         let room = self.free_len();
-        let none = Arena { buf: Vec::new(), lo: 0, hi: 0, max: 0, id: 0, held: 0, #[cfg(feature = "runtime")] calls: None };
-        Claims { mem: core::mem::replace(self, none), at: 0, room }
+        Claims { mem: self, at: 0, room }
     }
 
-    /// An empty arena that holds at most `max` bytes.
+    /// An empty arena on [`GLOBAL`] that holds at most `max` bytes.
     pub fn with_max(max: u32) -> Self {
         Arena { max, ..Arena::new() }
     }
 
-    /// An arena that holds the values in `buf`. Panics if `buf` is shorter than [`RESERVED`] or
-    /// longer than `u32::MAX`.
-    pub fn from_vec(buf: Vec<u8>) -> Self {
+    /// An arena of the values in `buf`, on the heap of `buf`. To copy the values of a slice, use
+    /// `Arena::from`.
+    ///
+    /// # Panics
+    ///
+    /// If `buf` is shorter than [`RESERVED`] or longer than `u32::MAX`.
+    pub fn from_vec(buf: Vec<u8, Heap>) -> Self {
         assert!(buf.len() >= RESERVED as usize && buf.len() <= u32::MAX as usize, "bad arena length");
         let n = buf.len() as u32;
+        #[cfg(feature = "runtime")]
+        let heap = *buf.allocator();
         Arena {
             buf,
             lo: n,
@@ -373,8 +409,14 @@ impl Arena {
             id: next_id(),
             held: 0,
             #[cfg(feature = "runtime")]
-            calls: None,
+            calls: Vec::new_in(heap),
         }
+    }
+
+    /// The heap that the arena grows on.
+    #[inline]
+    pub fn heap(&self) -> Heap {
+        *self.buf.allocator()
     }
 
     /// The bytes of the values, from offset 0.
@@ -390,7 +432,7 @@ impl Arena {
     }
 
     /// The bytes of the values, from offset 0, as a `Vec`.
-    pub fn into_vec(mut self) -> Vec<u8> {
+    pub fn into_vec(mut self) -> Vec<u8, Heap> {
         self.buf.truncate(self.lo as usize);
         self.buf
     }
@@ -644,20 +686,29 @@ impl Arena {
     }
 
     #[cfg(feature = "runtime")]
-    pub(crate) fn take_calls(&mut self) -> alloc::boxed::Box<[Arena; 4]> {
-        let mut calls = self.calls.take().unwrap_or_default();
+    pub(crate) fn take_calls(&mut self) -> Result<Vec<Arena, Heap>, AllocError> {
+        let heap = self.heap();
+        let mut calls = core::mem::replace(&mut self.calls, Vec::new_in(heap));
+        if calls.is_empty() {
+            calls = heap::list(4, heap)?;
+            for _ in 0..4 {
+                calls.push(Arena::new_in(heap)?);
+            }
+        }
         calls.iter_mut().for_each(Arena::clear);
-        calls
+        Ok(calls)
     }
 
     #[cfg(feature = "runtime")]
-    pub(crate) fn put_calls(&mut self, calls: alloc::boxed::Box<[Arena; 4]>) {
-        let (mut held, mut next) = (0, Some(&calls));
-        while let Some(c) = next {
-            held += c.iter().map(|a| a.buf.capacity() as u64).sum::<u64>();
-            next = c[0].calls.as_ref();
+    pub(crate) fn put_calls(&mut self, calls: Vec<Arena, Heap>) {
+        let (mut held, mut next) = (0, &calls);
+        while let Some(first) = next.first() {
+            held += next.iter().map(|a| a.buf.capacity() as u64).sum::<u64>();
+            next = &first.calls;
         }
-        self.calls = (held <= self.max as u64).then_some(calls);
+        if held <= self.max as u64 {
+            self.calls = calls;
+        }
     }
 
     #[inline]
@@ -690,7 +741,7 @@ impl Arena {
     /// Lends the free space to a codec, which then indexes the buffer directly.
     #[cfg(feature = "json")]
     pub(crate) fn lease(&mut self) -> Lease<'_> {
-        let buf = core::mem::take(&mut self.buf);
+        let buf = self.take();
         Lease { lo: self.lo as usize, hi: self.hi as usize, buf, arena: self }
     }
 
@@ -712,13 +763,15 @@ impl Arena {
         &mut self.buf
     }
 
-    #[cfg(feature = "runtime")]
-    pub(crate) fn take(&mut self) -> Vec<u8> {
-        core::mem::take(&mut self.buf)
+    #[inline]
+    #[cfg(feature = "json")]
+    pub(crate) fn take(&mut self) -> Vec<u8, Heap> {
+        let none = Vec::new_in(self.heap());
+        core::mem::replace(&mut self.buf, none)
     }
 
     #[cfg(feature = "runtime")]
-    pub(crate) fn give_back(&mut self, buf: Vec<u8>, hi: usize) {
+    pub(crate) fn give_back(&mut self, buf: Vec<u8, Heap>, hi: usize) {
         debug_assert!(self.lo as usize <= hi && hi <= buf.len(), "free space between the values and the top region");
         (self.buf, self.hi) = (buf, hi as u32);
     }
@@ -726,12 +779,11 @@ impl Arena {
     #[cfg(feature = "runtime")]
     pub(crate) fn rebuilt(&self, kept: &[&[u8]], free: usize, top: &[u8]) -> Option<Arena> {
         let hi = kept.iter().map(|k| k.len()).sum::<usize>().max(self.lo as usize + free);
-        let mut buf = Vec::new();
-        buf.try_reserve_exact(hi + top.len()).ok()?;
+        let mut buf = heap::list(hi + top.len(), self.heap()).ok()?;
         kept.iter().for_each(|k| buf.extend_from_slice(k));
         buf.resize(hi, 0);
         buf.extend_from_slice(top);
-        Some(Arena { buf, lo: self.lo, hi: hi as u32, max: self.max, id: self.id, held: self.held, calls: None })
+        Some(Arena { buf, lo: self.lo, hi: hi as u32, max: self.max, id: self.id, held: self.held, calls: Vec::new_in(self.heap()) })
     }
 
     /// The bytes in the top region.
@@ -1898,10 +1950,9 @@ mod tests {
         assert_eq!(a.top_len(), 0);
     }
 
-    #[cfg(feature = "std")]
     #[test]
     fn builders_allocate_nothing() {
-        let mut a = Arena::from_vec(vec![0; 4096]);
+        let mut a = Arena::from(&[0; 4096][..]);
         a.clear();
         let before = crate::counting::ALLOCS.get();
         let mut m = a.build_map::<Str, List<u32>>();
@@ -2022,9 +2073,9 @@ mod copy_tests {
     fn list_offsets_never_wrap() {
         use std::panic::{catch_unwind, AssertUnwindSafe};
 
-        let mut b = vec![0u8; 24];
+        let mut b = [0u8; 24];
         b[8..16].copy_from_slice(&[16, 0, 0, 0, 1, 0, 0, 0x20]);
-        let mut a = Arena::from_vec(b);
+        let mut a = Arena::from(&b[..]);
         let r = a.ref_at::<List<u64>>(8);
         assert!(catch_unwind(AssertUnwindSafe(|| Arena::new().copy(a.get(r)))).is_err());
         let l = a.handle(a.get(r));
@@ -2121,7 +2172,7 @@ mod copy_tests {
 #[cfg(feature = "json")]
 pub(crate) struct Lease<'a> {
     arena: &'a mut Arena,
-    pub(crate) buf: Vec<u8>,
+    pub(crate) buf: Vec<u8, Heap>,
     pub(crate) lo: usize,
     pub(crate) hi: usize,
 }
@@ -2134,9 +2185,9 @@ impl Lease<'_> {
         if n <= self.hi - self.lo {
             return true;
         }
-        self.arena.buf = core::mem::take(&mut self.buf);
+        core::mem::swap(&mut self.arena.buf, &mut self.buf);
         let grown = self.arena.grow_free(n);
-        self.buf = core::mem::take(&mut self.arena.buf);
+        core::mem::swap(&mut self.arena.buf, &mut self.buf);
         self.hi = self.arena.hi as usize;
         grown
     }
@@ -2145,6 +2196,6 @@ impl Lease<'_> {
 #[cfg(feature = "json")]
 impl Drop for Lease<'_> {
     fn drop(&mut self) {
-        self.arena.buf = core::mem::take(&mut self.buf);
+        core::mem::swap(&mut self.arena.buf, &mut self.buf);
     }
 }

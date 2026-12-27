@@ -25,9 +25,7 @@ impl Implementation for Host<'_> {
 
 pub fn give(t: Type<'_>, json: &str, call: &mut Call<'_>) -> Result<u64, CallError> {
     let off = laze::json::decode(t, json.as_bytes(), call.out).map_err(|e| {
-        let mut p = Vec::new();
-        laze::json::decode_pointer(json.as_bytes(), e, &mut p);
-        CallError::Failed(format!("{} at {:?}", e.code, String::from_utf8_lossy(&p)))
+        CallError::Failed(format!("{} at \"{}\"", e.code, laze::json::decode_pointer(json.as_bytes(), e)).into())
     })?;
     let node = t.deref().node();
     if !node.kind().is_scalar() {
@@ -79,7 +77,7 @@ pub fn hosts(imports: impl Iterator<Item = Interface<'static>>, answers: &Value)
                 interface: i,
                 answer: Box::new(move |member, _, call| {
                     let key = format!("{}.{member}", i.name());
-                    let v = answers.get(&key).ok_or_else(|| CallError::Failed(format!("no answer for {key}")))?;
+                    let v = answers.get(&key).ok_or_else(|| CallError::Failed(format!("no answer for {key}").into()))?;
                     let m = i.members().get(i.member(member).unwrap());
                     let t = i.at(m.type_().get().unwrap());
                     match trusted(t) {
@@ -120,9 +118,7 @@ impl Args {
             let decode = |arena: &mut Arena| {
                 let text = v.to_string();
                 laze::json::decode(t, text.as_bytes(), arena).map_err(|e| {
-                    let mut p = Vec::new();
-                    laze::json::decode_pointer(text.as_bytes(), e, &mut p);
-                    format!("argument {}: {} at {:?}", j + 1, e.code, String::from_utf8_lossy(&p))
+                    format!("argument {}: {} at \"{}\"", j + 1, e.code, laze::json::decode_pointer(text.as_bytes(), e))
                 })
             };
             pending.push(match (t.arg_kind(), trusted(t), v) {

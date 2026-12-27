@@ -617,7 +617,7 @@ impl<'a, K: Elem<'a> + core::fmt::Debug, V: Elem<'a> + core::fmt::Debug> core::f
     }
 }
 
-#[cfg(all(test, feature = "std"))]
+#[cfg(test)]
 mod tests {
     use std::panic::catch_unwind;
 

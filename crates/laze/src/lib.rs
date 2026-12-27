@@ -6,7 +6,8 @@
 //! conversion.
 //!
 //! An operation that needs working memory takes a work arena as its first argument. Keep one for
-//! each thread and reuse it.
+//! each thread and reuse it. An arena grows on the global allocator, or on the [`Heap`] that you give
+//! it.
 //!
 //! # Build schemas at run time
 //!
@@ -219,18 +220,18 @@
 //!
 //! # Features
 //!
-//! With `default-features = false`, the crate has [`view`], [`link`], [`html`], [`wasm`] and
-//! [`formats`], and needs no `std`. The features add:
+//! The crate is `no_std` and needs `alloc`. With `default-features = false` it has [`view`],
+//! [`link`], [`html`], [`wasm`] and [`formats`]. The features add:
 //!
 //! - `json`: the module [`json`].
 //! - `runtime`: [`values`], and the part of [`templates`] that loads and renders a set. Needs
 //!   `json`.
-//! - `compile`: [`schemas`], and the part of [`templates`] that compiles a set. Needs `std`,
-//!   `runtime` and `json`.
-//! - `guest`: the module `wasm::guest`. Needs `std`.
+//! - `compile`: [`schemas`], and the part of [`templates`] that compiles a set. Needs `runtime`
+//!   and `json`.
+//! - `guest`: the module `wasm::guest`.
 //!
-//! The default is `std`, `compile`, `runtime` and `json`.
-#![cfg_attr(not(feature = "std"), no_std)]
+//! The default is `compile`, `runtime` and `json`.
+#![cfg_attr(not(test), no_std)]
 #![deny(unsafe_code)]
 #![warn(missing_docs)]
 
@@ -246,12 +247,14 @@ mod common;
 #[cfg(all(test, feature = "compile"))]
 #[path = "../tests/internal/mod.rs"]
 mod internal;
-#[cfg(all(test, feature = "std"))]
+#[cfg(test)]
 #[allow(unsafe_code)]
 #[path = "../benches/counting.rs"]
 mod counting;
 mod expr;
 pub mod formats;
+mod heap;
+pub use heap::{Heap, GLOBAL};
 pub mod html;
 #[cfg(feature = "json")]
 pub mod json;
@@ -269,6 +272,8 @@ pub use linked::{hash_eq, Interface, LinkCode, LinkError, Linked, Package, Schem
 pub mod schemas;
 #[cfg(feature = "runtime")]
 pub mod templates;
+mod text;
+pub use text::Text;
 #[cfg(all(test, feature = "compile"))]
 mod value;
 #[cfg(feature = "runtime")]

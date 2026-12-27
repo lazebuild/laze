@@ -23,7 +23,7 @@ fn warm_render_allocates_nothing() {
 #[test]
 fn sized_work_arena_allocates_nothing() {
     for w in template::workloads().into_iter().filter(|w| !w.name.starts_with("host")) {
-        let mut work = Arena::from_vec(vec![0; 1 << 20]);
+        let mut work = Arena::from(&vec![0; 1 << 20][..]);
         work.truncate(laze::RESERVED);
         let before = template::ALLOCS.get();
         w.render(&mut work, &mut std::io::sink());
@@ -40,9 +40,9 @@ fn renders_grow_to_max() {
             let r = template::sets::render_to(&w.export, 0, &[arg], Budget::Untrusted, work, &mut out, &mut Vec::new());
             (out, r)
         };
-        let mut sized = Arena::from_vec(vec![0; 1 << 20]);
-        sized.truncate(laze::RESERVED);
-        let want = render(&mut sized);
+        let mut work = Arena::from(&vec![0; 1 << 20][..]);
+        work.truncate(laze::RESERVED);
+        let want = render(&mut work);
         assert!(want.1.is_ok(), "{}: {want:?}", w.name);
         let mut work = Arena::with_max(1 << 20);
         let value = work.push_raw(b"a value", 1).unwrap();

@@ -42,7 +42,7 @@ fn mutations_of_r_validate_as_resolved() {
     let r = r.off();
 
     let t = s.get("r").unwrap();
-    let mut buf = a.into_vec();
+    let mut buf = a.as_bytes().to_vec();
     let (mut compared, mut failures) = (0, Vec::new());
     for at in 0..buf.len() {
         let b = buf[at];
@@ -121,7 +121,7 @@ fn lists_nest_to_the_depth_limit() {
     for (n, want) in [(63, Ok(())), (64, Err(Code::DepthLimit.name()))] {
         let mut a = Arena::new();
         let r = deep(&mut a, n);
-        let buf = a.into_vec();
+        let buf = a.as_bytes().to_vec();
         assert_eq!(t.validate(&mut Arena::new(), View { mem: &buf, off: r.off() }).map(drop).map_err(|e| e.code()), want, "{n}");
         assert_eq!((root.validate)(&buf, r.off()).map_err(|e| e.code()), want, "{n}");
     }

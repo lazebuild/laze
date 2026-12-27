@@ -1,3 +1,4 @@
+use alloc::{string::ToString, vec::Vec};
 use crate::generator;
 use laze::formats::layout::WorldEntry;
 use laze::link::ArgKind;
@@ -28,11 +29,11 @@ fn side(p: Package<'_>, entries: List<'_, WorldEntry<'_>>, a: &mut Arena) -> Res
             k => p.import(k - 1),
         };
         let x = of.interface_at(e.interface());
-        let (name, module) = (a.alloc_str(x.name())?, a.alloc_str(&wasm::module_name(x))?);
+        let (name, module) = (a.alloc_str(x.name())?, a.alloc_str(&wasm::module_name(x).to_string())?);
         let members = a.alloc_list::<generator::WasmFunc>(x.members().len())?;
         for (j, member) in (0..).zip(x.members().iter()) {
             let name = a.alloc_str(member.name().as_str())?;
-            let field = a.alloc_str(&wasm::field_name(member.name().as_str()))?;
+            let field = a.alloc_str(&wasm::field_name(member.name().as_str()).to_string())?;
             let params: Vec<&str> =
                 member.params().iter().flat_map(|p| wasm::params(x.at(p.type_()))).map(|t| t.name()).collect();
             let params = a.alloc_strs(&params)?;

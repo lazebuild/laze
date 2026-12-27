@@ -18,10 +18,10 @@ pub(super) struct Parts<'p, 'a> {
     pub worlds: &'p [World],
 }
 
-pub(super) fn make_layout(file: Vec<u8>, nodes: &[Node], parts: &Parts<'_, '_>, json: &[Entry<'_>]) -> Option<Vec<u8>> {
-    let mut a = Arena::from_vec(file);
+pub(super) fn make_layout(file: &[u8], nodes: &[Node], parts: &Parts<'_, '_>, json: &[Entry<'_>]) -> Option<Vec<u8>> {
+    let mut a = Arena::from(file);
     write(&mut a, nodes, parts, json).ok()?;
-    Some(a.into_vec())
+    Some(a.as_bytes().to_vec())
 }
 
 fn write(a: &mut Arena, nodes: &[Node], parts: &Parts<'_, '_>, json: &[Entry<'_>]) -> Result<(), Error> {

@@ -4,15 +4,21 @@
 //! A generator is a template set whose world imports the interface `input` and exports `generator`,
 //! both of the package `laze:generator` ([`generator`]). [`TemplateSet::generate`] runs a generator
 //! for each package of a build, and [`Generator::run`] for one package.
+#![cfg_attr(not(feature = "std"), no_std)]
 
+extern crate alloc;
+
+use alloc::{format, string::String, string::ToString, vec, vec::Vec};
 use laze::link::{Arg, Call, CallError, Implementation, Refused, Sink};
 use laze::schemas::{Built, Code};
 use laze::templates::{At, CompileError, Diagnostic, Error, Export, Instance, Mode, RenderError, Set, Severity};
 use laze::view::{self, Arena, Str};
 use laze::formats::{bundle, layout, meta, program};
-use laze::{Budget, Interface, Limits, Linked, Package, Schemas, html};
+use laze::{Budget, Interface, Limits, Linked, Package, Schemas, Text, html};
+use core::sync::atomic::{AtomicBool, Ordering};
+#[cfg(feature = "std")]
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(feature = "std")]
 use std::{fs, io};
 
 /// Views of `generator.json`, the package `laze:generator`: what a generator reads and writes. The
@@ -51,9 +57,8 @@ fn last<'a>(schemas: &'a Schemas<'a>) -> Package<'a> {
 
 fn decoded<'a>(label: &str, text: &[u8], arena: &'a mut Arena) -> Result<meta::Schema<'a>, Error> {
     let off = laze::json::decode(meta::TYPE_SCHEMA, text, arena).map_err(|e| {
-        let mut at = Vec::new();
-        laze::json::decode_pointer(text, e, &mut at);
-        Error { at: At::Source(label.into()), message: format!("{} at \"#{}\"", e.code.name(), String::from_utf8_lossy(&at)) }
+        let message = Text::new(format_args!("{} at \"#{}\"", e.code.name(), laze::json::decode_pointer(text, e)));
+        Error { at: At::Source(Text::new(label)), message }
     })?;
     let arena: &'a Arena = arena;
     let doc: meta::SchemaRef = arena.ref_at(off);
@@ -75,6 +80,7 @@ pub struct TemplateSet {
 impl TemplateSet {
     /// Reads `package.json` and each `*.tmpl` file of the directory `dir`. The label of a source is
     /// its file name.
+    #[cfg(feature = "std")]
     pub fn read(dir: &Path) -> io::Result<TemplateSet> {
         let failed = |path: &Path, e: io::Error| io::Error::new(e.kind(), format!("{}: {e}", path.display()));
         let mut sources = Vec::new();
@@ -101,7 +107,7 @@ impl TemplateSet {
         let label = &self.package.0;
         let mut a = Arena::new();
         let doc = decoded(label, &self.package.1, &mut a)?;
-        build_with(doc, &uses).map_err(|e| Error { at: At::Source(label.clone()), message: e.to_string() })
+        build_with(doc, &uses).map_err(|e| Error { at: At::Source(Text::new(label)), message: e.to_string().into() })
     }
 
     /// Builds the set's package with the documents `uses`, then compiles the set to a `.laze` file
@@ -144,7 +150,7 @@ impl TemplateSet {
         links: &[(String, String)],
         params: &[(String, String)],
     ) -> Result<Vec<File>, Error> {
-        let fail = |message: String| Error { at: At::Source(label.into()), message };
+        let fail = |message: String| Error { at: At::Source(Text::new(label)), message: message.into() };
         let mut a = Arena::new();
         let doc = decoded(label, root, &mut a)?;
         let built_in = BUILT_IN.iter().find(|b| b.linked().package() == doc.package().as_str());
@@ -162,7 +168,7 @@ impl TemplateSet {
                 compiled = one.map_err(|_| fail(error.expect("a compile error")))?;
                 let mut l = b.schemas().to_vec();
                 l[b.place() as usize] = Linked::embed(&compiled.file, &compiled.hash, imports);
-                list = Schemas::new(l);
+                list = Schemas::new(&l);
                 list.at(b.place()).expect("a built-in package's place")
             }
             None => {
@@ -325,7 +331,7 @@ impl<'s> Generator<'s> {
 fn render(export: &Export<'_>, func: &str, out: &mut dyn Sink) -> Result<(), Error> {
     let f = export.func(func).ok_or_else(|| Error::plain(format!("generator has no func {func}")))?;
     f.render(&mut Arena::new(), &mut [Arg::Sink(out)], Budget::Fixed(LIMITS)).map_err(|e| match e {
-        RenderError::Limit { limit, at, .. } => Error { at, message: limit.to_string() },
+        RenderError::Limit { limit, at, .. } => Error { at, message: limit.name().into() },
         RenderError::Failed { error, .. } => error,
         RenderError::Arena | RenderError::Refused => Error::plain(e.to_string()),
     })?;
@@ -414,7 +420,7 @@ impl Implementation for Input<'_> {
                 Ok(r.off())
             }
         };
-        result.map(u64::from).map_err(|e: view::Error| CallError::Failed(e.to_string()))
+        result.map(u64::from).map_err(|e: view::Error| CallError::Failed(e.to_string().into()))
     }
 }
 
@@ -442,7 +448,7 @@ impl Implementation for Params<'_> {
 
     fn call(&self, member: u32, _: &mut [Arg<'_>], call: &mut Call<'_>) -> Result<u64, CallError> {
         let name = self.interface().members().get(member).name().as_str();
-        let (_, value) = self.params.iter().find(|(n, _)| n == name).ok_or_else(|| CallError::Failed(format!("no -D {name}")))?;
+        let (_, value) = self.params.iter().find(|(n, _)| n == name).ok_or_else(|| CallError::Failed(format!("no -D {name}").into()))?;
         let r = call.out.alloc::<Str>()?;
         let s = call.out.alloc_str(value)?;
         call.out.at(r).set(s);

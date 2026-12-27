@@ -36,9 +36,7 @@ fn run(c: &Value) -> Outcome {
     let root = c.get("package").and_then(Value::as_str).unwrap_or(ROOT);
     let text = str_of(c, "schema").as_bytes();
     if let Err(e) = laze::json::decode(TYPE_SCHEMA, text, &mut Arena::new()) {
-        let mut at = Vec::new();
-        laze::json::decode_pointer(text, e, &mut at);
-        return Err((root.into(), e.code.name().into(), String::from_utf8(at).unwrap()));
+        return Err((root.into(), e.code.name().into(), laze::json::decode_pointer(text, e).to_string()));
     }
     let docs = documents(c, "imports");
     let l = leak(text, &docs[1..]).map_err(parts)?;
@@ -66,7 +64,7 @@ fn compile(c: &Value) -> Result<(), (String, String, String)> {
     roots.dedup();
     let root_docs: Vec<_> = roots.iter().map(|n| doc_of(n)).collect();
     let built = build(&root_docs, &given).unwrap_or_else(|e| panic!("{e}"));
-    let schemas = laze::Schemas::new(built.iter().map(|c| c.linked()).collect());
+    let schemas = laze::Schemas::new(&built.iter().map(|c| c.linked()).collect::<Vec<_>>());
     let list = schemas.list();
     let place = |name: &str| list.iter().position(|l| l.package() == doc_of(name).package().as_str()).unwrap() as u32;
     let imports: Vec<u32> = checked.uses().iter().map(|(_, to)| place(to)).collect();

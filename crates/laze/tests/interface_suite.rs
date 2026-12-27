@@ -5,9 +5,9 @@ use std::path::Path;
 
 use common::loader::{leak, package_of};
 use common::tree::{self, Value};
-use laze::link::{bind, Arg, Call, CallError, Implementation, Need};
+use laze::link::{bind, check_used, Arg, BindError, Call, CallError, Implementation};
 use laze::view::{Arena, Elem, List, Str, View};
-use laze::{Interface, Package};
+use laze::{Interface, Package, GLOBAL};
 
 fn suite(name: &str) -> (std::path::PathBuf, Value) {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../conformance/interfaces").join(name);
@@ -101,7 +101,6 @@ fn bind_suite() {
                 ms.iter().map(|m| x.member(m.as_str().unwrap()).unwrap()).collect()
             })
             .collect();
-        let needs: Vec<Need> = imports.iter().zip(&used).map(|(i, ms)| Need { interface: at(i), members: ms }).collect();
         let stubs: Vec<Stub> = c
             .get("given")
             .and_then(Value::as_array)
@@ -110,9 +109,18 @@ fn bind_suite() {
             .map(|g| Stub { interface: at(g), height: g.get("height").and_then(Value::as_u64).unwrap_or(0) as u32 })
             .collect();
         let given: Vec<&dyn Implementation> = stubs.iter().map(|s| s as &dyn Implementation).collect();
-        match (bind(&needs, &given), c.get("error")) {
-            (Ok(bound), None) => {
-                let got: Vec<Vec<u32>> = bound.into_iter().map(|b| b.members).collect();
+        let link = || -> Result<Vec<Vec<u32>>, BindError> {
+            let (mut bound, mut members) = (Vec::new(), Vec::new());
+            for (i, ms) in imports.iter().zip(&used) {
+                let b = bind(at(i), &given, GLOBAL)?;
+                members.push(ms.iter().map(|&m| b.member(m)).collect::<Result<_, _>>()?);
+                bound.push(b);
+            }
+            check_used(&bound, &given, GLOBAL)?;
+            Ok(members)
+        };
+        match (link(), c.get("error")) {
+            (Ok(got), None) => {
                 let want: Vec<Vec<u32>> = c
                     .get("bound")
                     .and_then(Value::as_array)
@@ -123,7 +131,7 @@ fn bind_suite() {
                 assert_eq!(got, want, "{name}");
             }
             (Err(e), Some(want)) => {
-                let got = (e.code.name(), e.package.as_str(), e.interface.as_str(), e.member.as_deref());
+                let got = (e.code.name(), e.package(), e.interface(), e.member());
                 let member = want.get("member").and_then(Value::as_str);
                 assert_eq!(got, (str_of(want, "code"), str_of(want, "package"), str_of(want, "interface"), member), "{name}");
             }
@@ -181,9 +189,8 @@ fn host_code_without_generated_code() {
     let x = l.interface("catalog").unwrap();
     let host = Catalog(x);
     let members = ["price", "blurb", "cover"].map(|m| x.member(m).unwrap());
-    let given: [&dyn Implementation; 1] = [&host];
-    let bound = bind(&[Need { interface: x, members: &members }], &given).unwrap();
-    let (host, members) = (bound[0].implementation, &bound[0].members);
+    let bound = bind(x, &[&host], GLOBAL).unwrap();
+    let (host, members) = (bound.implementation, members.map(|m| bound.member(m).unwrap()));
 
     let book = l.get("book").unwrap();
     let mut a = Arena::new();

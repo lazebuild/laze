@@ -2,6 +2,7 @@
 name = "lazebuild"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "Bounded, typed values, read and written in place"
@@ -14,12 +15,11 @@ exclude = ["tests"]
 name = "laze"
 
 [features]
-default = ["std", "compile", "runtime", "json"]
-std = []
+default = ["compile", "runtime", "json"]
 json = []
 runtime = ["json"]
-compile = ["std", "runtime", "json"]
-guest = ["std"]
+compile = ["runtime", "json"]
+guest = []
 
 [dev-dependencies]
 html5ever = "0.27"

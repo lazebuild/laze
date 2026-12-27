@@ -138,7 +138,7 @@ fn a_type_ref_names_no_type() {
     for (schema, index) in [(n - 1, 1000), (n, 0)] {
         let t = raw_ref(schema, index);
         let e = called(|c| ValuesClient::new(&x).unwrap().validate(list, root(&t), &[0; 8], 0, c).map(drop)).unwrap_err();
-        assert_eq!(e, CallError::Failed(format!("schema {schema} of {n} has no type {index}")));
+        assert_eq!(e, CallError::Failed(format!("schema {schema} of {n} has no type {index}").into()));
     }
 }
 
@@ -194,9 +194,9 @@ fn compile(out: &Built, k: u32, files: &[(&str, &str)], html: bool) -> Result<Ve
     };
     let res = called(|call| c.compile(list, k, mode, root(&s), &mut put, call).map(drop)).unwrap();
     let program = result::<TemplatesCompileResult>(&res).get().map_err(|()| errors.join("\n"))?;
-    let mut file = Arena::from_vec(laze::PROGRAM_HEADER.to_vec());
+    let mut file = Arena::from(&laze::PROGRAM_HEADER[..]);
     file.copy(program).unwrap();
-    Ok(file.into_vec())
+    Ok(file.as_bytes().to_vec())
 }
 
 #[test]

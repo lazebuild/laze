@@ -55,9 +55,7 @@ fn read_uses<'a>(files: &[String], arena: &'a mut Arena) -> Vec<Schema<'a>> {
         .map(|p| {
             let text = fs::read(p).unwrap_or_else(|e| fail(format!("{p}: {e}")));
             let off = laze::json::decode(TYPE_SCHEMA, &text, arena).unwrap_or_else(|e| {
-                let mut at = Vec::new();
-                laze::json::decode_pointer(&text, e, &mut at);
-                fail(format!("{p}: {} at \"#{}\"", e.code.name(), String::from_utf8_lossy(&at)))
+                fail(format!("{p}: {} at \"#{}\"", e.code.name(), laze::json::decode_pointer(&text, e)))
             });
             arena.ref_at::<Schema>(off)
         })

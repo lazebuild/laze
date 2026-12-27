@@ -3,7 +3,7 @@ use laze::formats::layout::{MemberKind, NodeBaseCase, NodeKind};
 use laze::formats::meta::{self, TypeCase};
 use laze::view::{Arena, Error, ListRef};
 use laze::{Package, Type};
-use std::borrow::Cow;
+use alloc::{borrow::Cow, format, string::String, string::ToString, vec, vec::Vec};
 
 /// Allocates a [`generator::Node`] for each node of the layout of `p`.
 pub(crate) fn write(p: Package<'_>, a: &mut Arena) -> Result<ListRef<generator::Node<'static>>, Error> {
@@ -77,7 +77,7 @@ pub(crate) fn write(p: Package<'_>, a: &mut Arena) -> Result<ListRef<generator::
     let mut work: Vec<(u32, String)> = (0..).zip(decls.iter().map(|d| d.key().to_string())).collect();
     work.reverse();
     while let Some((i, path)) = work.pop() {
-        if std::mem::replace(&mut reached[i as usize], true) {
+        if core::mem::replace(&mut reached[i as usize], true) {
             continue;
         }
         let t = p.at(i);

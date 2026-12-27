@@ -9,8 +9,12 @@
 // The wasm build has no C API. Its only unsafe code is the `export_name` attributes that the
 // generated macro writes.
 #![cfg_attr(not(target_arch = "wasm32"), deny(unsafe_code))]
+#![cfg_attr(target_arch = "wasm32", no_std)]
 
+extern crate alloc;
 
+use alloc::{format, string::String, string::ToString, vec::Vec};
+use core::fmt::{Display, Write};
 use laze::link::{CallError, Refused, Sink, Source, Values};
 use laze::templates::{At, CompileError, Diagnostic, Error, Mode, Severity};
 use laze::values::{CheckError, Rules, Violation};
@@ -72,9 +76,9 @@ impl<E> From<CallError> for Failure<E> {
 /// schema of this laze.
 fn schema<'a>(k: usize, file: &'a [u8], imports: &'a [u32]) -> Result<Linked<'a>, CallError> {
     if !file.starts_with(&COMPILED_HEADER) {
-        return Err(CallError::Failed(format!(
-            "schema {k} is not a compiled schema's .laze file of this laze: run laze gen on its schema again, with the laze this library was built from"
-        )));
+        return Err(CallError::Failed(
+            format!("schema {k} is not a compiled schema's .laze file of this laze: run laze gen on its schema again, with the laze this library was built from").into(),
+        ));
     }
     let hash = bundle::Compiled(View { mem: file, off: RESERVED }).hash().as_str();
     Ok(Linked::embed(file, hash, imports))
@@ -93,12 +97,12 @@ fn linked<'a>(list: List<'a, api::Linked<'a>>, places: &'a [u32]) -> Result<Sche
         out.push(schema(k, l.file().bytes(), &places[at..at + n])?);
         at += n;
     }
-    Ok(Schemas::new(out))
+    Ok(Schemas::new(&out))
 }
 
 /// The type at node `i` of the schema at place `k`.
 fn type_of<'a>(schemas: &'a Schemas<'a>, k: u32, i: u32) -> Result<Type<'a>, CallError> {
-    let fail = || CallError::Failed(format!("schema {k} of {} has no type {i}", schemas.list().len()));
+    let fail = || CallError::Failed(format!("schema {k} of {} has no type {i}", schemas.list().len()).into());
     let p = schemas.at(k).ok_or_else(fail)?;
     if i >= p.linked().layout.types().len() || !p.at(i).node().kind().is_type() {
         return Err(fail());
@@ -107,7 +111,7 @@ fn type_of<'a>(schemas: &'a Schemas<'a>, k: u32, i: u32) -> Result<Type<'a>, Cal
 }
 
 fn package_at<'a>(schemas: &'a Schemas<'a>, k: u32) -> Result<Package<'a>, CallError> {
-    schemas.at(k).ok_or_else(|| CallError::Failed(format!("schema {k} of {}", schemas.list().len())))
+    schemas.at(k).ok_or_else(|| CallError::Failed(format!("schema {k} of {}", schemas.list().len()).into()))
 }
 
 /// A sink that records whether it refused a write, to tell that failure from any other.
@@ -135,7 +139,7 @@ fn generate(
 ) -> Result<Generated, Failure<Error>> {
     let target = package_at(schemas, target)?;
     let all: Vec<Package<'_>> = (0..schemas.list().len() as u32).filter_map(|k| schemas.at(k)).collect();
-    let g = Generator::new(generator, &all).map_err(|e| CallError::Failed(format!("the generator does not load: {}", e.message)))?;
+    let g = Generator::new(generator, &all).map_err(|e| CallError::Failed(format!("the generator does not load: {}", e.message).into()))?;
     let mut code = Watched { to: code, refused: false };
     match g.run(target, links, params, &mut code) {
         Ok(g) => Ok(g),
@@ -158,7 +162,7 @@ fn violations<'s>(mut put: impl FnMut(&str, &str, &str) -> Result<(), Refused>) 
     let mut path = String::new();
     move |v| {
         path.clear();
-        v.append_path(&mut path);
+        write!(path, "{}", v.path()).expect("a String takes any text");
         put(v.rule(), if v.eval_error { "eval_error" } else { v.message() }, &path)
     }
 }
@@ -178,7 +182,7 @@ fn check(ty: Type<'_>, mem: &[u8], off: u32, put: impl FnMut(&str, &str, &str) -
 
 /// The code, offset and pointer of a JSON error. The pointer is empty for a decode from a source,
 /// and for an invalid value, whose code is that of a layout error.
-type JsonFailure = (&'static str, u32, Vec<u8>);
+type JsonFailure = (&'static str, u32, String);
 
 /// The caller's arena, to which a decode adds a value: its length and its max.
 #[derive(Clone, Copy)]
@@ -200,7 +204,7 @@ fn decode(
     run: impl FnOnce(&mut Arena) -> Result<u32, Failure<JsonFailure>>,
 ) -> Result<(u32, view::ListRef<u8>), Failure<JsonFailure>> {
     if to.base < RESERVED {
-        return Err(CallError::Failed(format!("an arena of {} bytes, shorter than its reserved bytes", to.base)).into());
+        return Err(CallError::Failed(format!("an arena of {} bytes, shorter than its reserved bytes", to.base).into()).into());
     }
     out.alloc_raw(to.base.wrapping_sub(out.len()) % 8, 1).map_err(|_| CallError::Arena)?;
     let (at, max) = (out.len(), out.max());
@@ -214,24 +218,19 @@ fn decode(
 
 /// The error of a value over [`MAX_GIVEN`].
 fn too_large() -> JsonFailure {
-    (json::Code::TooLarge.name(), 0, Vec::new())
+    (json::Code::TooLarge.name(), 0, String::new())
 }
 
 /// The error `e` with the pointer `p`, or [`too_large`] if `p` is over [`MAX_GIVEN`].
-fn json_failure(e: json::Error, p: Vec<u8>) -> Failure<JsonFailure> {
+fn json_failure(e: json::Error, p: impl Display) -> Failure<JsonFailure> {
+    let p = p.to_string();
     Failure::Error(if p.len() > MAX_GIVEN as usize { too_large() } else { (e.code.name(), e.offset, p) })
-}
-
-fn decode_failure(text: &[u8], e: json::Error) -> Failure<JsonFailure> {
-    let mut p = Vec::new();
-    json::decode_pointer(text, e, &mut p);
-    json_failure(e, p)
 }
 
 fn source_failure(e: json::Error) -> Failure<JsonFailure> {
     match e.code {
         json::Code::Refused => CallError::Refused.into(),
-        code => Failure::Error((code.name(), e.offset, Vec::new())),
+        code => Failure::Error((code.name(), e.offset, String::new())),
     }
 }
 
@@ -268,18 +267,14 @@ fn encode(
     match ty.validate(work, View { mem, off }) {
         Ok(_) => {}
         Err(view::ValidateError::Invalid(e)) => {
-            return Err(Failure::Error((e.code.name(), e.offset, Vec::new())));
+            return Err(Failure::Error((e.code.name(), e.offset, String::new())));
         }
         Err(view::ValidateError::Arena) => return Err(CallError::Arena.into()),
     }
     match run(work) {
         Ok(()) => Ok(()),
         Err(e) if e.code == json::Code::Refused => Err(CallError::Refused.into()),
-        Err(e) => {
-            let mut p = Vec::new();
-            json::encode_pointer(work, ty, View { mem, off }, e, &mut p);
-            Err(json_failure(e, p))
-        }
+        Err(e) => Err(json_failure(e, json::encode_pointer(work, ty, View { mem, off }, e).map_err(|_| CallError::Arena)?)),
     }
 }
 
@@ -347,7 +342,7 @@ fn set_layout_error(mut x: api::LayoutErrorMut<'_>, (code, offset): (view::StrRe
 
 /// The fields of a JSON error, with its strings allocated in `a`.
 fn json_error(a: &mut Arena, (code, offset, pointer): JsonFailure) -> Result<(view::StrRef, u32, view::StrRef), view::Error> {
-    Ok((a.alloc_str(code)?, offset, a.alloc_str(&String::from_utf8_lossy(&pointer))?))
+    Ok((a.alloc_str(code)?, offset, a.alloc_str(&pointer)?))
 }
 
 fn set_json_error(mut x: api::JsonErrorMut<'_>, (code, offset, pointer): (view::StrRef, u32, view::StrRef)) {
@@ -438,7 +433,7 @@ impl api::Templates for Lib {
         let pairs = |a: &str, b: &str| (a.to_string(), b.to_string());
         let links: Vec<_> = links.iter().map(|l| pairs(l.package().as_str(), l.location().as_str())).collect();
         let params: Vec<_> = params.iter().map(|p| pairs(p.name().as_str(), p.value().as_str())).collect();
-        let mut file = Arena::from_vec(laze::PROGRAM_HEADER.to_vec());
+        let mut file = Arena::from(&laze::PROGRAM_HEADER[..]);
         file.copy(generator)?;
         match generate(file.as_bytes(), &list, target, &links, &params, code) {
             Ok(g) => {
@@ -545,7 +540,7 @@ impl api::Json for Lib {
         let places = places(schemas);
         let list = linked(schemas, &places)?;
         let ty = type_of(&list, type_.schema(), type_.index())?;
-        let r = decode(ty, Dest { base, max }, out, |a| json::decode(ty, text, a).map_err(|e| decode_failure(text, e)));
+        let r = decode(ty, Dest { base, max }, out, |a| json::decode(ty, text, a).map_err(|e| json_failure(e, json::decode_pointer(text, e))));
         decoded(out, result, r)
     }
 

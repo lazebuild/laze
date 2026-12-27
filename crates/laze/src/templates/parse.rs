@@ -1,3 +1,4 @@
+use alloc::{format, string::String, string::ToString, vec, vec::Vec};
 use super::compile::MAX_NESTING;
 use crate::cel::parse::WS;
 
@@ -85,7 +86,7 @@ pub(super) fn lex(src: &str) -> Result<Vec<Tok<'_>>, Fail> {
             _ => scan_code(b, start, b'%')?,
         };
         let Some(end) = end else {
-            let tag = std::str::from_utf8(&b[i..i + 2]).unwrap();
+            let tag = core::str::from_utf8(&b[i..i + 2]).unwrap();
             return fail(i, format!("unclosed {tag}"));
         };
         let inner = &src[start..end];

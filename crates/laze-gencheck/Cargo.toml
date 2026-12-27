@@ -2,6 +2,7 @@
 name = "laze-gencheck"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "Checks the Rust code templates/rust generates"

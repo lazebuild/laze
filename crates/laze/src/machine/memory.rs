@@ -1,6 +1,8 @@
 use crate::templates::escape::{Escaped, Fill};
 use super::{Slot, Stop};
+use crate::heap::Heap;
 use crate::view::{Arena, Claimed, Claims};
+use alloc::vec::Vec;
 
 pub(crate) type Cell = [u8; 16];
 
@@ -56,7 +58,7 @@ pub(crate) struct Layout {
 
 pub(crate) struct Memory<'w> {
     arena: &'w mut Arena,
-    buf: alloc::vec::Vec<u8>,
+    buf: Vec<u8, Heap>,
     layout: Layout,
     budget: usize,
 }
@@ -88,8 +90,7 @@ fn cells_of(buf: &mut [u8]) -> &mut [Cell] {
 
 impl Drop for Memory<'_> {
     fn drop(&mut self) {
-        let hi = self.arena.hi();
-        self.arena.give_back(core::mem::take(&mut self.buf), hi);
+        self.put_back();
     }
 }
 
@@ -104,11 +105,21 @@ impl<'w> Memory<'w> {
         Memory { buf: arena.take(), arena, layout, budget }
     }
 
-    pub(crate) fn take_calls(&mut self) -> alloc::boxed::Box<[Arena; 4]> {
-        self.arena.take_calls()
+    /// Puts the buffer back in the arena.
+    fn put_back(&mut self) {
+        let (hi, none) = (self.arena.hi(), Vec::new_in(self.heap()));
+        self.arena.give_back(core::mem::replace(&mut self.buf, none), hi);
     }
 
-    pub(crate) fn put_calls(&mut self, calls: alloc::boxed::Box<[Arena; 4]>) {
+    pub(crate) fn heap(&self) -> Heap {
+        *self.buf.allocator()
+    }
+
+    pub(crate) fn take_calls(&mut self) -> Result<Vec<Arena, Heap>, Stop> {
+        self.arena.take_calls().map_err(|_| Stop::Arena)
+    }
+
+    pub(crate) fn put_calls(&mut self, calls: Vec<Arena, Heap>) {
         self.arena.put_calls(calls);
     }
 
@@ -137,9 +148,9 @@ impl<'w> Memory<'w> {
             return;
         }
         self.layout.end = self.layout.held();
-        let (caps, hi) = (self.layout.packed(), self.arena.hi());
+        let caps = self.layout.packed();
         self.layout.place(cells_of(&mut self.buf), caps);
-        self.arena.give_back(core::mem::take(&mut self.buf), hi);
+        self.put_back();
         self.arena.shrink(16 * self.layout.end);
         self.buf = self.arena.take();
         calls.iter_mut().for_each(|a| a.shrink(a.len() as usize));
@@ -191,8 +202,7 @@ impl<'w> Memory<'w> {
         if end <= self.layout.end {
             return Ok(());
         }
-        let hi = self.arena.hi();
-        self.arena.give_back(core::mem::take(&mut self.buf), hi);
+        self.put_back();
         let r = self.layout.reach(self.arena, end);
         self.buf = self.arena.take();
         r

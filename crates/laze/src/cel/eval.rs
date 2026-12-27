@@ -9,7 +9,7 @@ use crate::machine::{self, Bound, Bundles, Machine, Run, Shape, Slot};
 use crate::link::Limit;
 use crate::view::Arena;
 use crate::value::{HostError, ListRef, Out, Value, ValueRef};
-use crate::{Limits, Package, Spent, Type};
+use crate::{heap, Limits, Package, Spent, Type, GLOBAL};
 use alloc::collections::BTreeMap;
 use alloc::{format, string::String, string::ToString, vec, vec::Vec};
 use core::ops::Range;
@@ -170,7 +170,7 @@ impl<'s> Env<'s> {
     /// a type.
     pub fn new(package: Package<'s>) -> Env<'s> {
         let scope = Scope::of(package);
-        let bundles = Bundles::number(scope.schemas.clone());
+        let bundles = Bundles::number(scope.schemas.clone()).expect("memory for the types");
         let serial = ENVS.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
         Env { scope, bundles, types: Types::default(), fields: Fields::default(), serial }
     }
@@ -242,7 +242,7 @@ impl<'s> Env<'s> {
     }
 
     fn lowered(&self, e: &Expression, vars: &[(&str, TypeId)], this: Option<u32>) -> Result<Program, Error> {
-        self.bundles.schemas.check().map_err(|e| Error::whole(e.0))?;
+        self.bundles.schemas.check().map_err(|e| Error::whole(e.to_string()))?;
         let mut b = lower::Builder::new(&self.scope, None);
         let params: Vec<(&str, lower::Var)> = vars.iter().zip(0..).map(|((v, _), i)| (*v, lower::Var::Local(i))).collect();
         let lowered = b.lower(&self.types, e, &params);
@@ -267,9 +267,9 @@ impl<'s> Env<'s> {
     }
 
     pub(crate) fn bind(&self, b: lower::Builder<'_, '_>) -> Option<(Vec<u8>, Bound)> {
-        let arity = b.tables.hosts.iter().map(|h| self.scope.function(h.id).params.len() as u32).collect();
+        let hosts = heap::collect(b.tables.hosts.iter().map(|h| self.scope.function(h.id).params.len() as u32), GLOBAL).ok()?;
         let code = b.finish(None)?;
-        let bound = Bound::new(&self.bundles, program_of(&code), None, arity);
+        let bound = Bound::new(&self.bundles, program_of(&code), None, hosts).ok()?;
         Some((code, bound))
     }
 
@@ -327,7 +327,7 @@ impl<'s> Env<'s> {
             machine::Stop::Arena => EvalError::Arena,
             machine::Stop::Host { func, offset, message } => {
                 let name = self.scope.function(program.hosts[func as usize].0).name.clone();
-                EvalError::Host { name, offset, message, spent }
+                EvalError::Host { name, offset, message: message.to_string(), spent }
             }
             _ => unreachable!("an expression renders nothing"),
         }

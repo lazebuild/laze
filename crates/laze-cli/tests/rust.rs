@@ -103,7 +103,7 @@ fn views_are_current() {
             let off = laze::json::decode(to, &json, &mut a).unwrap_or_else(|e| panic!("{schema}: {e}: only an option may be added or removed"));
             let mut out = laze::view::Arena::new();
             assert_eq!(to.copy(View { mem: a.as_bytes(), off }, &mut out).unwrap(), laze::RESERVED);
-            file = out.into_vec();
+            file = out.as_bytes().to_vec();
             file[..laze::COMPILED_HEADER.len()].copy_from_slice(&laze::COMPILED_HEADER);
         }
         files.extend([(path.with_file_name(embed), file), (path, code.into_bytes())]);

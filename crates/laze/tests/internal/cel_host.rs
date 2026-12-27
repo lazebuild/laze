@@ -332,7 +332,7 @@ fn host_function_declarations() {
     let (mut a, mut b) = (env_of(s), env_of(s));
     let (x, y) = (a.declare("t", &[], TypeId::S64).unwrap(), b.declare("t", &[], TypeId::S64).unwrap());
     assert_ne!(x, y);
-    assert!(std::panic::catch_unwind(|| a.function(y).name.len()).is_err());
+    assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| a.function(y).name.len())).is_err());
 }
 
 #[test]

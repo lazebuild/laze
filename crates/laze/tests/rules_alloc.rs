@@ -36,7 +36,7 @@ fn sized_work_arena_allocates_nothing() {
         let mut a = Arena::new();
         let off = decode(w.ty, w.json.as_bytes(), &mut a).unwrap();
         let r = Rules::new(w.ty).unwrap();
-        let mut work = Arena::from_vec(vec![0; 1 << 20]);
+        let mut work = Arena::from(&vec![0; 1 << 20][..]);
         work.truncate(laze::RESERVED);
         let before = rules::ALLOCS.get();
         assert_eq!(rules::validate_rules(&r, &mut work, a.as_bytes(), off), w.violations, "{}", w.name);
@@ -48,7 +48,7 @@ fn sized_work_arena_allocates_nothing() {
 fn long_list_allocates_nothing() {
     let ty = rules::workloads().into_iter().find(|w| w.name.starts_with("linked shelf")).unwrap().ty;
     let r = Rules::new(ty).unwrap();
-    let mut work = Arena::from_vec(vec![0; 1 << 13]);
+    let mut work = Arena::from(&vec![0; 1 << 13][..]);
     work.truncate(laze::RESERVED);
     for n in [1, 100_000] {
         let books = vec![r#"{"title":"Dune","tags":[],"format":"paper"}"#; n].join(",");
@@ -68,9 +68,9 @@ fn checks_grow_to_max() {
         let mut a = Arena::new();
         let off = decode(w.ty, w.json.as_bytes(), &mut a).unwrap();
         let r = Rules::new(w.ty).unwrap();
-        let mut sized = Arena::from_vec(vec![0; 1 << 20]);
-        sized.truncate(laze::RESERVED);
-        let want = check(&r, &mut sized, a.as_bytes(), off);
+        let mut work = Arena::from(&vec![0; 1 << 20][..]);
+        work.truncate(laze::RESERVED);
+        let want = check(&r, &mut work, a.as_bytes(), off);
         let mut work = Arena::with_max(1 << 20);
         let value = work.push_raw(b"a value", 1).unwrap();
         assert_eq!(check(&r, &mut work, a.as_bytes(), off), want, "{}", w.name);

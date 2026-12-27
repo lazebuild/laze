@@ -6,8 +6,7 @@ use super::render::validated;
 use super::{kind, Bundles, Frame, Machine, Run, Slot, Stop, MAX_COMPARE_DEPTH};
 use crate::formats::layout::NodeKind as Kind;
 use crate::formats::program::{Builtin, Error};
-use crate::Spent;
-use alloc::{format, string::String};
+use crate::{Heap, Spent, Text};
 use core::cmp::Ordering;
 use core::fmt::{self, Write};
 use core::ops::Range;
@@ -26,10 +25,10 @@ pub(crate) enum Refused {
 
 impl Refused {
     /// The error message for the result of a host function whose type is named `ty`.
-    pub(super) fn of_result(&self, ty: &str) -> String {
+    pub(super) fn of_result(&self, ty: &str, heap: Heap) -> Text {
         match self {
-            Refused::Invalid(off, e) => format!("its value at {off} is invalid: {e}"),
-            _ => format!("its result is not of type {ty}"),
+            Refused::Invalid(off, e) => Text::new_in(format_args!("its value at {off} is invalid: {e}"), heap),
+            _ => Text::new_in(format_args!("its result is not of type {ty}"), heap),
         }
     }
 }
@@ -65,7 +64,7 @@ impl Machine<'_> {
         mut calls: [&mut crate::view::Arena; 3],
         f: impl FnOnce(ListRef<'_>, &mut [&mut crate::view::Arena; 3], (u64, u64), &mut Spent) -> Result<u64, Stop>,
     ) -> Result<Answer, Stop> {
-        let left = self.counters.left();
+        let (left, heap) = (self.counters.left(), self.memory.heap());
         let mut spent = Spent::default();
         let (built, regions, above) = self.memory.lend();
         let list = ListRef::args(At { run: *run, cells: built }, &regions[args]);
@@ -84,7 +83,7 @@ impl Machine<'_> {
                 })?;
                 let mut out = Out::new(run, above, &mut self.counters);
                 out.give_text(text.as_bytes());
-                let (slot, (grown, layout)) = answered((func, offset), out, "string")?;
+                let (slot, (grown, layout)) = answered((func, offset), out, heap, "string")?;
                 self.memory.adopt(grown, layout);
                 return Ok(Answer::Slot(slot));
             }
@@ -102,7 +101,7 @@ impl Machine<'_> {
             self.memory.share(run.args.last().expect("the render's results").len() + mem.len())?;
             return match validated(d.validate_in(mem, off, self.memory.claims()))? {
                 Ok(valid) => Ok(Answer::Memory(off, valid)),
-                Err(e) => Err(invalid((func, offset), e)),
+                Err(e) => Err(invalid((func, offset), e, heap)),
             };
         }
         let mut out = Out::new(run, above, &mut self.counters);
@@ -110,22 +109,23 @@ impl Machine<'_> {
             let s = scalar(run.bundles, global(run.bundles, d), bits);
             out.scalar(s.ok_or_else(|| Stop::Call { func, offset, code: "call_failed", message: "its result is not a value of its type".into() })?);
         } else {
-            let text = crate::view::text_at(crate::view::View { mem, off }).map_err(|e| invalid((func, offset), e))?;
+            let text = crate::view::text_at(crate::view::View { mem, off }).map_err(|e| invalid((func, offset), e, heap))?;
             if text.len() > calls[0].room() as usize {
                 return Err(Stop::Arena);
             }
             out.give_text(text);
         }
-        let (slot, (grown, layout)) = answered((func, offset), out, d.name())?;
+        let (slot, (grown, layout)) = answered((func, offset), out, heap, d.name())?;
         self.memory.adopt(grown, layout);
         Ok(Answer::Slot(slot))
     }
 
     pub(crate) fn give_result(&mut self, run: &Run, (func, offset): (u32, u32), m: u8, result: crate::Type<'_>, off: u32, valid: (u64, u64)) -> Result<Slot, Stop> {
+        let heap = self.memory.heap();
         let (_, _, above) = self.memory.lend();
         let mut out = Out::new(run, above, &mut self.counters);
         out.give_valid(m, result, off, valid);
-        let (slot, (grown, layout)) = answered((func, offset), out, result.name())?;
+        let (slot, (grown, layout)) = answered((func, offset), out, heap, result.name())?;
         self.memory.adopt(grown, layout);
         Ok(slot)
     }
@@ -209,10 +209,8 @@ impl Machine<'_> {
         }
     }
 
-    pub(crate) fn error_text(&self, run: &Run, e: Slot) -> String {
-        let mut out = String::new();
-        write_error(run, self.memory.bytes(), e, &mut out).expect("a string takes any text");
-        out
+    pub(crate) fn error_text(&self, run: &Run, e: Slot) -> Text {
+        Text::new_in(fmt::from_fn(|out| write_error(run, self.memory.bytes(), e, out)), self.memory.heap())
     }
 }
 
@@ -275,16 +273,16 @@ pub(crate) fn global(b: &Bundles, t: crate::Type<'_>) -> u32 {
     b.deref(b.schemas.id(t))
 }
 
-fn invalid((func, offset): (u32, u32), e: crate::view::Error) -> Stop {
-    Stop::Call { func, offset, code: "call_failed", message: format!("its result is not valid: {e}") }
+fn invalid((func, offset): (u32, u32), e: crate::view::Error, heap: Heap) -> Stop {
+    Stop::Call { func, offset, code: "call_failed", message: Text::new_in(format_args!("its result is not valid: {e}"), heap) }
 }
 
-fn answered((func, offset): (u32, u32), out: Out<'_>, ty: &str) -> Result<(Slot, (Option<crate::view::Arena>, super::memory::Layout)), Stop> {
+fn answered((func, offset): (u32, u32), out: Out<'_>, heap: Heap, ty: &str) -> Result<(Slot, (Option<crate::view::Arena>, super::memory::Layout)), Stop> {
     let (above, r) = out.finish();
     match r {
         Ok(slot) => Ok((slot, above.finish())),
         Err(Fail::Stop(s)) => Err(s),
-        Err(Fail::Refused(r)) => Err(Stop::Call { func, offset, code: "call_failed", message: r.of_result(ty) }),
+        Err(Fail::Refused(r)) => Err(Stop::Call { func, offset, code: "call_failed", message: r.of_result(ty, heap) }),
     }
 }
 

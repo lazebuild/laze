@@ -556,7 +556,7 @@ fn source_limit() {
     assert_eq!(set.unwrap_err().to_string(), want);
     let label = &large[..MAX_SOURCE / 2];
     let set = compile(Mode::Text, main_package(&[], "string"), &[(label, half)]);
-    assert_eq!(set.unwrap_err().message, "the sources are larger than 4194304 bytes");
+    assert_eq!(set.unwrap_err().message.as_str(), "the sources are larger than 4194304 bytes");
     let sources = [("a", "{% define main %}{% if %}{% end %}{% end %}"), ("s", half), ("t", half)];
     let errors = check(Mode::Text, main_package(&[], "string"), &sources).errors;
     assert_eq!(errors.iter().map(|e| e.to_string()).collect::<Vec<_>>(), [want]);
@@ -848,7 +848,7 @@ fn host_functions() {
     let e = render("{% define f() %}x{% end %}", "\n{% if f() + i18n.t('nope') == '' || true %}{% end %}", Budget::Untrusted);
     assert_eq!(e.unwrap_err(), "main.tmpl:3:13: call_failed: i18n.t: no message");
     let set = sets::set(l, &[("main.tmpl", &define_main("{{ i18n.t('hi') }}{{ h.now() }}"))]).unwrap();
-    assert_eq!(Instance::new(set, &[&i18n]).err().unwrap().to_string(), "missing_interface: example:set h");
+    assert_eq!(Instance::new(set, &[&i18n]).err().unwrap().to_string(), "missing_interface: example:set#h");
     let cases = [
         ("", "{{ i18n.t(1) }}", "main.tmpl:2:4: type error: i18n.t's argument key is of type s64, which i18n.t can't take"),
         ("", "{% let i18n = 1 %}", "main.tmpl:2:8: i18n names an imported interface"),
@@ -945,7 +945,7 @@ fn arguments_in_memory_cross_in_place() {
     let mut a = Arena::new();
     let xs = crate::json::decode(l.get("strs").unwrap(), br#"["a","bc"]"#, &mut a).unwrap();
     let m = crate::json::decode(l.get("lens").unwrap(), br#"{"a":1}"#, &mut a).unwrap();
-    let mem = a.into_vec();
+    let mem = a.as_bytes();
     let (at, base) = (Mutex::new(Vec::new()), mem.as_ptr() as usize);
     let h = Host {
         interface: l.interface("h").unwrap(),
@@ -956,7 +956,7 @@ fn arguments_in_memory_cross_in_place() {
             Ok(0)
         }),
     };
-    let args = [Arg::Value(View { mem: &mem, off: xs }), Arg::Value(View { mem: &mem, off: m }), Arg::Bytes(&mem[1..3])];
+    let args = [Arg::Value(View { mem, off: xs }), Arg::Value(View { mem, off: m }), Arg::Bytes(&mem[1..3])];
     let src = define_main("{{ h.f(xs, m, b) }}");
     assert_eq!(sets::run(l, &[("main.tmpl", &src)], &[&h], &args, Budget::Untrusted).unwrap().0, "0");
     assert_eq!(*at.lock().unwrap(), [xs as usize, m as usize, 1]);

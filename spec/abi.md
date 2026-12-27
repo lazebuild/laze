@@ -90,8 +90,8 @@ that the sender replaced, or another value of the sender's arena.
 
 ## Module
 
-A guest is a core module for `wasm32-wasip1`, with 32-bit pointers. It is a reactor and imports
-`wasi_snapshot_preview1`, which the host provides.
+A guest is a core module with 32-bit pointers, such as one for `wasm32-wasip1`. It is a reactor. It
+may import `wasi_snapshot_preview1`, which the host provides.
 
 | Export | Name | Type |
 | --- | --- | --- |

@@ -2,10 +2,10 @@
 //!
 //! An [`Implementation`] runs the members of one [`Interface`]. It is host code, an export of a
 //! template set, or a wasm module. A caller calls a member by its index ([`Implementation::call`]).
-//! [`bind`] finds the indexes once, by name.
+//! [`bind`] finds the implementation of an import, and [`Bound::member`] the index of a member in it.
 //!
 //! ```
-//! use laze::link::{bind, Arg, Call, CallError, Implementation, Need};
+//! use laze::link::{bind, Arg, Call, CallError, Implementation};
 //! use laze::schemas::build;
 //! use laze::formats::meta::{SchemaRef, TYPE_SCHEMA};
 //! use laze::view::{Arena, Str};
@@ -44,25 +44,24 @@
 //! let greeter = hello.interface("greeter").unwrap();
 //! let host = Greeter(greeter);
 //! let greet = greeter.member("greet").unwrap();
-//! let given: [&dyn Implementation; 1] = [&host];
-//! let bound = bind(&[Need { interface: greeter, members: &[greet] }], &given)?;
+//! let bound = bind(greeter, &[&host], laze::GLOBAL)?;
 //!
 //! let mut out = Arena::new();
 //! let mut call = Call::new(&mut out);
-//! let result = call.run(bound[0].implementation, bound[0].members[0], &mut [Arg::Text("Ada")])?;
+//! let result = call.run(bound.implementation, bound.member(greet)?, &mut [Arg::Text("Ada")])?;
 //! let greeting = call.result::<Str>(result);
 //! assert_eq!(out.get(greeting).as_str(), "Hello, Ada");
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
-use alloc::string::String;
 use alloc::vec::Vec;
+use core::alloc::Allocator;
 use core::fmt;
 
-use crate::formats::layout::{Member, NodeKind};
+use crate::formats::layout::NodeKind;
 use crate::linked::line_of;
 use crate::view::{Arena, Ref, ValidateError, View};
-use crate::{Budget, Interface, Spent, Type};
+use crate::{Budget, Heap, Interface, Spent, Text, Type};
 
 /// The greatest height of an instance. The height is 1 more than that of the instance's highest
 /// implementation, so calls between instances nest at most 16 deep.
@@ -149,7 +148,7 @@ impl<'a> Arg<'a> {
         match ty.validate(work, v) {
             Ok(_) => Ok(v),
             Err(ValidateError::Arena) => Err(CallError::Arena),
-            Err(ValidateError::Invalid(e)) => Err(CallError::Failed(alloc::format!("an argument is not valid: {e}"))),
+            Err(ValidateError::Invalid(e)) => Err(CallError::Failed(Text::new_in(format_args!("an argument is not valid: {e}"), work.heap()))),
         }
     }
 
@@ -208,8 +207,8 @@ impl From<Refused> for CallError {
 /// Where a func writes its output of bytes or text, in order (`spec/interface.md` Sinks and
 /// sources). A write of text may end inside a character.
 ///
-/// A closure with the signature of [`Sink::write`] is a sink. So is a `Vec<u8>`, which takes every
-/// write.
+/// A closure with the signature of [`Sink::write`] is a sink. So is a `Vec<u8>`, which refuses a
+/// write only if its allocator has no memory.
 pub trait Sink {
     /// Takes all of `bytes`, or refuses them. The func then fails, so a caller refuses a write to
     /// stop a func or to limit its output.
@@ -222,8 +221,9 @@ impl<F: FnMut(&[u8]) -> Result<(), Refused>> Sink for F {
     }
 }
 
-impl Sink for Vec<u8> {
+impl<A: Allocator> Sink for Vec<u8, A> {
     fn write(&mut self, bytes: &[u8]) -> Result<(), Refused> {
+        self.try_reserve(bytes.len()).map_err(|_| Refused)?;
         self.extend_from_slice(bytes);
         Ok(())
     }
@@ -384,7 +384,7 @@ impl Bits for char {
 /// The value of type `T` of `bits`, an argument or a result, or [`CallError::Failed`] if they are
 /// not a value of `T`.
 pub fn scalar<T: Bits>(bits: u64) -> Result<T, CallError> {
-    T::try_from_bits(bits).ok_or_else(|| CallError::Failed(alloc::format!("{bits:#x} is not a value of its type")))
+    T::try_from_bits(bits).ok_or_else(|| CallError::Failed(Text::new(format_args!("{bits:#x} is not a value of its type"))))
 }
 
 /// The result arena, the limits and the cost of a call.
@@ -475,7 +475,7 @@ impl fmt::Display for Limit {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CallError {
     /// The implementation failed, with a message for a person.
-    Failed(String),
+    Failed(Text),
     /// [`Call::out`] has no room for the result.
     Arena,
     /// The call went past a limit of [`Call::limits`].
@@ -511,34 +511,22 @@ impl fmt::Display for CallError {
 
 impl core::error::Error for CallError {}
 
-/// An interface that a unit imports, with the indexes of the members that the unit uses.
-#[derive(Clone, Copy, Debug)]
-pub struct Need<'a> {
-    /// The imported interface.
-    pub interface: Interface<'a>,
-    /// The index in `interface` of each member that the unit uses.
-    pub members: &'a [u32],
-}
-
-/// The implementation that [`bind`] found for a [`Need`].
+/// The implementation that [`bind`] found for an import of a unit.
+#[derive(Clone, Copy)]
 pub struct Bound<'a> {
     /// The implementation.
     pub implementation: &'a dyn Implementation,
-    /// The index in the interface of `implementation` of each of [`Need::members`], in order.
-    pub members: Vec<u32>,
+    import: Interface<'a>,
+    heap: Heap,
 }
 
-/// Why [`bind`] failed.
+/// Why an implementation does not link to an import.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BindError {
     /// What is wrong.
     pub code: BindCode,
-    /// The package of the interface.
-    pub package: String,
-    /// The interface.
-    pub interface: String,
-    /// The member, for [`BindCode::MissingFunc`] and [`BindCode::IncompatibleFunc`].
-    pub member: Option<String>,
+    /// The package, the interface and the member, such as `example:shop#stock.count`.
+    name: Text,
 }
 
 /// What is wrong with a [`BindError`] (`spec/interface.md` Instantiate).
@@ -574,70 +562,90 @@ impl BindCode {
 
 impl fmt::Display for BindError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}: {} {}", self.code.name(), self.package, self.interface)?;
-        match &self.member {
-            Some(m) => write!(f, ".{m}"),
-            None => Ok(()),
-        }
+        write!(f, "{}: {}", self.code.name(), self.name)
     }
 }
 
 impl core::error::Error for BindError {}
 
-/// Finds the implementation in `given` of each interface in `imports`, and the index in it of each
-/// member that the unit uses (`spec/interface.md` Instantiate). The result is in the order of
-/// `imports`.
-///
-/// An implementation matches an import if its interface has the same package name, compatibility
-/// line and name. It must have each member that the unit uses, with an equal func hash.
-pub fn bind<'a>(imports: &[Need<'_>], given: &[&'a dyn Implementation]) -> Result<Vec<Bound<'a>>, BindError> {
-    let mut used = alloc::vec![false; given.len()];
-    let mut bound = Vec::with_capacity(imports.len());
-    for need in imports {
-        let want = need.interface;
-        let key = (line_of(want.package()), want.name());
-        let fail = |code, member: Option<&str>| BindError {
-            code,
-            package: want.package().into(),
-            interface: want.name().into(),
-            member: member.map(String::from),
+impl BindError {
+    fn new(code: BindCode, interface: Interface<'_>, member: Option<&str>, heap: Heap) -> BindError {
+        let (package, name) = (interface.package(), interface.name());
+        let name = match member {
+            Some(m) => Text::new_in(format_args!("{package}#{name}.{m}"), heap),
+            None => Text::new_in(format_args!("{package}#{name}"), heap),
         };
-        let mut found = None;
-        for (i, g) in given.iter().enumerate() {
-            let x = g.interface();
-            if (line_of(x.package()), x.name()) != key {
-                continue;
-            }
-            if found.is_some() {
-                return Err(fail(BindCode::DuplicateInterface, None));
-            }
-            found = Some(i);
-        }
-        let i = found.ok_or_else(|| fail(BindCode::MissingInterface, None))?;
-        used[i] = true;
-        let implementation = given[i];
-        if implementation.height() >= MAX_HEIGHT {
-            return Err(fail(BindCode::InstanceHeight, None));
-        }
-        let theirs = implementation.interface().members();
-        let mut names: Vec<(&str, u32)> = theirs.iter().zip(0..).map(|(m, j)| (m.name().as_str(), j)).collect();
-        names.sort_unstable();
-        let mut members = Vec::with_capacity(need.members.len());
-        for &m in need.members {
-            let mine: Member<'_> = want.members().get(m);
-            let name = mine.name().as_str();
-            let j = names.binary_search_by_key(&name, |&(n, _)| n).map_err(|_| fail(BindCode::MissingFunc, Some(name)))?;
-            let j = names[j].1;
-            if theirs.get(j).hash().bytes() != mine.hash().bytes() {
-                return Err(fail(BindCode::IncompatibleFunc, Some(name)));
-            }
-            members.push(j);
-        }
-        bound.push(Bound { implementation, members });
+        BindError { code, name }
     }
-    if let Some(i) = used.iter().position(|&u| !u) {
-        let x = given[i].interface();
-        return Err(BindError { code: BindCode::UnusedInterface, package: x.package().into(), interface: x.name().into(), member: None });
+
+    /// The package, and the interface with its member.
+    fn parts(&self) -> (&str, &str) {
+        self.name.split_once('#').unwrap_or((&self.name, ""))
     }
-    Ok(bound)
+
+    /// The package of the interface, such as `example:shop@1.4.0`.
+    pub fn package(&self) -> &str {
+        self.parts().0
+    }
+
+    /// The name of the interface.
+    pub fn interface(&self) -> &str {
+        let (_, name) = self.parts();
+        name.split_once('.').map_or(name, |(interface, _)| interface)
+    }
+
+    /// The name of the member, for [`BindCode::MissingFunc`] and [`BindCode::IncompatibleFunc`].
+    pub fn member(&self) -> Option<&str> {
+        Some(self.parts().1.split_once('.')?.1)
+    }
+}
+
+/// Whether an implementation of `x` can link to an import of `import`: both have the same package
+/// name, compatibility line and name.
+fn matches(x: Interface<'_>, import: Interface<'_>) -> bool {
+    x.name() == import.name() && line_of(x.package()) == line_of(import.package())
+}
+
+/// Finds the implementation in `given` of the interface `import`, by package name, compatibility
+/// line and name (`spec/interface.md` Instantiate). `heap` holds the text of an error.
+pub fn bind<'a>(import: Interface<'a>, given: &[&'a dyn Implementation], heap: Heap) -> Result<Bound<'a>, BindError> {
+    let fail = |code| BindError::new(code, import, None, heap);
+    let mut found = given.iter().filter(|g| matches(g.interface(), import));
+    let implementation = *found.next().ok_or_else(|| fail(BindCode::MissingInterface))?;
+    if found.next().is_some() {
+        return Err(fail(BindCode::DuplicateInterface));
+    }
+    if implementation.height() >= MAX_HEIGHT {
+        return Err(fail(BindCode::InstanceHeight));
+    }
+    Ok(Bound { implementation, import, heap })
+}
+
+impl Bound<'_> {
+    /// The implementation's index of the member that has the index `member` in the import. Finds it
+    /// by name, and fails if it is missing or has another func hash.
+    pub fn member(&self, member: u32) -> Result<u32, BindError> {
+        let mine = self.import.members().get(member);
+        let fail = |code| BindError::new(code, self.import, Some(mine.name().as_str()), self.heap);
+        let theirs = self.implementation.interface().members();
+        // The member is most often at the same index, so the search starts there.
+        let j = (member..theirs.len())
+            .chain(0..member.min(theirs.len()))
+            .find(|&j| theirs.get(j).name() == mine.name())
+            .ok_or_else(|| fail(BindCode::MissingFunc))?;
+        match theirs.get(j).hash().bytes() == mine.hash().bytes() {
+            true => Ok(j),
+            false => Err(fail(BindCode::IncompatibleFunc)),
+        }
+    }
+}
+
+/// Checks that each implementation in `given` is of an import of the unit, where `bound` holds what
+/// [`bind`] found for each import. Fails with [`BindCode::UnusedInterface`] if one is not. `heap`
+/// holds the text of the error.
+pub fn check_used(bound: &[Bound<'_>], given: &[&dyn Implementation], heap: Heap) -> Result<(), BindError> {
+    match given.iter().find(|g| !bound.iter().any(|b| matches(g.interface(), b.import))) {
+        Some(g) => Err(BindError::new(BindCode::UnusedInterface, g.interface(), None, heap)),
+        None => Ok(()),
+    }
 }

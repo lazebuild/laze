@@ -37,7 +37,7 @@ pub(crate) use read::load_of;
 pub(crate) use render::Out;
 
 use crate::link::Limit;
-use crate::{Limits, Spent};
+use crate::{Limits, Spent, Text};
 use crate::formats::program::Error;
 use core::ops::Range;
 pub(crate) use memory::{Plan, REGIONS};
@@ -203,10 +203,10 @@ pub(crate) enum Stop {
     Limit(Limit),
     Arena,
     #[cfg(all(test, feature = "compile"))]
-    Host { func: u32, offset: u32, message: alloc::string::String },
-    Call { func: u32, offset: u32, code: &'static str, message: alloc::string::String },
-    Render(alloc::string::String),
-    At(u32, alloc::string::String),
+    Host { func: u32, offset: u32, message: Text },
+    Call { func: u32, offset: u32, code: &'static str, message: Text },
+    Render(Text),
+    At(u32, Text),
     Refused,
 }
 
@@ -985,7 +985,7 @@ mod exec {
                         }
                         let o = out.as_deref_mut().expect("a define call in a render");
                         if self.memory.records::<render::Call>(CALLS) as u32 + 1 >= o.depth {
-                            return Err(Stop::At(at, alloc::format!("define calls nest more than {} deep", o.depth)));
+                            return Err(Stop::At(at, Text::new_in(format_args!("define calls nest more than {} deep", o.depth), self.memory.heap())));
                         }
                         let mark = match stream {
                             true => render::STREAMED,
@@ -1735,7 +1735,6 @@ mod tests {
         assert_eq!(m.import(&run, 0, &v, &[], ANY).unwrap(), Err(Refused::Depth));
     }
 
-    #[cfg(feature = "std")]
     #[test]
     fn host_argument_walk_allocates_nothing() {
         let l = crate::schemas::leak_link(br#"{"$schema":"laze:schema","$package":"example:case","t":"s64"}"#);
@@ -1760,7 +1759,6 @@ mod tests {
         assert_eq!(ALLOCS.with(|n| n.get()), before);
     }
 
-    #[cfg(feature = "std")]
     #[test]
     fn warm_render_allocates_nothing() {
         use crate::common::sets::{self, main_with, package};
@@ -1789,7 +1787,6 @@ mod tests {
         assert!(n > 0);
     }
 
-    #[cfg(feature = "std")]
     #[test]
     fn warm_calls_allocate_nothing() {
         use crate::common::given::Host;

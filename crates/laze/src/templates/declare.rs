@@ -1,4 +1,5 @@
-use std::collections::BTreeSet;
+use alloc::{format, string::String, string::ToString, vec::Vec};
+use alloc::collections::BTreeSet;
 
 use super::compile::Mode;
 use super::run::{MAX_MEMORIES, MAX_PARAMS};
@@ -7,7 +8,7 @@ use crate::cel::infer::{TypeId, Types};
 use crate::cel::{is_name, Scope};
 use crate::formats::layout::{Member, MemberKind, NodeKind as Kind};
 use crate::html::TrustedKind;
-use crate::{Interface, Package, Type};
+use crate::{Interface, Package, Text, Type};
 
 pub(super) struct Declared<'s> {
     pub(super) scope: Scope<'s>,
@@ -39,8 +40,8 @@ pub(super) struct Export<'s> {
     pub(super) member: u32,
 }
 
-pub(super) fn fault(at: String, message: impl Into<String>) -> Error {
-    Error { at: At::Package(at), message: message.into() }
+pub(super) fn fault(at: String, message: impl Into<Text>) -> Error {
+    Error { at: At::Package(at.into()), message: message.into() }
 }
 
 fn seen(scope: &Scope, types: &mut Types, t: Type<'_>) -> Result<TypeId, String> {

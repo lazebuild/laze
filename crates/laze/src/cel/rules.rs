@@ -83,7 +83,7 @@ pub(crate) fn param_kind(p: meta::ParamKind) -> meta::Kind {
 }
 
 pub(crate) fn check_rule(kind: meta::Kind, params: &[(&str, meta::Kind)], expression: &str) -> Result<(), Error> {
-    let scope = Scope::new(Default::default());
+    let scope = Scope::new(&[]);
     let mut types = Types::default();
     let this = types.of_rule_kind(Kind::from(kind));
     let params: Vec<(&str, TypeId)> = params.iter().map(|&(n, k)| (n, types.of_rule_kind(Kind::from(k)))).collect();
@@ -442,7 +442,7 @@ mod tests {
         let r = Rules::new(l.get("t").unwrap()).unwrap();
         let mut paths = Vec::new();
         r.check(&mut crate::view::Arena::new(), View { mem: &[0; 25], off: 8 }, &mut |v| {
-            paths.push(v.path());
+            paths.push(v.path().to_string());
             Ok(())
         }, Budget::Untrusted)
         .unwrap();
