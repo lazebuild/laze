@@ -9,7 +9,7 @@ use crate::formats::program::{self, Builtin, Load, Opcode};
 use crate::view::{Elem, Str};
 use crate::Linked;
 use alloc::collections::BTreeMap;
-use alloc::{format, string::String, vec, vec::Vec};
+use alloc::{format, string::String, string::ToString, vec, vec::Vec};
 use core::cmp::Ordering;
 
 /// Where the code of an expression finds a variable.

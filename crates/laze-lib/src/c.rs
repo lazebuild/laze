@@ -8,7 +8,7 @@
 
 use core::ffi::c_void;
 use core::{ptr, slice};
-use std::sync::Arc;
+use alloc::sync::Arc;
 
 use laze::formats::meta;
 use laze::link::{CallError, Refused, Sink, Source, Values};
@@ -187,10 +187,10 @@ fn fail(e: *mut LazeError, code: &str, at: (&str, &str, u32, u32, u32, &[u8]), m
 
 fn call_failed(e: *mut LazeError, c: CallError) -> bool {
     let message = match &c {
-        CallError::Failed(m) => m.clone(),
-        _ => String::new(),
+        CallError::Failed(m) => m.as_str(),
+        _ => "",
     };
-    fail(e, c.code(), ("", "", 0, 0, 0, b""), &message)
+    fail(e, c.code(), ("", "", 0, 0, 0, b""), message)
 }
 
 fn template_failed(e: *mut LazeError, x: &Error) -> bool {
@@ -203,7 +203,7 @@ fn layout_failed(e: *mut LazeError, x: view::Error) -> bool {
 }
 
 fn json_failed(e: *mut LazeError, (code, offset, pointer): JsonFailure) -> bool {
-    fail(e, code, ("", "", 0, 0, offset, &pointer), "")
+    fail(e, code, ("", "", 0, 0, offset, pointer.as_bytes()), "")
 }
 
 /// The return value of a func: true, or false with the failure in `*e`.
@@ -340,14 +340,14 @@ impl LazeSchemas {
             let (file, imports) = unsafe { (LazeBytes::of(file).get(), slice::from_raw_parts(imports.as_ptr(), imports.len())) };
             crate::schema(k, file, imports).expect("a build gives compiled schemas")
         });
-        LazeSchemas { schemas: Schemas::new(each.collect()), _files: files }
+        LazeSchemas { schemas: Schemas::new(&each.collect::<Vec<_>>()), _files: files }
     }
 }
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn laze_load(list: *const LazeLinked, n: usize, e: *mut LazeError) -> *const LazeSchemas {
     let each = unsafe { items(list, n) }.iter().enumerate().map(|(k, l)| crate::schema(k, unsafe { l.file.get() }, unsafe { items(l.imports, l.n) }));
-    handle(each.collect::<Result<_, _>>().map(|l| LazeSchemas { schemas: Schemas::new(l), _files: Vec::new() }).map_err(|c| call_failed(e, c)))
+    handle(each.collect::<Result<Vec<_>, _>>().map(|l| LazeSchemas { schemas: Schemas::new(&l), _files: Vec::new() }).map_err(|c| call_failed(e, c)))
 }
 
 #[unsafe(no_mangle)]
@@ -400,7 +400,7 @@ pub unsafe extern "C" fn laze_build(
             let mem = unsafe { d.get() };
             meta::TYPE_SCHEMA
                 .validate(&mut work, View { mem, off: RESERVED })
-                .map_err(|x| CallError::Failed(format!("{what} {k} is not a document: {x}")))?;
+                .map_err(|x| CallError::Failed(format!("{what} {k} is not a document: {x}").into()))?;
             Ok(meta::Schema(view::View { mem, off: RESERVED }))
         });
         each.collect()
@@ -477,7 +477,7 @@ pub unsafe extern "C" fn laze_decode(
         return false;
     };
     let text = unsafe { text.get() };
-    let r = json::decode(ty, text, unsafe { &mut *a }).map_err(|x| crate::decode_failure(text, x));
+    let r = json::decode(ty, text, unsafe { &mut *a }).map_err(|x| crate::json_failure(x, json::decode_pointer(text, x)));
     end(r, e, |off| unsafe { at.write(off) }, json_failed)
 }
 

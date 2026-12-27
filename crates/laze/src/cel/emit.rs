@@ -13,9 +13,9 @@ impl Builder<'_, '_> {
         if self.full() {
             return None;
         }
-        let mut a = Arena::from_vec(schema.map_or(crate::PROGRAM_HEADER.to_vec(), <[u8]>::to_vec));
+        let mut a = Arena::from(schema.unwrap_or(&crate::PROGRAM_HEADER));
         self.write(&mut a, schema.is_some()).ok()?;
-        Some(a.into_vec())
+        Some(a.as_bytes().to_vec())
     }
 
     fn write(&self, a: &mut Arena, appended: bool) -> Result<(), Error> {
@@ -161,5 +161,5 @@ pub(crate) fn empty() -> Vec<u8> {
     let mut a = Arena::new();
     let r = a.alloc::<program::Program>().expect("an empty program fits");
     a.at(r).set_version(VERSION);
-    a.into_vec()
+    a.as_bytes().to_vec()
 }

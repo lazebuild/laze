@@ -112,7 +112,7 @@ impl Implementation for Strings {
 fn encode(t: Type<'_>, json: &str) -> Vec<u8> {
     let mut a = Arena::new();
     assert_eq!(decode(t, json.as_bytes(), &mut a).unwrap(), RESERVED);
-    a.into_vec()
+    a.as_bytes().to_vec()
 }
 
 fn item_name(i: usize) -> String {
@@ -173,7 +173,7 @@ impl Workload {
         };
         let mut a = Arena::new();
         let arg = decode(t.unwrap(), json.as_bytes(), &mut a).unwrap();
-        Workload { name, package, mode, source, export, mem: a.into_vec(), arg }
+        Workload { name, package, mode, source, export, mem: a.as_bytes().to_vec(), arg }
     }
 
     pub(crate) fn compile(&self) -> Vec<u8> {

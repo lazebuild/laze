@@ -5,7 +5,7 @@ use crate::cel::functions::StdFn;
 use crate::cel::{parse, Error, Expression, Function};
 use crate::formats::layout::{NodeBaseCase, NodeKind as Kind};
 use crate::machine::Schemas;
-use crate::{Linked, Package, Type};
+use crate::{Linked, Package, Type, GLOBAL};
 use alloc::collections::BTreeMap;
 use alloc::{format, string::String, string::ToString, vec, vec::Vec};
 
@@ -92,15 +92,16 @@ impl<'s> Scope<'s> {
     }
 
     pub(crate) fn for_rules(package: Package<'s>) -> Scope<'s> {
-        Scope::new(Schemas::new(&[package]))
+        Scope::new(&[package])
     }
 
-    pub(crate) fn new(schemas: Schemas<'s>) -> Scope<'s> {
+    pub(crate) fn new(packages: &[Package<'s>]) -> Scope<'s> {
+        let schemas = Schemas::new(packages, GLOBAL).expect("memory for the types");
         Scope { schemas, names: Names::default(), strings: false, functions: Functions::default() }
     }
 
     fn named(schemas: &[(Option<&'s str>, Package<'s>)]) -> Scope<'s> {
-        let mut scope = Scope::new(Schemas::new(&schemas.iter().map(|s| s.1).collect::<Vec<_>>()));
+        let mut scope = Scope::new(&schemas.iter().map(|s| s.1).collect::<Vec<_>>());
         let count = scope.schemas.count() as usize;
         let mut n = Names { of: vec![NONE; count], ..Names::default() };
         n.aliases = schemas.iter().filter_map(|s| Some(s.0?.to_string())).collect();

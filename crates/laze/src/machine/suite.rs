@@ -140,7 +140,7 @@ fn run(bundles: &[Package<'static>], c: &Value) -> Option<String> {
     let mut vs = Vec::new();
     let rules = Rules::new(l.get(str_of(c, "type")).unwrap()).unwrap();
     let got = rules.check(&mut Arena::new(), View { mem, off: root }, &mut |v| {
-        vs.push((v.path(), v.rule(), if v.eval_error { "eval_error" } else { v.message() }));
+        vs.push((v.path().to_string(), v.rule(), if v.eval_error { "eval_error" } else { v.message() }));
         Ok(())
     }, Budget::Untrusted);
     let (stop, spent) = match &got {

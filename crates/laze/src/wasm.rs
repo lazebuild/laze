@@ -12,13 +12,13 @@
 //!
 //! The feature `guest` adds the module `guest`, the runtime of a guest written in Rust.
 
-use alloc::string::String;
+use core::fmt::{self, Write};
 use core::str;
 
 use crate::formats::layout::NodeKind;
 use crate::link::{mismatch, Arg, ArgKind, CallError};
 use crate::view::{Arena, Code, Elem, Error, List, Str, ValidateError, Validator, View};
-use crate::{Interface, Type, RESERVED};
+use crate::{Interface, Text, Type, RESERVED};
 
 #[cfg(feature = "guest")]
 pub mod guest;
@@ -79,44 +79,40 @@ pub fn result(ty: Type<'_>) -> ValType {
 /// The wasm module name of the imports of `interface`, such as `example:shop/catalog@1.4.0`: the
 /// package name, `/`, the name of the interface in kebab-case, and for a versioned package `@` and
 /// the version.
-pub fn module_name(interface: Interface<'_>) -> String {
-    let (package, version) = match interface.package().split_once('@') {
-        Some((p, v)) => (p, Some(v)),
-        None => (interface.package(), None),
-    };
-    let mut s = String::from(package);
-    s.push('/');
-    kebab(interface.name(), &mut s);
-    if let Some(v) = version {
-        s.push('@');
-        s.push_str(v);
-    }
-    s
+pub fn module_name(interface: Interface<'_>) -> impl fmt::Display {
+    fmt::from_fn(move |f| {
+        let (package, version) = match interface.package().split_once('@') {
+            Some((p, v)) => (p, Some(v)),
+            None => (interface.package(), None),
+        };
+        write!(f, "{package}/{}", field_name(interface.name()))?;
+        match version {
+            Some(v) => write!(f, "@{v}"),
+            None => Ok(()),
+        }
+    })
 }
 
 /// The field name of a member: its `name` in kebab-case, such as `get-order`.
-pub fn field_name(name: &str) -> String {
-    let mut s = String::new();
-    kebab(name, &mut s);
-    s
+pub fn field_name(name: &str) -> impl fmt::Display {
+    fmt::from_fn(move |f| {
+        for c in name.chars() {
+            if c.is_ascii_uppercase() {
+                f.write_char('-')?;
+            }
+            f.write_char(c.to_ascii_lowercase())?;
+        }
+        Ok(())
+    })
 }
 
 /// The export name of a member, such as `example:shop/catalog@1.4.0#get-order`: the module name of
 /// `interface`, `#`, and the field name of the member.
-pub fn export_name(interface: Interface<'_>, member: u32) -> String {
-    let mut s = module_name(interface);
-    s.push('#');
-    kebab(interface.members().get(member).name().as_str(), &mut s);
-    s
-}
-
-fn kebab(name: &str, out: &mut String) {
-    for c in name.chars() {
-        if c.is_ascii_uppercase() {
-            out.push('-');
-        }
-        out.push(c.to_ascii_lowercase());
-    }
+pub fn export_name(interface: Interface<'_>, member: u32) -> impl fmt::Display {
+    fmt::from_fn(move |f| {
+        let member = interface.members().get(member);
+        write!(f, "{}#{}", module_name(interface), field_name(member.name().as_str()))
+    })
 }
 
 fn at(mem: &[u8], ptr: u32, len: u32) -> Option<&[u8]> {
@@ -127,15 +123,15 @@ fn at(mem: &[u8], ptr: u32, len: u32) -> Option<&[u8]> {
 /// all in `mem`, or if `len` is [`MAX_LEN`] or more.
 pub fn region(mem: &[u8], ptr: u32, len: u32) -> Result<&[u8], CallError> {
     if len >= MAX_LEN {
-        return Err(CallError::Failed(alloc::format!("a region of {len} bytes, 2^28 or more")));
+        return Err(CallError::Failed(Text::new(format_args!("a region of {len} bytes, 2^28 or more"))));
     }
-    at(mem, ptr, len).ok_or_else(|| CallError::Failed(alloc::format!("a region at {ptr} past the end of memory")))
+    at(mem, ptr, len).ok_or_else(|| CallError::Failed(Text::new(format_args!("a region at {ptr} past the end of memory"))))
 }
 
 /// The bytes of a result in memory, whose pointer and length are at `addr` of the memory `mem`.
 /// Fails as [`region`] does, for the pair and for the bytes.
 pub fn pair(mem: &[u8], addr: u32) -> Result<&[u8], CallError> {
-    let p = at(mem, addr, 8).ok_or_else(|| CallError::Failed(alloc::format!("a pair at {addr} past the end of memory")))?;
+    let p = at(mem, addr, 8).ok_or_else(|| CallError::Failed(Text::new(format_args!("a pair at {addr} past the end of memory"))))?;
     let word = |i: usize| u32::from_le_bytes([p[i], p[i + 1], p[i + 2], p[i + 3]]);
     region(mem, word(0), word(4))
 }
@@ -161,9 +157,8 @@ pub fn arg<'a>(ty: Type<'_>, bytes: &'a [u8]) -> Result<Arg<'a>, CallError> {
 /// A host calls this for each value that a guest writes to a sink of values.
 pub fn validate_contained(ty: Type<'_>, work: &mut Arena, v: View<'_>) -> Result<bool, ValidateError> {
     let mut c = Validator::new(v.mem, work.claims());
-    let result = c.value(ty, v.off).map(|()| v.off == RESERVED && c.zero_elsewhere());
-    *work = c.claims.mem;
-    result
+    c.value(ty, v.off)?;
+    Ok(v.off == RESERVED && c.zero_elsewhere())
 }
 
 /// The bytes that the argument `arg` of type `ty` passes as: the text, the bytes of a `list` of
@@ -187,7 +182,7 @@ pub fn lower<'a>(ty: Type<'_>, arg: &'a Arg<'_>, work: &mut Arena, copy: &'a mut
                 copy.as_bytes()
             }
             Err(ValidateError::Arena) => return Err(CallError::Arena),
-            Err(ValidateError::Invalid(e)) => return Err(CallError::Failed(alloc::format!("an argument is not valid: {e}"))),
+            Err(ValidateError::Invalid(e)) => return Err(CallError::Failed(Text::new_in(format_args!("an argument is not valid: {e}"), work.heap()))),
         },
         _ => return Err(mismatch()),
     };

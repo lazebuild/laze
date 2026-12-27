@@ -25,7 +25,7 @@ pub unsafe extern "C" fn laze_compile(
     let mode = match mode {
         LAZE_TEXT => Mode::Text,
         LAZE_HTML => Mode::Html,
-        m => return call_failed(e, CallError::Failed(format!("a mode of 0 or 1, not {m}"))),
+        m => return call_failed(e, CallError::Failed(format!("a mode of 0 or 1, not {m}").into())),
     };
     let p = match package_at(&unsafe { &*s }.schemas, place) {
         Ok(p) => p,
@@ -215,7 +215,7 @@ impl Implementation for Host {
         call.spent = Spent { steps: c.spent.steps, bytes: c.spent.bytes };
         match status {
             LAZE_OK => Ok(c.bits),
-            LAZE_FAILED => Err(CallError::Failed(String::from_utf8_lossy(unsafe { c.message.get() }).into_owned())),
+            LAZE_FAILED => Err(CallError::Failed(String::from_utf8_lossy(unsafe { c.message.get() }).into_owned().into())),
             LAZE_TOO_LARGE => Err(CallError::Arena),
             LAZE_COST_LIMIT => Err(CallError::Limit(Limit::Cost)),
             LAZE_MEMORY_LIMIT => Err(CallError::Limit(Limit::Memory)),
@@ -241,7 +241,7 @@ enum Port {
 unsafe fn with_args<T>(args: *mut LazeArg, n: usize, f: impl FnOnce(&mut [Arg<'_>]) -> T) -> Result<T, CallError> {
     let args = unsafe { items(args, n) };
     if n > MAX_PARAMS {
-        return Err(CallError::Failed(format!("{n} arguments, and a func has at most {MAX_PARAMS}")));
+        return Err(CallError::Failed(format!("{n} arguments, and a func has at most {MAX_PARAMS}").into()));
     }
     let mut ports: [Port; MAX_PARAMS] = array::from_fn(|j| match args.get(j) {
         Some(&LazeArg { kind: LAZE_SINK, write: Some(f), ctx, .. }) => Port::Write(Write(f, ctx)),
@@ -274,7 +274,7 @@ unsafe fn with_args<T>(args: *mut LazeArg, n: usize, f: impl FnOnce(&mut [Arg<'_
         }
     });
     match wrong {
-        Some(w) => Err(CallError::Failed(w)),
+        Some(w) => Err(CallError::Failed(w.into())),
         None => Ok(f(&mut out[..n])),
     }
 }
@@ -363,7 +363,7 @@ pub unsafe extern "C" fn laze_instance_new(
             let p = package_at(unsafe { &(*given.schemas).schemas }, given.schema)?;
             let count = p.linked().layout.interfaces().len();
             if given.interface >= count {
-                return Err(CallError::Failed(format!("{} has {count} interfaces, and none at {}", p.linked().package(), given.interface)));
+                return Err(CallError::Failed(format!("{} has {count} interfaces, and none at {}", p.linked().package(), given.interface).into()));
             }
             Ok(Host { interface: p.interface_at(given.interface), given: *given, _schemas: unsafe { hold(given.schemas) } })
         })
@@ -379,13 +379,14 @@ pub unsafe extern "C" fn laze_instance_new(
     let instance = match Instance::new(&set_ref.set, &given) {
         Ok(i) => Arc::new(i),
         Err(InstanceError::Bind(x)) => {
-            let pointer = ["", &x.interface].into_iter().chain(x.member.as_deref()).collect::<Vec<_>>().join("/");
-            return handle(Err(fail(e, x.code.name(), (&x.package, "", 0, 0, 0, pointer.as_bytes()), "")));
+            let pointer = ["", x.interface()].into_iter().chain(x.member()).collect::<Vec<_>>().join("/");
+            return handle(Err(fail(e, x.code.name(), (x.package(), "", 0, 0, 0, pointer.as_bytes()), "")));
         }
         Err(InstanceError::Value(name, c)) => {
             let message = if let CallError::Failed(m) = &c { m.as_str() } else { "" };
             return handle(Err(fail(e, c.code(), ("", "", 0, 0, 0, format!("/{}", name.replace('.', "/")).as_bytes()), message)));
         }
+        Err(InstanceError::Heap) => return handle(Err(call_failed(e, CallError::Arena))),
     };
     // SAFETY: the exports are dropped before the instance.
     let instance_ref: &'static Instance<'static> = unsafe { &*Arc::as_ptr(&instance) };
@@ -461,7 +462,7 @@ pub unsafe extern "C" fn laze_render(
     if let Budget::Fixed(l) = limits
         && l.depth > MAX_DEPTH
     {
-        return call_failed(e, CallError::Failed(format!("a depth of {}, over {MAX_DEPTH}", l.depth)));
+        return call_failed(e, CallError::Failed(format!("a depth of {}, over {MAX_DEPTH}", l.depth).into()));
     }
     let r = unsafe { with_args(args, n, |args| (*x).export.render(&mut *work, member, args, limits)) };
     let (cost, ok) = match r {

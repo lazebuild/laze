@@ -469,7 +469,7 @@ fn hinted_operands_fuzz() {
             };
             let compile = |arg| compile(Mode::Text, set_package, &[("main.tmpl", &set(arg))]);
             let program = compile("{{ f(v) }}").unwrap_or_else(|e| {
-                assert_eq!(e.message, "f's argument a has a type known only at render", "{src}");
+                assert_eq!(e.message.as_str(), "f's argument a has a type known only at render", "{src}");
                 compile("").unwrap()
             });
             let set = Set::load(&program, &[set_package, set_package.import(0)]).unwrap();

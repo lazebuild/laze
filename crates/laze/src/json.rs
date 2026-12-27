@@ -11,6 +11,7 @@
 
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::alloc::{AllocError, Allocator};
 use core::fmt::{self, Write as _};
 use core::num::ParseFloatError;
 use core::str::FromStr;
@@ -98,7 +99,7 @@ pub enum Code {
     BadBase64,
     /// The value nests more than [`MAX_DEPTH`] levels.
     DepthLimit,
-    /// The source refused a read, or the sink a write.
+    /// The source refused a read, the sink a write, or the allocator of the text more memory.
     Refused,
 }
 
@@ -210,14 +211,25 @@ pub(crate) fn decode_inside<I: Input>(ty: Type<'_>, level: u32, input: I, arena:
 ///
 /// It uses `work` only for a list of entries whose keys are not in ascending order, to look for a
 /// repeated key. That takes 4 bytes for each entry, and fails with [`Code::TooLarge`] if `work` has
-/// no room.
-pub fn encode(work: &mut Arena, ty: Type<'_>, v: View<'_>, text: &mut Vec<u8>) -> Result<(), Error> {
+/// no room. An encode also fails with [`Code::Refused`] if the allocator of `text` refuses.
+pub fn encode<A: Allocator>(work: &mut Arena, ty: Type<'_>, v: View<'_>, text: &mut Vec<u8, A>) -> Result<(), Error> {
     let len = text.len();
-    let r = emit(ty, v.mem, v.off, &mut Appended { out: text, start: len, work });
+    let r = append(work, ty, v, text);
     if r.is_err() {
         text.truncate(len);
     }
     r
+}
+
+/// Encodes as [`encode`] does. On failure `text` ends at the error.
+fn append<A: Allocator>(work: &mut Arena, ty: Type<'_>, v: View<'_>, text: &mut Vec<u8, A>) -> Result<(), Error> {
+    let start = text.len();
+    let mut out = Appended { out: text, start, refused: None, work };
+    let r = emit(ty, v.mem, v.off, &mut out);
+    match out.refused {
+        Some(at) => Err(Error::new(Code::Refused, at as u32)),
+        None => r,
+    }
 }
 
 /// Writes the valid value of `ty` at `v` to `text`, with the result that [`encode`] has. It writes
@@ -243,16 +255,30 @@ fn scratch_in<R>(work: &mut Arena, n: usize, f: impl FnOnce(&mut [u8]) -> R) -> 
     work.grow_free(n).then(|| f(&mut work.free_mut()[..n]))
 }
 
-/// The output of [`encode`], which starts at `start` of `out`.
-struct Appended<'o, 'w> {
-    out: &'o mut Vec<u8>,
+/// The output of [`encode`], which starts at `start` of `out`. `refused` is where the allocator
+/// first refused, and the output is not whole after that.
+struct Appended<'o, 'w, A: Allocator> {
+    out: &'o mut Vec<u8, A>,
     start: usize,
+    refused: Option<u64>,
     work: &'w mut Arena,
 }
 
-impl Output for Appended<'_, '_> {
+impl<A: Allocator> Appended<'_, '_, A> {
+    #[cold]
+    fn grow_and_put(&mut self, b: &[u8]) {
+        if self.out.write(b).is_err() && self.refused.is_none() {
+            self.refused = Some(self.written());
+        }
+    }
+}
+
+impl<A: Allocator> Output for Appended<'_, '_, A> {
     #[inline(always)]
     fn put(&mut self, b: &[u8]) {
+        if b.len() > self.out.capacity() - self.out.len() {
+            return self.grow_and_put(b);
+        }
         self.out.extend_from_slice(b);
     }
 
@@ -338,15 +364,18 @@ impl Output for Pieces<'_, '_> {
     }
 }
 
-/// Appends the RFC 6901 pointer of `e` to `out`, where [`encode`] or [`encode_to`] returned `e` for
-/// this value with a work arena of the same max. `e` is not [`Code::Refused`].
+/// The RFC 6901 pointer of `e`, where [`encode`] or [`encode_to`] returned `e` for this value with
+/// a work arena of the same max. `e` is not [`Code::Refused`].
 ///
-/// This encodes the value again up to the error, into a new buffer.
-pub fn encode_pointer(work: &mut Arena, ty: Type<'_>, v: View<'_>, e: Error, out: &mut Vec<u8>) {
-    let mut text = Vec::new();
-    let r = emit(ty, v.mem, v.off, &mut Appended { out: &mut text, start: 0, work });
-    assert_eq!(r, Err(e), "encode is deterministic");
-    decode_pointer(&text, e, out);
+/// This encodes the value again up to the error, into a new buffer on the heap of `work`. Fails if
+/// the heap refuses.
+pub fn encode_pointer(work: &mut Arena, ty: Type<'_>, v: View<'_>, e: Error) -> Result<impl fmt::Display + use<>, AllocError> {
+    let mut text = Vec::new_in(work.heap());
+    match append(work, ty, v, &mut text) {
+        Err(Error { code: Code::Refused, .. }) => return Err(AllocError),
+        r => assert_eq!(r, Err(e), "encode is deterministic"),
+    }
+    Ok(fmt::from_fn(move |f| write!(f, "{}", decode_pointer(&text, e))))
 }
 
 pub(crate) fn emit(ty: Type<'_>, mem: &[u8], off: u32, out: &mut impl Output) -> Result<(), Error> {
@@ -370,12 +399,22 @@ enum Seg {
     Index(u32),
 }
 
-/// Appends the RFC 6901 pointer of `e` to `out`, where [`decode`] returned `e` for `text`.
+/// The RFC 6901 pointer of `e`, where [`decode`] returned `e` for `text`.
+///
+/// ```
+/// use laze::formats::meta::TYPE_SCHEMA;
+/// use laze::json;
+/// use laze::view::Arena;
+///
+/// let text = br#"{"$schema":"laze:schema","$package":7}"#;
+/// let e = json::decode(TYPE_SCHEMA, text, &mut Arena::new()).unwrap_err();
+/// assert_eq!(json::decode_pointer(text, e).to_string(), "/$package");
+/// ```
 ///
 /// # Panics
 ///
 /// If `text` is not the text of the decode, up to the offset of the error.
-pub fn decode_pointer(text: &[u8], e: Error, out: &mut Vec<u8>) {
+pub fn decode_pointer(text: &[u8], e: Error) -> impl fmt::Display {
     let text = &text[..(e.offset as usize).min(text.len())];
     let mut stack = [(Seg::None, 0u32, false); MAX_DEPTH as usize];
     let (mut depth, mut pending, mut key, mut want_key) = (0, Seg::None, Seg::None, false);
@@ -425,10 +464,33 @@ pub fn decode_pointer(text: &[u8], e: Error, out: &mut Vec<u8>) {
             }
         }
     }
-    for &(s, _, _) in &stack[..depth] {
-        segment(text, s, out);
+    fmt::from_fn(move |f| {
+        for s in stack[..depth].iter().map(|s| s.0).chain([pending]) {
+            match s {
+                Seg::None => {}
+                Seg::Index(n) => write!(f, "/{n}")?,
+                Seg::Key(a) => {
+                    f.write_char('/')?;
+                    if let Err(Error { code: Code::Refused, .. }) = unquote(text, 0, a - 1, &mut TokenSink(f)) {
+                        return Err(fmt::Error);
+                    }
+                }
+            }
+        }
+        Ok(())
+    })
+}
+
+/// Writes `s` as a reference token of an RFC 6901 pointer.
+pub(crate) fn write_token(out: &mut impl fmt::Write, s: &str) -> fmt::Result {
+    for c in s.chars() {
+        match c {
+            '~' => out.write_str("~0")?,
+            '/' => out.write_str("~1")?,
+            c => out.write_char(c)?,
+        }
     }
-    segment(text, pending, out);
+    Ok(())
 }
 
 /// The index of the quote that ends a string whose bytes start at `i`. Without one it is where a
@@ -442,20 +504,6 @@ fn string_end(text: &[u8], mut i: usize) -> usize {
         }
     }
     i
-}
-
-fn segment(text: &[u8], s: Seg, out: &mut Vec<u8>) {
-    match s {
-        Seg::None => {}
-        Seg::Index(n) => {
-            out.push(b'/');
-            out.extend_from_slice(itoa(&mut [0; 21], false, n as u64));
-        }
-        Seg::Key(a) => {
-            out.push(b'/');
-            let _ = unquote(text, 0, a - 1, &mut PointerSink(out));
-        }
-    }
 }
 
 /// Where [`unquote`] writes the bytes of a string.
@@ -501,18 +549,18 @@ impl Append for Discard {
     }
 }
 
-struct PointerSink<'a>(&'a mut Vec<u8>);
+/// Writes a key as a token of a pointer. A key of an encoded value may hold bytes that are not
+/// UTF-8, and each such sequence is written as U+FFFD.
+struct TokenSink<'a, 'f>(&'a mut fmt::Formatter<'f>);
 
-impl Append for PointerSink<'_> {
+impl Append for TokenSink<'_, '_> {
     fn append(&mut self, b: &[u8]) -> Result<(), Code> {
-        for &c in b {
-            match c {
-                b'~' => self.0.extend_from_slice(b"~0"),
-                b'/' => self.0.extend_from_slice(b"~1"),
-                c => self.0.push(c),
-            }
-        }
-        Ok(())
+        b.utf8_chunks()
+            .try_for_each(|c| {
+                write_token(self.0, c.valid())?;
+                self.0.write_str(if c.invalid().is_empty() { "" } else { "\u{fffd}" })
+            })
+            .map_err(|_| Code::Refused)
     }
 }
 
@@ -2675,7 +2723,7 @@ mod tests {
     fn pointer_of_text_decoding_did_not_read() {
         let deep = [b'['; 65];
         for text in [&b"]"[..], b"1,", b"{}}", &deep] {
-            let r = std::panic::catch_unwind(|| super::decode_pointer(text, super::Error::new(super::Code::Syntax, text.len() as u32), &mut Vec::new()));
+            let r = std::panic::catch_unwind(|| super::decode_pointer(text, super::Error::new(super::Code::Syntax, text.len() as u32)).to_string());
             let msg = *r.expect_err("a panic").downcast::<&str>().expect("a message");
             assert!(msg.contains("text decoding did not read"), "{msg}");
         }

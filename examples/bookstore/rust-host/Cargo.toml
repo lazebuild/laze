@@ -7,7 +7,7 @@ publish = false
 [dependencies]
 anyhow = "1"
 bookstore = { path = "../gen/rust" }
-laze = { workspace = true, features = ["std", "runtime"] }
+laze = { workspace = true, features = ["runtime"] }
 wasmtime = "43"
 wasmtime-wasi = "43"
 

@@ -1,9 +1,11 @@
 use alloc::vec::Vec;
+use core::alloc::AllocError;
 use core::fmt;
 
 use crate::formats::bundle::Compiled;
 use crate::formats::layout::{InterfaceDecl, Layout, Member, Node, NodeBase, NodeBaseCase, NodeCheck, NodeField, NodeKind, NodeRecord, NodeShapeCase};
 use crate::formats::meta::{self, Schema, TypeCase};
+use crate::heap::{self, Heap, GLOBAL};
 use crate::node::{nodes, Base, LayoutNode, Shape, NODE};
 use crate::view::{self, List, Opt, View};
 #[cfg(feature = "compile")]
@@ -81,20 +83,25 @@ pub struct Linked<'a> {
 /// ```
 /// use laze::Schemas;
 ///
-/// let schemas = Schemas::new(laze::formats::bundle::SCHEMAS.to_vec());
+/// let schemas = Schemas::new(&laze::formats::bundle::SCHEMAS);
 /// let compiled = schemas.get("laze:bundle#compiled").unwrap();
 /// assert_eq!(compiled, laze::formats::bundle::TYPE_COMPILED);
 /// ```
 #[derive(Clone)]
 pub struct Schemas<'a> {
-    list: Vec<Linked<'a>>,
+    list: Vec<Linked<'a>, Heap>,
 }
 
 impl<'a> Schemas<'a> {
-    /// Makes a list, which must hold each schema after the schemas that it imports. It is trusted,
+    /// Copies a list, which must hold each schema after the schemas that it imports. It is trusted,
     /// as [`Linked`] says.
-    pub fn new(list: Vec<Linked<'a>>) -> Schemas<'a> {
-        Schemas { list }
+    pub fn new(list: &[Linked<'a>]) -> Schemas<'a> {
+        Schemas::new_in(list, GLOBAL).expect("memory for the list")
+    }
+
+    /// Copies a list as [`Schemas::new`] does, on `heap`. Fails if `heap` refuses.
+    pub fn new_in(list: &[Linked<'a>], heap: Heap) -> Result<Schemas<'a>, AllocError> {
+        Ok(Schemas { list: heap::collect(list.iter().copied(), heap)? })
     }
 
     /// The schemas, in order.

@@ -6,6 +6,7 @@ use super::views::{At, ListRef};
 use super::{kind, Bundles, Counters, Limit, Machine, Run, Slot, Stop, MAX_COMPARE_DEPTH};
 use crate::formats::layout::NodeKind as Kind;
 use crate::value::{HostError, Value};
+use crate::Text;
 use alloc::{format, string::String, vec::Vec};
 use core::ops::Range;
 
@@ -265,24 +266,24 @@ impl Machine<'_> {
             self.walk(run, self.get(i))?;
         }
         let failed = |message| Err(Stop::Host { func, offset, message });
-        let before = self.counters;
+        let (before, heap) = (self.counters, self.memory.heap());
         let (built, regions, above) = self.memory.lend();
         let args = ListRef::args(At { run: *run, cells: built }, &regions[args]);
         let mut out = Out::new(run, above, &mut self.counters);
         if let Err(HostError(m)) = f(args, &mut out) {
             self.counters = before;
-            return failed(m);
+            return failed(Text::from(m));
         }
         let (above, r) = out.finish();
         let slot = match r {
             Ok(s) => s,
             Err(Fail::Stop(s)) => return Err(s),
-            Err(Fail::Refused(r)) => return failed(r.of_result(name)),
+            Err(Fail::Refused(r)) => return failed(r.of_result(name, heap)),
         };
         let (grown, layout) = above.finish();
         self.memory.adopt(grown, layout);
         if !self.fits(run, shapes, slot, result) {
-            return failed(format!("its result is not of type {name}"));
+            return failed(format!("its result is not of type {name}").into());
         }
         Ok(slot)
     }

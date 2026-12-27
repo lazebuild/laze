@@ -443,8 +443,8 @@ fn unquote(text: &[u8], at: u32, dst: &mut impl Sink) -> Result<u32, Error> {
 ## Encoder
 
 ```rust
-pub fn encode(work: &mut Arena, ty: Type<'_>, v: View<'_>, text: &mut Vec<u8>) -> Result<(), Error>
-pub fn encode_pointer(work: &mut Arena, ty: Type<'_>, v: View<'_>, e: Error, out: &mut Vec<u8>)
+pub fn encode<A: Allocator>(work: &mut Arena, ty: Type<'_>, v: View<'_>, text: &mut Vec<u8, A>) -> Result<(), Error>
+pub fn encode_pointer(work: &mut Arena, ty: Type<'_>, v: View<'_>, e: Error) -> Result<impl Display + use<>, AllocError>
 
 struct EncFrame {
     op: EncOp,  // List (and fixed list), Tuple, Record (and tagged), Cased, Map (and entries)
@@ -527,7 +527,7 @@ pointer doesn't depend on a member's position, so nothing before it is needed.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Error { pub code: Code, pub offset: u32 }   // Code: u8 enum of json.md's codes
 
-pub fn decode_pointer(text: &[u8], e: Error, out: &mut Vec<u8>) // RFC 6901, on demand
+pub fn decode_pointer(text: &[u8], e: Error) -> impl Display // RFC 6901, on demand
 ```
 
 - A call that succeeds keeps no path, so there is no push or pop per member. The pointer is
@@ -539,8 +539,9 @@ pub fn decode_pointer(text: &[u8], e: Error, out: &mut Vec<u8>) // RFC 6901, on 
   entry, restores it on failure and empties the top on return, so a failed decode leaves the arena
   as it was.
 - Encode truncates `out` to its length on entry, so a failed encode leaves the output as it was.
-  `encode_pointer(work, ty, v, e, out)` encodes again into a new buffer, which fails at the same offset,
-  and rescans it. That allocation is on the error path only.
+  `encode_pointer(work, ty, v, e)` encodes again into a new buffer on the heap of `work`, which
+  fails at the same offset, and rescans it. That allocation is on the error path only.
+- An encode fails `refused` if its text can't grow or its sink refuses a write.
 
 The offset is a byte in the text of the value at fault, in the input or in this call's output:
 
@@ -576,7 +577,7 @@ The pointer is the stack's segments, then the pending one if set. Key segments a
 and `/` escaped. So `[,"a"]` is `/0`, `["a",]` is `/1`, and `["a" "b"]` and `{"a" 1}` are `""`.
 `[1.` and `[1` (end of input) are `/0` and `""`. A bad escape inside a key points at its object, and
 one inside a value at its member. The prefix up to an error is valid JSON so far and at most 64
-deep, so the rescan never fails and needs no buffer.
+deep, so the rescan needs no buffer and can't fail.
 
 ## Reuse and zero allocation
 
@@ -714,9 +715,9 @@ structs, Go `encoding/json/v2` into structs, and TypeScript `JSON.parse`.
 ```rust
 pub fn decode(ty: Type<'_>, text: &[u8], arena: &mut Arena) -> Result<u32, Error>;
 pub fn decode_from(work: &mut Arena, ty: Type<'_>, text: &mut dyn Source, arena: &mut Arena) -> Result<u32, Error>;
-pub fn encode(work: &mut Arena, ty: Type<'_>, v: View<'_>, text: &mut Vec<u8>) -> Result<(), Error>;
+pub fn encode<A: Allocator>(work: &mut Arena, ty: Type<'_>, v: View<'_>, text: &mut Vec<u8, A>) -> Result<(), Error>;
 pub fn encode_to(work: &mut Arena, ty: Type<'_>, v: View<'_>, text: &mut dyn Sink) -> Result<(), Error>;
-pub fn encode_pointer(work: &mut Arena, ty: Type<'_>, v: View<'_>, e: Error, out: &mut Vec<u8>);
+pub fn encode_pointer(work: &mut Arena, ty: Type<'_>, v: View<'_>, e: Error) -> Result<impl Display + use<>, AllocError>;
 ```
 
 `decode` and `decode_from` are one decoder over two inputs, so they give the same value, or the

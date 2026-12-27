@@ -1,4 +1,5 @@
-use std::collections::BTreeMap;
+use alloc::{format, string::String, vec::Vec};
+use alloc::collections::BTreeMap;
 
 use super::html::{Hole, State};
 use super::parse::Node;

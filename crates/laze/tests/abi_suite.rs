@@ -48,7 +48,7 @@ fn signatures_suite() {
     let doc = suite("signatures.json");
     let l = common::link_case(&doc).unwrap();
     let x = l.interface(str_of(&doc, "interface")).unwrap();
-    assert_eq!(wasm::module_name(x), str_of(&doc, "module"));
+    assert_eq!(wasm::module_name(x).to_string(), str_of(&doc, "module"));
     let names = |v: &Value| -> Vec<String> { v.as_array().unwrap().iter().map(|t| t.as_str().unwrap().to_string()).collect() };
     let cases = doc.get("cases").and_then(Value::as_array).unwrap();
     assert_eq!(cases.len(), x.members().len() as usize);
@@ -56,7 +56,7 @@ fn signatures_suite() {
         let name = str_of(c, "member");
         let j = x.member(name).unwrap_or_else(|| panic!("no member {name}"));
         let (params, result, memory) = signature(x, j);
-        assert_eq!(wasm::export_name(x, j), str_of(c, "export"), "{name}");
+        assert_eq!(wasm::export_name(x, j).to_string(), str_of(c, "export"), "{name}");
         assert_eq!(params, names(c.get("params").unwrap()), "{name}");
         assert_eq!(result.as_deref(), c.get("result").and_then(Value::as_str), "{name}");
         assert_eq!(memory, c.get("memory") == Some(&Value::Bool(true)), "{name}");

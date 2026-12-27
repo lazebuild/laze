@@ -39,7 +39,7 @@ The work splits in two:
 | Compile once, run natively | The core is one Rust crate. It parses CEL, regular expressions and templates. A runtime parses only JSON values. |
 | One format | A `.laze` file is a laze arena. The runtime reads it through generated views, as it reads any value. |
 | Types at run time | Every operation works from the layout in a file. Generated code is a typed layer over the same operations. |
-| No I/O, no hidden memory | The caller gives the documents, each sink and source, and each arena. An operation that needs working memory takes a work arena. |
+| No I/O, no hidden memory | The caller gives the documents, each sink and source, and each arena. An operation that needs working memory takes a work arena, and an arena grows on the heap that the caller chose. |
 | A bound before the work | Each step on untrusted input has a limit that is fixed before it starts. |
 | Compile may be slow, the runtime may not | Work moves to the compiler where it can. Resolving a build is allowed to take microseconds. A render is held to the speed of the release before it. |
 
@@ -334,6 +334,21 @@ A buffer can be larger than what it holds. Before a call, a render gives back it
 its buffers are more than twice what they hold and a sixteenth of the max, so the buffers stay within
 a few times the max at any height. Otherwise a warm render allocates nothing.
 
+### Heaps in Rust
+
+The Rust runtime takes memory only from a `Heap`, an allocator that the caller chooses. An arena is
+a bump allocator over one block, so it calls its heap only to grow the block. `Rules`, `Set` and
+`Instance` take their memory when they load. A check or a render takes the rest of what it needs,
+such as the text of an error, from the heap of its work arena.
+
+`Arena::new_in` and the other functions that end in `_in` take a heap. Without `_in`, they use
+`GLOBAL`, the program's global allocator. If a heap refuses, the operation fails as it does past an
+arena's max. The compilers always use the global allocator. So does `wasm::guest`, since a module has
+one `cabi_realloc`.
+
+A heap is a reference to an allocator that lives as long as the program. So `Arena` and the generated
+types need no type parameter and no lifetime, and only growth pays for a virtual call.
+
 ### Trusted types
 
 A trusted type is a declaration of kind `trusted`, with a string's bytes and a hash word of its
@@ -355,10 +370,10 @@ generator: views, interface code, and a guest's exports and imports.
 
 ## Wasm calls
 
-A guest is a core module for `wasm32-wasip1` (`spec/abi.md`). It needs no component support. A
-func's declaration gives its core signature: a scalar is one wasm value, and a `string`, a trusted
-type or a `list` of `u8` is a pointer and a length. Any other type is the pointer and length of a
-contained value, and a result in memory is the address of such a pair. A func has at most 16 core
+A guest is a core module, such as one for `wasm32-wasip1` (`spec/abi.md`). It needs no component
+support. A func's declaration gives its core signature: a scalar is one wasm value, and a `string`,
+a trusted type or a `list` of `u8` is a pointer and a length. Any other type is the pointer and
+length of a contained value, and a result in memory is the address of such a pair. A func has at most 16 core
 params.
 
 One call with an argument and a result in memory:
@@ -424,9 +439,8 @@ instance is such an implementation too.
 
 A port binds each interface to its own code or to the module's export, never both, and binding both
 fails `duplicate_interface`. A host trusts the module, so it does not validate a value the module
-decoded again. The modules are for `wasm32-wasip1`, and with std they import `environ_get`,
-`environ_sizes_get`, `clock_time_get` and `proc_exit` besides `fd_read` and `fd_write`, which a WASI
-host provides.
+decoded again. The modules are built without std, and import only `fd_read` and `fd_write` of WASI.
+A panic writes its message to stderr and traps.
 
 ## Language ports
 

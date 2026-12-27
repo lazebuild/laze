@@ -1,4 +1,5 @@
-use std::collections::BTreeSet;
+use alloc::{format, string::String, string::ToString, vec, vec::Vec};
+use alloc::collections::BTreeSet;
 
 use super::compile::{CExpr, Source, Vars};
 use super::declare::Declared;

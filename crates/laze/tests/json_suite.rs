@@ -36,12 +36,6 @@ struct Suite {
     types: Vec<Type<'static>>,
 }
 
-fn pointer(text: &[u8], e: json::Error) -> String {
-    let mut p = Vec::new();
-    json::decode_pointer(text, e, &mut p);
-    String::from_utf8(p).unwrap()
-}
-
 impl Suite {
     fn ty(&self, name: &str) -> u32 {
         common::name_index(self.root, name)
@@ -50,7 +44,7 @@ impl Suite {
     fn decode(&self, t: u32, input: &[u8], a: &mut Arena) -> Result<u32, String> {
         let (len, ty) = (a.len(), self.types[t as usize]);
         let whole = json::decode(ty, input, a);
-        let mut b = Arena::from_vec(a.as_bytes()[..len as usize].to_vec());
+        let mut b = Arena::from(&a.as_bytes()[..len as usize]);
         let trickled = json::decode_from(&mut Arena::new(), ty, &mut Trickle(input), &mut b);
         if trickled != whole || b.as_bytes() != a.as_bytes() {
             return Err(format!("a byte at a time: {trickled:?}, not {whole:?}"));
@@ -61,7 +55,7 @@ impl Suite {
                 Ok(off)
             }
             Err(e) if a.len() != len => Err(format!("arena changed by failed decode: {e}")),
-            Err(e) => Err(format!("{} {}", e.code, pointer(input, e))),
+            Err(e) => Err(format!("{} {}", e.code, json::decode_pointer(input, e))),
         }
     }
 
@@ -90,9 +84,8 @@ impl Suite {
         match r {
             Ok(()) => Ok(String::from_utf8(out.split_off(6)).map_err(|e| e.to_string())?),
             Err(e) => {
-                let mut p = Vec::new();
-                json::encode_pointer(&mut work, self.types[t as usize], View { mem: a.as_bytes(), off }, e, &mut p);
-                Err(format!("{} {}", e.code, String::from_utf8(p).unwrap()))
+                let pointer = json::encode_pointer(&mut work, ty, View { mem: a.as_bytes(), off }, e).unwrap();
+                Err(format!("{} {pointer}", e.code))
             }
         }
     }
@@ -100,7 +93,7 @@ impl Suite {
     fn run(&self, c: &Value, input: Option<&[u8]>) -> Option<String> {
         let t = self.ty(str_of(c, "type").unwrap());
         if let Some(e) = c.get("invalid") {
-            let a = Arena::from_vec(hex(str_of(c, "arena").unwrap()));
+            let a = Arena::from(&hex(str_of(c, "arena").unwrap())[..]);
             let root = c.get("root").and_then(Value::as_u64).unwrap() as u32;
             let want = (str_of(e, "code").unwrap(), e.get("off").and_then(Value::as_u64).unwrap() as u32);
             return match self.types[t as usize].validate(&mut Arena::new(), View { mem: a.as_bytes(), off: root }) {
@@ -115,7 +108,7 @@ impl Suite {
         let layout = str_of(c, "arena").map(|h| (hex(h), c.get("root").and_then(Value::as_u64).unwrap() as u32));
         let Some(input) = input else {
             let (bytes, off) = layout.unwrap();
-            let a = Arena::from_vec(bytes);
+            let a = Arena::from(&bytes[..]);
             if let Err(e) = self.types[t as usize].validate(&mut Arena::new(), View { mem: a.as_bytes(), off }) {
                 return Some(format!("invalid value: {e}"));
             }
@@ -154,7 +147,7 @@ impl Suite {
         (bytes, root): (Vec<u8>, u32),
         want: &Result<String, String>,
     ) -> Option<String> {
-        let mut a = str_of(c, "arenaBefore").map_or_else(Arena::new, |h| Arena::from_vec(hex(h)));
+        let mut a = str_of(c, "arenaBefore").map_or_else(Arena::new, |h| Arena::from(&hex(h)[..]));
         match self.decode(t, input, &mut a) {
             Ok(off) if (a.as_bytes(), off) == (&bytes[..], root) => {
                 let got = self.encode(t, &a, off);

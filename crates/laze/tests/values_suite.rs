@@ -62,7 +62,7 @@ fn values_suite() {
             continue;
         }
         let cp = get(c, "copy");
-        let mut a = Arena::from_vec(hex(str_of(cp, "arenaBefore")));
+        let mut a = Arena::from(&hex(str_of(cp, "arenaBefore"))[..]);
         let moved = t.copy(View { mem: &arena, off: root }, &mut a).unwrap();
         let (want_arena, want_root) = (str_of(cp, "arena"), u32_of(cp, "root"));
         if moved != want_root || to_hex(a.as_bytes()) != want_arena {

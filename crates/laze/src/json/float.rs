@@ -185,7 +185,7 @@ const fn round_up(n: &[u64; LIMBS]) -> (u64, u64) {
     (hi + (lo != 0) as u64, lo.wrapping_neg())
 }
 
-#[cfg(all(test, feature = "std"))]
+#[cfg(test)]
 mod tests {
     /// The digits and the point that `{:e}` gives for `x`. It rounds a tie up, so this takes the
     /// lower digits instead if they are the even ones and `reads_back`.

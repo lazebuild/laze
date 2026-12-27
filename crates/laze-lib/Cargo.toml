@@ -2,6 +2,7 @@
 name = "laze-lib"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "laze-lib: the interfaces of laze:lib run in the core, as liblaze.a, liblaze.wasm and liblazec.wasm"
@@ -12,10 +13,12 @@ crate-type = ["cdylib", "staticlib", "rlib"]
 
 [dependencies]
 laze = { package = "lazebuild", path = "../laze" }
-laze-cli = { package = "lazebuild-cli", path = "../laze-cli" }
+laze-cli = { package = "lazebuild-cli", path = "../laze-cli", default-features = false }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 laze = { package = "lazebuild", path = "../laze", features = ["guest"] }
+# The allocator that std has for wasm.
+dlmalloc = { version = "0.2.14", features = ["global"] }
 
 [features]
 # The world compiler, for liblazec.wasm. Without it the wasm guest is the world runtime.

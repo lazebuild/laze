@@ -34,10 +34,10 @@ cargo test --workspace
 
 ## Build the libraries
 
-`tools/wasm.sh` builds `liblaze.wasm` and `liblazec.wasm` for `wasm32-wasip1` with the profile
-`wasm`, into `target/wasm`. It records their sizes in `size.json`, so a change in a size shows in
-the diff. The same sources and Rust release give the same bytes in any checkout. Each module
-imports `wasi_snapshot_preview1`.
+`tools/wasm.sh` builds `liblaze.wasm` and `liblazec.wasm` for `wasm32-unknown-unknown` with the
+profile `wasm`, into `target/wasm`. It records their sizes in `size.json`, so a change in a size
+shows in the diff. The same sources and Rust release give the same bytes in any checkout. Each module
+imports `fd_read` and `fd_write` of `wasi_snapshot_preview1`, and has no std.
 
 `tools/lib.sh` builds `liblaze.a`, the core with the C ABI of `crates/laze-lib/laze.h`, into
 `target/lib/<target>` with `laze.h` beside it. The target is this machine, or the Rust target you

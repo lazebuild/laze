@@ -11,8 +11,8 @@ for f in liblaze.wasm liblazec.wasm; do
 	features=""
 	[ "$f" = liblazec.wasm ] && features="--features compiler"
 	# shellcheck disable=SC2086
-	cargo rustc --crate-type cdylib --profile wasm --target wasm32-wasip1 --target-dir "target/$f" -p laze-lib $features
-	cp "target/$f/wasm32-wasip1/wasm/laze_lib.wasm" "target/wasm/$f"
+	cargo rustc --crate-type cdylib --profile wasm --target wasm32-unknown-unknown --target-dir "target/$f" -p laze-lib $features
+	cp "target/$f/wasm32-unknown-unknown/wasm/laze_lib.wasm" "target/wasm/$f"
 	size=$(wc -c <"target/wasm/$f" | tr -d ' ')
 	gz=$(gzip -9c "target/wasm/$f" | wc -c | tr -d ' ')
 	was=$(sed -n "s/.*\"$f\": *\([0-9]*\).*/\1/p" size.json)

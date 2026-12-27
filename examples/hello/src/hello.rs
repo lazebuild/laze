@@ -125,16 +125,14 @@ impl<'a> GreeterClient<'a> {
     /// A client of `implementation`, whose members it finds once, by name, and whose func hashes
     /// it compares with those of [`INTERFACE_GREETER`].
     pub fn new(implementation: &'a dyn link::Implementation) -> Result<Self, link::BindError> {
-        let all: [u32; 1] = core::array::from_fn(|i| i as u32);
-        let need = link::Need {
-            interface: INTERFACE_GREETER,
-            members: &all,
-        };
-        let mut bound = link::bind(&[need], &[implementation])?;
-        let members = core::mem::take(&mut bound[0].members);
+        let bound = link::bind(INTERFACE_GREETER, &[implementation], ::laze::GLOBAL)?;
+        let mut members = [0; 1];
+        for (i, member) in (0..).zip(&mut members) {
+            *member = bound.member(i)?;
+        }
         Ok(Self {
             implementation,
-            members: members.try_into().expect("an index for each member"),
+            members,
         })
     }
 

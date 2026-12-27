@@ -8,7 +8,7 @@ use laze::link::{Arg, ArgKind, Call, CallError, Implementation, Refused, Sink, S
 use laze::view::{Arena, List, View};
 use laze::wasm::info::{FuncInfo, InfoClient, INTERFACE_INFO};
 use laze::wasm::{self, ValType};
-use laze::{Interface, Type, RESERVED};
+use laze::{Interface, Text, Type, RESERVED};
 use wasmtime::{format_err, Caller, Engine, Extern, Func, FuncType, Linker, Memory, Store, TypedFunc, Val};
 use wasmtime_wasi::p1::{self, WasiP1Ctx};
 use wasmtime_wasi::WasiCtxBuilder;
@@ -83,7 +83,7 @@ struct State {
     realloc: TypedFunc<(u32, u32, u32, u32), u32>,
     work: Arena,
     copies: [Arena; MAX_MEMORIES],
-    broken: Option<String>,
+    broken: Option<Text>,
 }
 
 #[derive(Default)]
@@ -97,10 +97,10 @@ impl Instance {
     pub fn instantiate(engine: &Engine, wasm: &[u8], imports: &[&'static dyn Implementation]) -> Result<Instance> {
         let module = wasmtime::Module::new(engine, wasm)?;
         for i in module.imports().filter(|i| i.module() != "wasi_snapshot_preview1") {
-            let Some(x) = imports.iter().map(|m| m.interface()).find(|&x| wasm::module_name(x) == i.module()) else {
+            let Some(x) = imports.iter().map(|m| m.interface()).find(|&x| wasm::module_name(x).to_string() == i.module()) else {
                 bail!("missing_interface: {}", i.module());
             };
-            if !x.members().iter().any(|m| wasm::field_name(m.name().as_str()) == i.name()) {
+            if !x.members().iter().any(|m| wasm::field_name(m.name().as_str()).to_string() == i.name()) {
                 bail!("missing_func: {}#{}", i.module(), i.name());
             }
         }
@@ -112,10 +112,10 @@ impl Instance {
         let scratch = Arc::new(Mutex::new(Scratch::default()));
         for &host in imports {
             let x = host.interface();
-            let module_name = wasm::module_name(x);
+            let module_name = wasm::module_name(x).to_string();
             for (j, m) in (0..).zip(x.members().iter()) {
                 let ty = import_type(engine, x, j);
-                let field = wasm::field_name(m.name().as_str());
+                let field = wasm::field_name(m.name().as_str()).to_string();
                 let scratch = scratch.clone();
                 linker.func_new(&module_name, &field, ty, move |caller, params, results| {
                     let mut scratch = scratch.try_lock().map_err(|_| CallError::Busy)?;
@@ -131,7 +131,7 @@ impl Instance {
         }
         let memory = instance.get_memory(&mut store, "memory").ok_or_else(|| anyhow!("the guest exports no memory"))?;
         let realloc = instance.get_typed_func(&mut store, "cabi_realloc")?;
-        if instance.get_func(&mut store, &wasm::export_name(INTERFACE_INFO, 0)).is_none() {
+        if instance.get_func(&mut store, &wasm::export_name(INTERFACE_INFO, 0).to_string()).is_none() {
             bail!("missing_info");
         }
         let mut state = State { store, instance, memory, realloc, work: Arena::new(), copies: Default::default(), broken: None };
@@ -147,7 +147,7 @@ impl Instance {
         for &host in imports {
             let x = host.interface();
             for (j, m) in (0..).zip(x.members().iter()) {
-                let name = wasm::export_name(x, j);
+                let name = wasm::export_name(x, j).to_string();
                 if let Some(f) = guest.funcs().iter().find(|f| f.import() && f.name().as_str() == name)
                     && f.hash().bytes() != m.hash().bytes()
                 {
@@ -166,7 +166,7 @@ impl Instance {
         let mut funcs = Vec::new();
         let mut s = self.state.lock().expect("an instance that did not panic");
         for (j, m) in (0..).zip(interface.members().iter()) {
-            let name = wasm::export_name(interface, j);
+            let name = wasm::export_name(interface, j).to_string();
             let f = self.funcs().iter().find(|f| !f.import() && f.name().as_str() == name);
             let f = f.ok_or_else(|| anyhow!("missing_func: {name}"))?;
             if f.hash().bytes() != m.hash().bytes() {
@@ -200,7 +200,7 @@ impl Implementation for Export<'_> {
             Err(TryLockError::Poisoned(_)) => return Err(CallError::Failed("the instance panicked".into())),
         };
         if let Some(why) = &s.broken {
-            return Err(CallError::Failed(format!("the instance is broken: {why}")));
+            return Err(CallError::Failed(format!("the instance is broken: {why}").into()));
         }
         s.call(self.interface, member, self.funcs[member as usize], args, call)
     }
@@ -208,7 +208,7 @@ impl Implementation for Export<'_> {
 
 impl State {
     fn func(&mut self, x: Interface<'_>, member: u32) -> Result<Func> {
-        let name = wasm::export_name(x, member);
+        let name = wasm::export_name(x, member).to_string();
         let func = self.instance.get_func(&mut self.store, &name).ok_or_else(|| anyhow!("missing_func: {name}"))?;
         let (params, result, _) = signature(x, member);
         if !func.ty(&self.store).matches(&FuncType::new(self.store.engine(), params, result)) {
@@ -518,7 +518,8 @@ fn guest_memory(caller: &mut Caller<'_, Ctx>) -> wasmtime::Result<Memory> {
     caller.get_export("memory").and_then(Extern::into_memory).ok_or_else(|| format_err!("the guest exports no memory"))
 }
 
-fn broke(broken: &mut Option<String>, why: String) -> CallError {
+fn broke(broken: &mut Option<Text>, why: impl Into<Text>) -> CallError {
+    let why = why.into();
     *broken = Some(why.clone());
     CallError::Failed(why)
 }

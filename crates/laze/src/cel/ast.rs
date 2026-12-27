@@ -1,5 +1,5 @@
 use crate::cel::functions::StdFn;
-use alloc::{string::String, vec::Vec};
+use alloc::{string::String, vec, vec::Vec};
 
 #[derive(Clone, Debug)]
 pub(crate) struct Expr {

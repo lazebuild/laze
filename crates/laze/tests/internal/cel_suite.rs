@@ -50,7 +50,7 @@ fn run(l: laze::Package<'static>, env: &mut Env, c: &Json) -> (Vec<String>, Vec<
         let mut work = Arena::new();
         let mut vs = Vec::new();
         let r = rules.check(&mut work, View { mem: &hex(str_of(c, "arena")), off: u32_of(c, "root") }, &mut |v| {
-            vs.push((v.path(), v.rule(), if v.eval_error { "eval_error" } else { v.message() }));
+            vs.push((v.path().to_string(), v.rule(), if v.eval_error { "eval_error" } else { v.message() }));
             Ok(())
         }, Budget::Untrusted);
         let (stop, got) = match r {

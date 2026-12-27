@@ -103,7 +103,7 @@ pub fn c{{ i }}(mem: &[u8], off: u32) -> (std::vec::Vec<u8>, u32) {
     let x = <{{ tname(k) }} as view::Elem>::of(view::View { mem, off });
     let mut a = view::Arena::new();
     let r = a.copy(x).unwrap();
-    (a.into_vec(), r.off())
+    (a.as_bytes().to_vec(), r.off())
 }
         {% end %}
     {% end %}

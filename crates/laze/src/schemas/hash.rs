@@ -51,6 +51,6 @@ mod tests {
         let doc = crate::formats::meta::PACKAGE.linked().schema;
         let mut a = crate::view::Arena::new();
         crate::formats::meta::TYPE_SCHEMA.copy(doc.0, &mut a).unwrap();
-        assert_eq!(super::hex(&super::document_sha(a.into_vec())), super::META_SCHEMA_SHA256);
+        assert_eq!(super::hex(&super::document_sha(a.as_bytes().to_vec())), super::META_SCHEMA_SHA256);
     }
 }

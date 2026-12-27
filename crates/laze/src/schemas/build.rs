@@ -4,7 +4,6 @@ use alloc::{format, string::String, string::ToString, vec, vec::Vec};
 use core::cell::OnceCell;
 use core::fmt;
 use core::ops::Bound;
-use std::sync::OnceLock;
 
 use super::check_json::check_json;
 use super::fault::{key_path, Fault};
@@ -226,7 +225,7 @@ impl Built {
 
     /// The schemas as a list to find packages and types in.
     pub fn schemas(&self) -> Schemas<'_> {
-        Schemas::new(self.compiled.iter().map(Compiled::linked).collect())
+        Schemas::new(&self.compiled.iter().map(Compiled::linked).collect::<Vec<_>>())
     }
 }
 
@@ -260,7 +259,7 @@ pub(crate) struct Checked {
 /// Checks the document `doc` alone: its depth, the rules of `schema.json`, `meta_package` and its
 /// rule declarations, in that order. Keeps the first error for [`Checked::compile`] to return.
 pub(crate) fn check(doc: Schema<'_>) -> Checked {
-    check_document(&mut Arena::with_max(WORK_BYTES), doc)
+    check_document(&mut Arena::with_max(WORK_BYTES), &meta_rules(), doc)
 }
 
 impl Checked {
@@ -295,7 +294,11 @@ impl Checked {
     }
 }
 
-fn check_document(work: &mut Arena, doc: Schema<'_>) -> Checked {
+fn meta_rules() -> Rules<'static> {
+    Rules::new(meta::TYPE_SCHEMA).expect("schema.json's program is current")
+}
+
+fn check_document(work: &mut Arena, rules: &Rules<'static>, doc: Schema<'_>) -> Checked {
     let (mut package, mut uses) = (String::from(doc.package().as_str()), Vec::new());
     let file = 'check: {
         let too_large = || Error::new(&package, Code::Json(json::Code::TooLarge), String::new());
@@ -307,10 +310,7 @@ fn check_document(work: &mut Arena, doc: Schema<'_>) -> Checked {
         };
         // The file holds the document one level down, so the document may nest one level less than
         // other values. The JSON decoder does not check this.
-        let mut c = Validator::new(&file, work.claims());
-        let result = c.values(meta::TYPE_SCHEMA, DOC, 1, false);
-        *work = c.claims.mem;
-        match result {
+        match Validator::new(&file, work.claims()).values(meta::TYPE_SCHEMA, DOC, 1, false) {
             Ok(()) => {}
             Err(ValidateError::Invalid(e)) => {
                 assert_eq!(e.code, view::Code::DepthLimit, "a valid document fails only its depth");
@@ -319,7 +319,7 @@ fn check_document(work: &mut Arena, doc: Schema<'_>) -> Checked {
             }
             Err(ValidateError::Arena) => break 'check Err(too_large()),
         }
-        if let Err((code, pointer, message)) = check_meta_rules(work, &file) {
+        if let Err((code, pointer, message)) = check_meta_rules(work, rules, &file) {
             break 'check Err(Error::new(&package, code, pointer).because(message));
         }
         let doc = document(&file);
@@ -342,21 +342,19 @@ fn canonical(doc: Schema<'_>) -> Option<Vec<u8>> {
     let mut a = Arena::new();
     let off = meta::TYPE_SCHEMA.copy(doc.0, &mut a).ok()?;
     assert_eq!(off, RESERVED, "a copy into an empty arena starts at its reserved bytes");
-    Some(a.into_vec())
+    Some(a.as_bytes().to_vec())
 }
 
-fn check_meta_rules(work: &mut Arena, file: &[u8]) -> Result<(), (Code, String, &'static str)> {
-    static RULES: OnceLock<Rules<'static>> = OnceLock::new();
-    let rules = RULES.get_or_init(|| Rules::new(meta::TYPE_SCHEMA).expect("schema.json's program is current"));
+fn check_meta_rules(work: &mut Arena, rules: &Rules<'static>, file: &[u8]) -> Result<(), (Code, String, &'static str)> {
     let mut broken = None;
     let v = View { mem: file, off: DOC };
     let r = rules.violations(work, v, meta::TYPE_SCHEMA.measure(file, DOC).0, &mut |v| {
-        broken = Some((Code::Rule(v.rule()), v.path(), v.message()));
+        broken = Some((Code::Rule(v.rule()), v.path().to_string(), v.message()));
         Err(Refused)
     }, Budget::Untrusted);
     match (broken, r) {
         (Some(b), _) => Err(b),
-        (None, Err(CheckError::Limit { path, .. })) => Err((Code::TooLarge, path, "")),
+        (None, Err(CheckError::Limit { path, .. })) => Err((Code::TooLarge, path.to_string(), "")),
         (None, Err(CheckError::Arena)) => Err((Code::TooLarge, String::new(), "")),
         (None, Err(CheckError::Invalid(_) | CheckError::Refused)) => unreachable!("violations does not validate, and the sink refuses only after a violation"),
         (None, Ok(_)) => Ok(()),
@@ -384,7 +382,7 @@ fn compile_types(file: &[u8], sha: &[u8; 32], schemas: &[Linked<'_>], imports: &
     let hashes = decl_hashes(&nodes, &ends, &node_hashes, decls);
     let funcs = func_hashes(doc, &nodes, &ends, &node_hashes, &interfaces, imports);
     let parts = Parts { hashes: &hashes, imports, height, interfaces: &interfaces, funcs: &funcs, worlds: &worlds };
-    let laid = make_layout(file.to_vec(), &nodes, &parts, &[]).ok_or_else(whole)?;
+    let laid = make_layout(file, &nodes, &parts, &[]).ok_or_else(whole)?;
     let hash = document_hash(sha, imports.iter().map(|p| p.linked().hash));
     let program = crate::cel::emit::empty();
     let program = crate::formats::program::Program(View { mem: &program, off: RESERVED });
@@ -393,13 +391,13 @@ fn compile_types(file: &[u8], sha: &[u8; 32], schemas: &[Linked<'_>], imports: &
     let with = |file| schemas.iter().copied().chain([linked(file, program, &hash, &places)]).collect::<Vec<_>>();
     let list = with(&laid);
     check_json(Package { schemas: &list, schema: me })?;
-    let file = make_layout(file.to_vec(), &nodes, &parts, &json_entries(Package { schemas: &list, schema: me })).ok_or_else(whole)?;
+    let file = make_layout(file, &nodes, &parts, &json_entries(Package { schemas: &list, schema: me })).ok_or_else(whole)?;
     let list = with(&file);
-    let mut file = Arena::from_vec(cel::rules::compile(Package { schemas: &list, schema: me }, &file)?);
+    let mut file = Arena::from(&cel::rules::compile(Package { schemas: &list, schema: me }, &file)?[..]);
     let schema = file.ref_at::<CompiledFile>(RESERVED);
     let h = file.alloc_str(&hash).map_err(|_| whole())?;
     file.at(schema).set_hash(h);
-    Ok((file.into_vec(), hash))
+    Ok((file.as_bytes().to_vec(), hash))
 }
 
 fn linked<'a>(file: &'a [u8], program: Program<'a>, hash: &'a str, imports: &'a [u32]) -> Linked<'a> {
@@ -525,7 +523,7 @@ pub(crate) fn build_list(roots: &[Schema<'_>], uses: &[Schema<'_>]) -> Result<Ve
     for &d in roots.iter().chain(uses) {
         docs.entry(d.package().as_str()).or_default().push(d);
     }
-    let mut walk = Walk { docs, work: Arena::with_max(WORK_BYTES), reached: Vec::new(), of: BTreeMap::new(), asked: BTreeMap::new() };
+    let mut walk = Walk { docs, work: Arena::with_max(WORK_BYTES), rules: meta_rules(), reached: Vec::new(), of: BTreeMap::new(), asked: BTreeMap::new() };
     let mut tops: Vec<usize> = Vec::with_capacity(roots.len());
     for root in roots {
         let package = root.package().as_str();
@@ -547,6 +545,8 @@ pub(crate) fn build_list(roots: &[Schema<'_>], uses: &[Schema<'_>]) -> Result<Ve
 struct Walk<'d> {
     docs: BTreeMap<&'d str, Vec<Schema<'d>>>,
     work: Arena,
+    /// The rules of `schema.json`.
+    rules: Rules<'static>,
     reached: Vec<Reached>,
     /// The place of each reached package, by its package name.
     of: BTreeMap<String, usize>,
@@ -616,7 +616,7 @@ impl<'d> Walk<'d> {
                 (Err(l), entries.map(|e| (e.key().as_str().into(), e.value().as_str().into())).collect())
             }
             None => {
-                let c = check_document(&mut self.work, docs[0]);
+                let c = check_document(&mut self.work, &self.rules, docs[0]);
                 if let Some(e) = c.error() {
                     return Err(e.clone());
                 }
@@ -710,12 +710,12 @@ fn document(file: &[u8]) -> Schema<'_> {
 /// The start of the file of a compiled schema: the header, then the value with only its document
 /// set. None if it is too large.
 fn file_of(doc: Schema<'_>) -> Option<Vec<u8>> {
-    let mut file = Arena::from_vec(crate::COMPILED_HEADER.to_vec());
+    let mut file = Arena::from(&crate::COMPILED_HEADER[..]);
     let r = file.alloc::<CompiledFile>().ok()?;
     let d = file.copy(doc).ok()?;
     assert_eq!(d.off(), DOC, "a document follows the inline part of its compiled schema");
     file.at(r).set_document(d);
-    Some(file.into_vec())
+    Some(file.as_bytes().to_vec())
 }
 
 /// The pointer of the first value of `doc` that nests past [`MAX_SCHEMA_DEPTH`]. Encodes `doc` as
@@ -727,9 +727,7 @@ fn depth_pointer(doc: Schema<'_>) -> String {
     let level = MAX_DEPTH - MAX_SCHEMA_DEPTH;
     let e = json::decode_inside(meta::TYPE_SCHEMA, level, json::Whole(&text), &mut Arena::new())
         .expect_err("a document too deep for its file is too deep as JSON");
-    let mut p = Vec::new();
-    json::decode_pointer(&text, e, &mut p);
-    String::from_utf8(p).expect("a pointer of JSON text is UTF-8")
+    json::decode_pointer(&text, e).to_string()
 }
 
 fn use_pointer(alias: &str) -> String {

@@ -61,7 +61,7 @@ pub fn answers(interface: Interface<'static>, json: &[(&str, &str)]) -> Host<'st
     Host {
         interface,
         answer: Box::new(move |name, _, call| {
-            let (_, v) = json.iter().find(|(m, _)| m == name).ok_or_else(|| CallError::Failed(format!("no answer for {name}")))?;
+            let (_, v) = json.iter().find(|(m, _)| m == name).ok_or_else(|| CallError::Failed(format!("no answer for {name}").into()))?;
             let i = interface.members().get(interface.member(name).unwrap());
             give(interface.at(i.type_().get().unwrap()), v, call)
         }),

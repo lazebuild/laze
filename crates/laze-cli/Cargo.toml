@@ -2,6 +2,7 @@
 name = "lazebuild-cli"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "The laze tool: generates code from laze schemas, and checks and compiles template sets"
@@ -14,8 +15,14 @@ name = "laze_cli"
 [[bin]]
 name = "laze"
 path = "src/main.rs"
+required-features = ["std"]
 # The library crate laze has the same name, and so the same documentation page.
 doc = false
+
+[features]
+default = ["std"]
+# `TemplateSet::read` and the tool, which read files.
+std = []
 
 [dependencies]
 laze = { package = "lazebuild", path = "../laze", version = "0.1.0-rc.1" }

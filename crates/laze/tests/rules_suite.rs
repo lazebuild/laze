@@ -14,7 +14,7 @@ fn str_of<'a>(v: &'a Value, key: &str) -> &'a str {
 }
 
 fn show(v: Violation) -> String {
-    format!("{:?} {} {:?}", v.path(), v.rule(), if v.eval_error { "eval_error" } else { v.message() })
+    format!("{:?} {} {:?}", v.path().to_string(), v.rule(), if v.eval_error { "eval_error" } else { v.message() })
 }
 
 fn run(c: &Value, work: &mut Arena) -> Result<(Vec<String>, Option<String>, Spent), String> {

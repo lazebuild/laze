@@ -8,11 +8,12 @@ use crate::{Budget, Limits, Spent};
 use crate::json::{itoa, key_text};
 use crate::formats::meta::TypeCase;
 use crate::formats::program::CheckRule;
+use crate::json::write_token;
 use crate::link::Refused;
 use crate::view::{self, Arena, KeyKind, KeyRef, View};
-use crate::Type;
-use alloc::{string::String, vec::Vec};
-use core::fmt;
+use crate::{heap, Heap, Text, Type, GLOBAL};
+use alloc::vec::Vec;
+use core::fmt::{self, Write};
 
 /// A rule that a value breaks, as [`Rules::check`] gives it to its sink.
 ///
@@ -42,17 +43,9 @@ impl<'s> Violation<'_, 's> {
     }
 
     /// The RFC 6901 pointer of the value in the JSON of the checked value, such as
-    /// `/manager/tags/1` (`spec/rules.md` Paths). [`Violation::append_path`] writes it to a buffer
-    /// that you reuse.
-    pub fn path(&self) -> String {
-        let mut out = String::new();
-        self.append_path(&mut out);
-        out
-    }
-
-    /// Appends [`Violation::path`] to `out`.
-    pub fn append_path(&self, out: &mut String) {
-        write_path(&self.rules.bundles, self.frames, self.mem, out).expect("a String takes any text");
+    /// `/manager/tags/1` (`spec/rules.md` Paths).
+    pub fn path(&self) -> impl fmt::Display + '_ {
+        path(&self.rules.bundles, self.frames, self.mem)
     }
 }
 
@@ -60,9 +53,8 @@ impl fmt::Display for Violation<'_, '_> {
     /// Writes `path: rule: message`, without `path: ` for the checked value itself, and with `
     /// (eval_error)` after a rule that failed to evaluate.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let path = self.path();
-        if !path.is_empty() {
-            write!(f, "{path}: ")?;
+        if path_bytes(&self.rules.bundles, self.frames, self.mem) > 0 {
+            write!(f, "{}: ", self.path())?;
         }
         write!(f, "{}: {}", self.rule(), self.message())?;
         if self.eval_error {
@@ -75,7 +67,7 @@ impl fmt::Display for Violation<'_, '_> {
 impl fmt::Debug for Violation<'_, '_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Violation")
-            .field("path", &self.path())
+            .field("path", &format_args!("{}", self.path()))
             .field("rule", &self.rule())
             .field("message", &self.message())
             .field("eval_error", &self.eval_error)
@@ -93,7 +85,7 @@ pub enum CheckError {
         /// The limit.
         limit: Limit,
         /// The RFC 6901 pointer of the value whose rule was running.
-        path: String,
+        path: Text,
         /// What the check spent.
         spent: Spent,
     },
@@ -205,27 +197,18 @@ fn frames(cells: &[Cell]) -> impl Iterator<Item = Frame> + '_ {
     cells.as_chunks::<{ Frame::CELLS }>().0.iter().map(|c| Frame::load(c))
 }
 
-fn escape(out: &mut impl fmt::Write, name: &str) -> fmt::Result {
-    for c in name.chars() {
-        match c {
-            '~' => out.write_str("~0")?,
-            '/' => out.write_str("~1")?,
-            c => out.write_char(c)?,
+fn path(b: &Bundles<'_>, cells: &[Cell], mem: &[u8]) -> impl fmt::Display {
+    fmt::from_fn(move |out| {
+        let mut above = None;
+        for f in frames(cells) {
+            if let Some(token) = token(b, above, f, mem, &mut [0; 21]) {
+                out.write_char('/')?;
+                write_token(out, core::str::from_utf8(token).expect("a name, or a key that validated"))?;
+            }
+            above = Some(f);
         }
-    }
-    Ok(())
-}
-
-fn write_path(b: &Bundles<'_>, cells: &[Cell], mem: &[u8], out: &mut impl fmt::Write) -> fmt::Result {
-    let mut above = None;
-    for f in frames(cells) {
-        if let Some(token) = token(b, above, f, mem, &mut [0; 21]) {
-            out.write_char('/')?;
-            escape(out, core::str::from_utf8(token).expect("a name, or a key that validated"))?;
-        }
-        above = Some(f);
-    }
-    Ok(())
+        Ok(())
+    })
 }
 
 /// The bytes of the path of the innermost frame before escaping. A violation costs a step for each
@@ -285,7 +268,7 @@ fn case_json<'s>(s: Type<'s>, i: u32) -> &'s [u8] {
 /// The rules of a type and of the types inside it, ready to run. Threads can share it.
 pub struct Rules<'s> {
     bundles: Bundles<'s>,
-    bound: Vec<Bound>,
+    bound: Vec<Bound, Heap>,
     ty: Type<'s>,
     root: Option<Callee>,
     plan: Plan,
@@ -296,9 +279,16 @@ impl<'s> Rules<'s> {
     /// program of one of them has another version, such as in a file that an older `laze gen`
     /// wrote.
     pub fn new(ty: Type<'s>) -> Result<Rules<'s>, LoadError> {
-        let bundles = Bundles::load(&[ty.package()])?;
-        let bound: Vec<Bound> =
-            (0..bundles.schemas.list().len() as u32).map(|k| Bound::new(&bundles, bundles.schemas.linked(k).program, Some(k), Vec::new())).collect();
+        Rules::new_in(ty, GLOBAL)
+    }
+
+    /// Loads the rules as [`Rules::new`] does, on `heap`. Also fails if `heap` refuses.
+    pub fn new_in(ty: Type<'s>, heap: Heap) -> Result<Rules<'s>, LoadError> {
+        let bundles = Bundles::load(&[ty.package()], heap)?;
+        let mut bound = heap::list(bundles.schemas.list().len(), heap)?;
+        for k in 0..bundles.schemas.list().len() as u32 {
+            bound.push(Bound::new(&bundles, bundles.schemas.linked(k).program, Some(k), Vec::new_in(heap))?);
+        }
         let mut sizes = Sizes::default();
         for b in &bound {
             let s = &b.sizes;
@@ -372,8 +362,7 @@ impl<'s> Rules<'s> {
         match self.run(&mut m, root, mem, off, violations) {
             Ok(()) => Ok(m.spent()),
             Err(Stop::Limit(limit)) => {
-                let mut path = String::new();
-                write_path(&self.bundles, m.memory.record_cells(CHECKS), mem, &mut path).expect("a String takes any text");
+                let path = Text::new_in(path(&self.bundles, m.memory.record_cells(CHECKS), mem), m.memory.heap());
                 Err(CheckError::Limit { limit, path, spent: m.spent() })
             }
             Err(Stop::Arena) => Err(CheckError::Arena),

@@ -1,5 +1,6 @@
-use std::collections::BTreeSet;
-use std::rc::Rc;
+use alloc::{format, string::String, string::ToString, vec::Vec};
+use alloc::collections::BTreeSet;
+use alloc::rc::Rc;
 
 use super::compile::MAX_NESTING;
 use super::escape::is_scheme;
@@ -315,7 +316,7 @@ impl State {
             url_text(&mut a.url, &b[..q.unwrap_or(b.len())], i)?;
         }
         let Some(q) = q else { return Ok(b.len()) };
-        self.mode = match std::mem::take(&mut self.mode) {
+        self.mode = match core::mem::take(&mut self.mode) {
             Mode::Tag(t, _) => Mode::Tag(t, None),
             _ => unreachable!(),
         };
@@ -375,7 +376,7 @@ impl State {
     }
 
     fn open(&mut self, b: &[u8], i: usize, closed: bool) -> Result<usize, Fail> {
-        let Mode::Tag(tag, _) = std::mem::take(&mut self.mode) else { unreachable!() };
+        let Mode::Tag(tag, _) = core::mem::take(&mut self.mode) else { unreachable!() };
         match &*tag.name {
             "title" => self.mode = Mode::RcData("title"),
             "textarea" => self.mode = Mode::RcData("textarea"),

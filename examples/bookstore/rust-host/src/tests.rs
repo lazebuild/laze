@@ -66,7 +66,7 @@ fn link(text: &str) -> Package<'static> {
     let doc = laze::json::decode(TYPE_SCHEMA, text.as_bytes(), &mut a).map(|off| -> SchemaRef { a.ref_at(off) }).unwrap();
     let c = laze::schemas::compile(a.get(doc), &[], &[], &mut |e| panic!("{e}")).unwrap();
     let (file, hash) = (c.file.into_owned().leak(), c.hash.into_owned().leak());
-    let schemas: &'static laze::Schemas<'static> = Box::leak(Box::new(laze::Schemas::new(vec![Linked::embed(file, hash, &[])])));
+    let schemas: &'static laze::Schemas<'static> = Box::leak(Box::new(laze::Schemas::new(&[Linked::embed(file, hash, &[])])));
     schemas.at(0).unwrap()
 }
 
@@ -422,7 +422,7 @@ fn liblazec() {
 
     let file = list.get(k).file().bytes();
     let compiled = laze::formats::bundle::Compiled::open(file, &mut Arena::new()).unwrap();
-    let one = laze::Schemas::new(vec![laze::Linked::embed(file, compiled.hash().as_str(), &[])]);
+    let one = laze::Schemas::new(&[laze::Linked::embed(file, compiled.hash().as_str(), &[])]);
     let mut t = Arena::new();
     let tr = t.alloc::<TypeRef>().unwrap();
     t.at(tr).set_schema(k);
@@ -464,7 +464,7 @@ fn liblazec() {
 /// Instantiates the guest `wat`, which exports every member of `x`.
 fn exports(wat: &str, x: Interface<'_>, imports: &[&'static dyn Implementation]) -> Instance {
     let info = |(j, m): (u32, laze::formats::layout::Member<'_>)| {
-        let name = laze::wasm::export_name(x, j);
+        let name = laze::wasm::export_name(x, j).to_string();
         tree::parse(format!(r#"{{"name":"{name}","import":false,"hash":"{}"}}"#, m.name()).as_bytes()).unwrap()
     };
     let info: Vec<Value> = (0..).zip(x.members().iter()).map(info).collect();

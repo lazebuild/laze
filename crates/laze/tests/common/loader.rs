@@ -21,9 +21,8 @@ pub fn build(roots: &[Schema<'_>], uses: &[Schema<'_>]) -> Result<Built, Error> 
 /// does not decode, the error has no package name.
 pub fn build_by_name(root: &[u8], mut fetch: impl FnMut(&str) -> Result<Vec<u8>, String>) -> Result<Built, Error> {
     if let Err(e) = laze::json::decode(TYPE_SCHEMA, root, &mut Arena::new()) {
-        let mut at = Vec::new();
-        laze::json::decode_pointer(root, e, &mut at);
-        return Err(Error { package: String::new(), code: Code::Json(e.code), pointer: String::from_utf8(at).unwrap(), message: String::new() });
+        let pointer = laze::json::decode_pointer(root, e).to_string();
+        return Err(Error { package: String::new(), code: Code::Json(e.code), pointer, message: String::new() });
     }
     let mut texts = vec![root.to_vec()];
     let (mut loaded, mut why) = (BTreeSet::new(), BTreeMap::new());
