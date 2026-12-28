@@ -77,4 +77,5 @@ A runner also checks, for every case:
 
 ## Runner
 
-Rust runs it in `crates/laze/tests/json_suite.rs`, with `json_alloc.rs` and `link_check.rs` beside it.
+Rust runs it in `crates/laze/tests/json_suite.rs`, with `codec_alloc.rs` and
+`internal/link_check.rs` beside it.

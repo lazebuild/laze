@@ -1,0 +1,143 @@
+{
+  "$schema": "laze:schema",
+  "$package": "example:cbor",
+  "vBool": "bool",
+  "vS8": "s8",
+  "vU8": "u8",
+  "vU16": "u16",
+  "vS32": "s32",
+  "vS64": "s64",
+  "vU64": "u64",
+  "vF32": "f32",
+  "vF64": "f64",
+  "vChar": "char",
+  "vString": "string",
+  "html": { "$type": "trusted" },
+  "bytes": { "$type": "list", "of": "u8" },
+  "bytes4": { "$type": "list", "of": "u8", "len": 4 },
+  "bools": { "$type": "list", "of": "bool" },
+  "s16s": { "$type": "list", "of": "s16" },
+  "u64s": { "$type": "list", "of": "u64" },
+  "f32s": { "$type": "list", "of": "f32" },
+  "f64s": { "$type": "list", "of": "f64" },
+  "chars": { "$type": "list", "of": "char" },
+  "strs": { "$type": "list", "of": "string" },
+  "s16x3": { "$type": "list", "of": "s16", "len": 3 },
+  "item": { "$type": "record", "id": "u32", "name": "string", "active": "bool" },
+  "items": { "$type": "list", "of": "item" },
+  "order": {
+    "$type": "record",
+    "id": { "$type": "u64", "$json": { "name": "$id" } },
+    "note": { "$type": "option", "of": "string" },
+    "item": "item",
+    "at": { "$type": "option", "of": "f64" },
+    "gift": { "$type": "option", "of": "item" }
+  },
+  "sparse": {
+    "$type": "record",
+    "f0": { "$type": "option", "of": "u8" }, "f1": { "$type": "option", "of": "u8" },
+    "f2": { "$type": "option", "of": "u8" }, "f3": { "$type": "option", "of": "u8" },
+    "f4": { "$type": "option", "of": "u8" }, "f5": { "$type": "option", "of": "u8" },
+    "f6": { "$type": "option", "of": "u8" }, "f7": { "$type": "option", "of": "u8" },
+    "f8": { "$type": "option", "of": "u8" }, "f9": { "$type": "option", "of": "u8" },
+    "f10": { "$type": "option", "of": "u8" }, "f11": { "$type": "option", "of": "u8" },
+    "f12": { "$type": "option", "of": "u8" }, "f13": { "$type": "option", "of": "u8" },
+    "f14": { "$type": "option", "of": "u8" }, "f15": { "$type": "option", "of": "u8" },
+    "f16": { "$type": "option", "of": "u8" }, "f17": { "$type": "option", "of": "u8" },
+    "f18": { "$type": "option", "of": "u8" }, "f19": { "$type": "option", "of": "u8" },
+    "f20": { "$type": "option", "of": "u8" }, "f21": { "$type": "option", "of": "u8" },
+    "f22": { "$type": "option", "of": "u8" }, "f23": { "$type": "option", "of": "u8" },
+    "f24": { "$type": "option", "of": "u8" }, "f25": { "$type": "option", "of": "u8" }
+  },
+  "boxOpt": {
+    "$type": "record",
+    "a": "u8",
+    "f": { "$type": "box", "of": { "$type": "option", "of": "u8" } }
+  },
+  "tup": { "$type": "tuple", "items": ["u8", "string"] },
+  "var": { "$type": "variant", "none": null, "num": "u32", "item": "item", "name": { "$type": "string", "$json": { "name": "the name" } } },
+  "res": { "$type": "result", "ok": "u8", "error": "string" },
+  "resNone": { "$type": "result" },
+  "en": {
+    "$type": "enum",
+    "cases": [
+      "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m",
+      "n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z"
+    ]
+  },
+  "fl": { "$type": "flags", "flags": ["x", "y", "z"] },
+  "fls": { "$type": "list", "of": "fl", "len": 2 },
+  "enFl": { "$type": "tuple", "items": ["en", "fl"] },
+  "fl32": {
+    "$type": "flags",
+    "flags": [
+      "b0", "b1", "b2", "b3", "b4", "b5", "b6", "b7", "b8", "b9", "b10", "b11", "b12", "b13", "b14", "b15",
+      "b16", "b17", "b18", "b19", "b20", "b21", "b22", "b23", "b24", "b25", "b26", "b27", "b28", "b29", "b30", "b31"
+    ]
+  },
+  "mStr": { "$type": "map", "key": "string", "value": "u8" },
+  "mS8": { "$type": "map", "key": "s8", "value": "bool" },
+  "mU64": { "$type": "map", "key": "u64", "value": "string" },
+  "mBool": { "$type": "map", "key": "bool", "value": "u8" },
+  "mChar": { "$type": "map", "key": "char", "value": "u8" },
+  "mItem": { "$type": "map", "key": "u32", "value": "item" },
+  "opt": { "$type": "option", "of": "u8" },
+  "optOpt": { "$type": "option", "of": { "$type": "option", "of": "u8" } },
+  "nested": { "$type": "record", "a": "u8", "o": "optOpt" },
+  "optTup": { "$type": "option", "of": { "$type": "tuple", "items": ["u8", "u8"] } },
+  "bx": { "$type": "box", "of": "item" },
+  "b64": { "$type": "list", "of": "u8", "$json": { "base64": "rawStd" } },
+  "uv": {
+    "$type": "variant",
+    "$json": { "untagged": true },
+    "nil": null, "flag": "bool", "num": "f64", "text": "string",
+    "list": { "$type": "list", "of": "item" }, "item": "item"
+  },
+  "uvs": { "$type": "list", "of": "uv" },
+  "ubText": { "$type": "variant", "$json": { "untagged": true }, "b": "b64", "l": { "$type": "list", "of": "u8" } },
+  "ubArray": { "$type": "variant", "$json": { "untagged": true }, "s": "string", "l": { "$type": "list", "of": "u8" } },
+  "ue": { "$type": "variant", "$json": { "untagged": true }, "e": "en", "n": "s64" },
+  "um": { "$type": "variant", "$json": { "untagged": true }, "m": { "$type": "map", "key": "string", "value": "item" } },
+  "uen": {
+    "$type": "variant",
+    "$json": { "untagged": true },
+    "l": { "$type": "list", "of": "en" }, "r": { "$type": "record", "e": "en", "f": "fl", "r": "res" }
+  },
+  "ufl": {
+    "$type": "variant",
+    "$json": { "untagged": true },
+    "l": "fls", "m": { "$type": "map", "key": "string", "value": "en" }
+  },
+  "entry": { "$type": "record", "k": "string", "v": { "$type": "option", "of": "u8" } },
+  "es": { "$type": "list", "of": "entry", "$json": { "entries": true } },
+  "rest": { "$type": "record", "name": "string", "all": { "$type": "mStr", "$json": { "name": "..." } } },
+  "restEs": {
+    "$type": "record",
+    "all": { "$type": "es", "$json": { "name": "..." } },
+    "name": { "$type": "option", "of": "string" }
+  },
+  "x": { "$type": "record", "x": "u8" },
+  "other": {
+    "$type": "record",
+    "tag": { "$type": "string", "$json": { "name": "kind" } },
+    "all": { "$type": "mStr", "$json": { "name": "..." } }
+  },
+  "tv": {
+    "$type": "variant",
+    "$json": { "tag": "kind", "shorthand": true, "fallback": "other" },
+    "a": "x", "b": null, "other": "other"
+  },
+  "tvEntry": { "$type": "record", "k": "string", "v": "tv" },
+  "tvs": { "$type": "list", "of": "tvEntry", "$json": { "entries": true } },
+  "tn": { "$type": "variant", "$json": { "tag": "t" }, "a": "x", "b": null },
+  "tr": { "$type": "variant", "$json": { "tag": "t" }, "a": { "$type": "record", "all": { "$type": "mStr", "$json": { "name": "..." } } } },
+  "deep": { "$type": "list", "of": "deep" },
+  "deepMap": { "$type": "map", "key": "string", "value": "deepMap" },
+  "deepVar": { "$type": "variant", "k": { "$type": "box", "of": "deepVar" }, "e": null },
+  "deepRec": { "$type": "record", "r": { "$type": "option", "of": { "$type": "box", "of": "deepRec" } } },
+  "deepTv": { "$type": "variant", "$json": { "tag": "t" }, "k": { "$type": "record", "v": { "$type": "box", "of": "deepTv" } }, "e": null },
+  "bigItem": { "$type": "option", "of": { "$type": "list", "of": "u8", "len": 134217728 } },
+  "big": { "$type": "list", "of": "bigItem" },
+  "bigMap": { "$type": "map", "key": "string", "value": "bigItem" },
+  "bigRest": { "$type": "record", "all": { "$type": "bigMap", "$json": { "name": "..." } } }
+}

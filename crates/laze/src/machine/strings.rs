@@ -1,7 +1,8 @@
 use super::read::{checked_int, checked_uint, elem, item, peek, text};
 use super::{kind, space, Machine, Run, Slot, Stop};
 use crate::formats::program::{Builtin, Error};
-use crate::json::{nearest, shortest, Decimal, Output};
+use crate::codec::output::Output;
+use crate::json::{nearest, shortest, Decimal};
 use crate::templates::escape::{Fill, Sink};
 use core::fmt::Write;
 

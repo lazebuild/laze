@@ -34,12 +34,13 @@ The inventory was built from the code, not from other docs:
 
 `laze` needs no `std`. It has these features:
 
-- `json`: the codec.
+- `json`: the JSON codec.
+- `cbor`: the CBOR codec. It needs `json`.
 - `runtime`: `values` and `templates`'s run side. It needs `json`.
 - `compile`: `schemas` and `templates`'s compiler. It needs `runtime` and `json`.
 - `guest`: `wasm::guest`.
 
-The default is `compile`, `runtime` and `json`.
+The default is `compile`, `runtime`, `json` and `cbor`.
 
 #### `laze`
 
@@ -58,6 +59,7 @@ The default is `compile`, `runtime` and `json`.
 | `laze::formats::meta` | | Views of `schema.json`, the schema of schemas. | | 202 names, see the appendix |
 | `laze::formats::program` | | Views of `program.json`, a schema's or template set's compiled program. `Program::open` checks a program's `.laze` file's header and validates it. | | 90 names, see the appendix |
 | `laze::json` | `json` | The JSON codec (`spec/json.md`). It reads a `laze::Type`'s layout and its JSON names and options in place and builds nothing. `decode` reads bytes in memory and `decode_from` a `link::Source`, to the same value or error. `encode` appends to bytes and `encode_to` writes a `link::Sink`, the same text. | enum `Code`; fn `decode`, `decode_from`, `decode_pointer`, `encode`, `encode_pointer`, `encode_to`; struct `Error` | |
+| `laze::cbor` | `cbor` | The CBOR codec (`spec/cbor.md`), with the funcs of `laze::json`. An encode takes the `Form`: `Map` for a reader that may not have the schema, or `Array`, the smallest and the fastest, when both sides have it. A decode takes both. | enum `Code`, `Form`; fn `decode`, `decode_from`, `decode_pointer`, `encode`, `encode_pointer`, `encode_to`; struct `Error` | |
 | `laze::values` | `runtime` | Checks a valid value against the rules of its type and of the values inside it, by running the check funcs of its schemas' programs. | enum `CheckError`; struct `Rules`, `Violation` | |
 | `laze::templates` | `runtime` | The template language: compile (with `compile`), which writes each error and warning to a sink of diagnostics, load, link and render. | const `CHUNK`, `MAX_DEPTH`, `MAX_PARAMS`; enum `At`, `CompileError`, `InstanceError`, `Mode`, `RenderError`, `Severity`; fn `compile`; struct `Diagnostic`, `Error`, `Export`, `Func`, `Instance`, `Set` | |
 | `laze::schemas` | `compile` | Schema documents (`spec/schema.md`): packages, the build that compiles them, and the compile of one against the schemas it uses. Each writes the error it finds to a sink of diagnostics. | const `LAYOUT_JSON`, `SCHEMA_JSON`, `SCHEMA_PACKAGE`; enum `Code`, `CompileError`; fn `build`, `compile`; struct `Built`, `Compiled`, `Error` | |
@@ -76,8 +78,8 @@ The binary `laze` (from `src/main.rs`) has the commands `gen`, `check` and `comp
 | Module | For | Hand-written names | Generated names |
 | --- | --- | --- | --- |
 | `laze_lib` | The interfaces of `laze:lib` run in the core, natively, and the built-in packages. | const `BUILT_IN`, `MAX_MESSAGE`; struct `Lib` | macro `export_compiler`, `export_runtime`, the worlds of `laze:lib`, which `src/wasm.rs` exports |
-| `laze_lib::c` | The C ABI of `liblaze.a`, declared in `laze.h`: arenas, schemas, values, JSON, rules and template sets, each loaded once and kept. | const `LAZE_BUSY`, `LAZE_COST_LIMIT`, `LAZE_FAILED`, `LAZE_HTML`, `LAZE_LIST_U8`, `LAZE_MEMORY_LIMIT`, `LAZE_OK`, `LAZE_REFUSED`, `LAZE_SCALAR`, `LAZE_SINK`, `LAZE_SOURCE`, `LAZE_STRING`, `LAZE_TEXT`, `LAZE_TOO_LARGE`, `LAZE_VALUE`, `LAZE_VALUES`; fn `laze_arena_alloc`, `laze_arena_bytes`, `laze_arena_clear`, `laze_arena_data`, `laze_arena_free`, `laze_arena_new`, `laze_arena_truncate`, `laze_build`, `laze_built_in`, `laze_check`, `laze_compile`, `laze_copy`, `laze_decode`, `laze_decode_from`, `laze_encode`, `laze_encode_to`, `laze_error_free`, `laze_export_implementation`, `laze_find`, `laze_find_interface`, `laze_free`, `laze_generate`, `laze_instance_export`, `laze_instance_free`, `laze_instance_new`, `laze_load`, `laze_render`, `laze_rules_free`, `laze_rules_new`, `laze_schemas_at`, `laze_schemas_free`, `laze_schemas_len`, `laze_set_exports`, `laze_set_free`, `laze_set_imports`, `laze_set_new`, `laze_validate`; struct `LazeArg`, `LazeBytes`, `LazeCall`, `LazeError`, `LazeExport`, `LazeImplementation`, `LazeInstance`, `LazeInterfaceRef`, `LazeLimits`, `LazeLinked`, `LazePair`, `LazeRules`, `LazeSchemas`, `LazeSet`, `LazeSource`, `LazeSpent`, `LazeTypeRef`; type `LazeArena`, `LazeCallFn`, `LazeOnDiagnostic`, `LazeOnViolation`, `LazePut`, `LazeRead`, `LazeWrite` | |
-| `laze_lib::api` | Views of `lib.json`, the package `laze:lib`: its records, interfaces and worlds. | | 90 names, see the appendix |
+| `laze_lib::c` | The C ABI of `liblaze.a`, declared in `laze.h`: arenas, schemas, values, JSON, CBOR, rules and template sets, each loaded once and kept. | const `LAZE_BUSY`, `LAZE_CBOR_ARRAY`, `LAZE_CBOR_MAP`, `LAZE_COST_LIMIT`, `LAZE_FAILED`, `LAZE_HTML`, `LAZE_LIST_U8`, `LAZE_MEMORY_LIMIT`, `LAZE_OK`, `LAZE_REFUSED`, `LAZE_SCALAR`, `LAZE_SINK`, `LAZE_SOURCE`, `LAZE_STRING`, `LAZE_TEXT`, `LAZE_TOO_LARGE`, `LAZE_VALUE`, `LAZE_VALUES`; fn `laze_arena_alloc`, `laze_arena_bytes`, `laze_arena_clear`, `laze_arena_data`, `laze_arena_free`, `laze_arena_new`, `laze_arena_truncate`, `laze_build`, `laze_built_in`, `laze_cbor_decode`, `laze_cbor_decode_from`, `laze_cbor_encode`, `laze_cbor_encode_to`, `laze_check`, `laze_compile`, `laze_copy`, `laze_decode`, `laze_decode_from`, `laze_encode`, `laze_encode_to`, `laze_error_free`, `laze_export_implementation`, `laze_find`, `laze_find_interface`, `laze_free`, `laze_generate`, `laze_instance_export`, `laze_instance_free`, `laze_instance_new`, `laze_load`, `laze_render`, `laze_rules_free`, `laze_rules_new`, `laze_schemas_at`, `laze_schemas_free`, `laze_schemas_len`, `laze_set_exports`, `laze_set_free`, `laze_set_imports`, `laze_set_new`, `laze_validate`; struct `LazeArg`, `LazeBytes`, `LazeCall`, `LazeError`, `LazeExport`, `LazeImplementation`, `LazeInstance`, `LazeInterfaceRef`, `LazeLimits`, `LazeLinked`, `LazePair`, `LazeRules`, `LazeSchemas`, `LazeSet`, `LazeSource`, `LazeSpent`, `LazeTypeRef`; type `LazeArena`, `LazeCallFn`, `LazeOnDiagnostic`, `LazeOnViolation`, `LazePut`, `LazeRead`, `LazeWrite` | |
+| `laze_lib::api` | Views of `lib.json`, the package `laze:lib`: its records, interfaces and worlds. | | 109 names, see the appendix |
 
 `liblaze.wasm` exports the world `runtime` and `liblazec.wasm` the world `compiler` of `laze:lib`
 (`spec/abi.md` liblaze). A host calls them through the clients it generates for `laze:lib`.
@@ -86,6 +88,7 @@ The binary `laze` (from `src/main.rs`) has the commands `gen`, `check` and `comp
 | --- | --- | --- | --- |
 | `values` | `validate`, `check` | yes | yes |
 | `json` | `decode`, `decodeFrom`, `encode`, `encodeTo` | yes | yes |
+| `cbor` | `decode`, `decodeFrom`, `encode`, `encodeTo` | yes | |
 | `schemas` | `build` | | yes |
 | `templates` | `compile`, `generate` | | yes |
 
@@ -112,6 +115,7 @@ The module is `laze.build/laze`. Its public packages are:
 | `lazeguest` | A wasm guest's side of the call ABI (`spec/abi.md`). | const `MaxBuffers`, `SchemaHash`; var `Compiled`, `InterfaceInfo`, `TypeFuncInfo`; func `BuildFuncInfoList`, `Export`, `ImplementInfo`, `NewFuncInfo`, `NewFuncInfoList`, `NewImport`, `NewInfoClient`, `Realloc`; type `FuncInfo`, `FuncInfoList`, `FuncInfoListBuilder`, `Import`, `Info`, `InfoClient`, `Uint8List32`, `World` |
 | `lazehtml` | The trusted types of `laze:html`, and its reports. | const `FilterResourceComponent`, `FilterUrl`, `SchemaHash`; var `Compiled`, `TypeFilter`, `TypeHtml`, `TypeReport`, `TypeResourceUrl`, `TypeUrl`; func `EscapeHtml`, `NewReport`, `SanitizeUrl`, `TrustHtml`, `TrustHtmlRef`, `TrustResourceUrl`, `TrustResourceUrlRef`, `TrustUrl`, `TrustUrlRef`; type `Filter`, `Html`, `HtmlRef`, `Report`, `ResourceUrl`, `ResourceUrlRef`, `Url`, `UrlRef` |
 | `lazejson` | The JSON codec. | func `Find`, `LineCol`; type `Codec`, `Encoder`, `Error` |
+| `lazecbor` | The CBOR codec. | const `Array`, `Map`; type `Codec`, `Error`, `Form` |
 | `lazeprogram` | Checking values against their `$rules`, and rendering template sets. | const `Chunk`, `MaxDepth`, `Version`; func `Instantiate`, `LoadSet`, `NewRules`; type `CheckError`, `CheckOptions`, `Export`, `Instance`, `LoadError`, `RenderError`, `RenderOptions`, `Rules`, `Set`, `Violation` |
 | `lazeschema` | Building schema documents and compiling template sets, by `liblazec.wasm`. | const `HTML`, `Text`; func `Build`, `CompileSet`, `DocumentOf`, `Parse`; type `Diagnostic`, `Document`, `Error`, `Mode`, `SetError`, `Source` |
 | `lazewasm` | A wasm host's side of the call ABI. It imports no engine. | const `F32`, `F64`, `FirstPort`, `I32`, `I64`, `MaxLen`; func `Arg`, `ExportName`, `FieldName`, `Lift`, `Lower`, `ModuleName`, `NewHost`, `Pair`, `Params`, `PutTotal`, `Region`, `Result`; type `Guest`, `Host`, `Ports`, `ValType` |
@@ -136,6 +140,8 @@ These are the methods of the hand-written types:
 | `laze.ValidateError` | `Error` |
 | `laze.ValuesFunc` | `Put` |
 | `laze.View` | `At`, `Bool`, `Clear`, `Deref`, `Elements`, `F32`, `F64`, `Fixed`, `InitOption`, `List`, `PutBool`, `PutBox`, `PutF32`, `PutF64`, `PutList`, `PutStr`, `PutU16`, `PutU32`, `PutU64`, `PutU8`, `Str`, `U16`, `U32`, `U64`, `U8` |
+| `lazecbor.Codec` | `MarshalAppend`, `MarshalWrite`, `Unmarshal`, `UnmarshalRead` |
+| `lazecbor.Error` | `Error` |
 | `lazejson.Codec` | `MarshalAppend`, `MarshalWrite`, `Unmarshal`, `UnmarshalRead` |
 | `lazejson.Encoder` | `Append`, `Len` |
 | `lazejson.Error` | `Error` |
@@ -170,6 +176,7 @@ The package is `@lazebuild/laze`. Its `package.json` `exports` are:
 | --- | --- | --- |
 | `@lazebuild/laze` | Typed values in an arena, read and written in place. Interfaces, implementations and calls. What generated code uses. | value `Arena`, `BindError`, `Box`, `Call`, `CallError`, `Client`, `Entry`, `FixedList`, `Interface`, `Limits`, `List`, `ListBuilder`, `MAX_DEPTH`, `MAX_HEIGHT`, `MAX_LIMIT_BYTES`, `MAX_LIST_BYTES`, `MAX_SIZE`, `MapBuilder`, `MapView`, `Option`, `RESERVED`, `Str`, `Struct`, `TooLargeError`, `Trusted`, `ValidateError`, `View`, `argKind`, `at`, `bind`, `bool`, `box`, `caseOf`, `char`, `charOf`, `checkScalar`, `copy`, `copyAt`, `declared`, `decode`, `encode`, `enumOf`, `f32`, `f64`, `fixed`, `flagsOf`, `fromBase64`, `implement`, `lazy`, `link`, `list`, `map`, `option`, `reader`, `returns`, `s16`, `s32`, `s64`, `s8`, `scalarValue`, `string`, `u16`, `u32`, `u64`, `u8`, `validate`, `writer`; type `Arg`, `ArgKind`, `As`, `Bound`, `BoxType`, `Char`, `DeclaredType`, `EntryType`, `EnumType`, `F32`, `F64`, `Field`, `FlagsType`, `Handle`, `Implementation`, `Limit`, `Linked`, `LinkedType`, `ListType`, `MapType`, `Member`, `Need`, `Param`, `Read`, `S16`, `S32`, `S64`, `S8`, `Scalar`, `Sink`, `Source`, `Spent`, `Type`, `U16`, `U32`, `U64`, `U8`, `Value`, `Values`, `Write` |
 | `@lazebuild/laze/json` | The JSON codec. Decoding runs in `liblaze.wasm`. | value `Decoder`, `JsonError`, `encode`, `encodeTo`, `find`, `lineCol` |
+| `@lazebuild/laze/cbor` | The CBOR codec. Decoding runs in `liblaze.wasm`. | value `CborError`, `Decoder`, `encode`, `encodeTo`; type `Form` |
 | `@lazebuild/laze/program` | Checking values against their `$rules`, and rendering template sets. | value `CHUNK`, `Check`, `CheckError`, `Export`, `Instance`, `LoadError`, `RenderError`, `Rules`, `TemplateSet`, `instantiate`; type `Violation` |
 | `@lazebuild/laze/html` | The trusted types of `laze:html`, and its reports. | value `Filter`, `Html`, `HtmlRef`, `Report`, `ResourceUrl`, `ResourceUrlRef`, `Url`, `UrlRef`, `compiled`, `escapeHtml`, `formatReport`, `sanitizeUrl` |
 | `@lazebuild/laze/schema` | Building schema documents and compiling template sets, by `liblazec.wasm`. | value `Compiler`, `Document`, `SchemaError`, `SetError`, `documentOf`, `formatDiagnostic`; type `CompiledSet`, `Diagnostic`, `Mode`, `Source` |
@@ -179,15 +186,15 @@ The package is `@lazebuild/laze`. Its `package.json` `exports` are:
 
 ### Swift
 
-The package is `laze-swift`, with one module, `Laze`. The core runs in `liblaze.a`: JSON, validation, copies,
-rules, template sets and the compiler. Views, builders and the code of interfaces are Swift. A name that
+The package is `laze-swift`, with one module, `Laze`. The core runs in `liblaze.a`: JSON, CBOR, validation,
+copies, rules, template sets and the compiler. Views, builders and the code of interfaces are Swift. A name that
 starts with `_` is for generated code.
 
 | Kind | Names |
 | --- | --- |
 | class | `Arena`, `Call`, `Instance`, `Linked`, `Rules`, `TemplateSet` |
-| struct | `ArenaList`, `ArenaMap`, `ArenaString`, `BindError`, `Bound`, `Box`, `BuildError`, `Diagnostic`, `Export`, `FixedList`, `Interface`, `JSONError`, `Limits`, `LinkedType`, `LoadError`, `Need`, `Option`, `RawView`, `RenderError`, `SchemaDocument`, `SetError`, `Spent`, `TemplateSource`, `TooLargeError`, `ValidationError`, `Value`, `Violation` |
-| enum | `Argument`, `CallError`, `CheckError`, `Html`, `InstantiateError`, `Limit`, `Mode` |
+| struct | `ArenaList`, `ArenaMap`, `ArenaString`, `BindError`, `Bound`, `Box`, `BuildError`, `CodecError`, `Diagnostic`, `Export`, `FixedList`, `Interface`, `Limits`, `LinkedType`, `LoadError`, `Need`, `Option`, `RawView`, `RenderError`, `SchemaDocument`, `SetError`, `Spent`, `TemplateSource`, `TooLargeError`, `ValidationError`, `Value`, `Violation` |
+| enum | `Argument`, `CBORForm`, `CallError`, `CheckError`, `Html`, `InstantiateError`, `Limit`, `Mode` |
 | protocol | `Assignable`, `BoxHandle`, `EnumScalar`, `FlagsScalar`, `Implementation`, `Inline`, `IntegerScalar`, `ListHandle`, `MapKey`, `Scalar`, `Storable`, `Trusted`, `Typed`, `Wrapper` |
 | typealias | `Sink`, `Source`, `ValueSink` |
 | func | `bind`, `build`, `compile` |
@@ -217,8 +224,11 @@ starts with `_` is for generated code.
 | A broken rule | `values::Violation` | `lazeprogram.Violation` | `Violation` | `Violation` |
 | What a run spent | the `Spent` that it returns | `Spent` of the options | `spent` of the `Check`, and the result of `render` | the `Spent` that a check returns, and `spent` of the `Call` |
 | Limits of a run | `Budget`, `Limits` | `*laze.Limits`, nil for the default | `Limits`, or undefined | `Limits?` |
-| Decode and encode JSON | `json::decode`, `decode_from`, `encode`, `encode_to` | `Codec.Unmarshal`, `UnmarshalRead`, `MarshalAppend`, `MarshalWrite` | `Decoder.decode`, `decodeFrom`, `encode`, `encodeTo` | `Value(json:as:in:)`, `Value(reading:as:in:work:)`, `Value.json(work:)`, `json(to:work:)` |
-| JSON error | `json::Error` | `lazejson.Error` | `JsonError` | `JSONError` |
+| Decode and encode JSON | `json::decode`, `decode_from`, `encode`, `encode_to` | `Codec.Unmarshal`, `UnmarshalRead`, `MarshalAppend`, `MarshalWrite` | `Decoder.decode`, `decodeFrom`, `encode`, `encodeTo` | `Value(json:as:in:)`, `Value(json:as:in:work:)`, `Value.json(work:)`, `json(to:work:)` |
+| JSON error | `json::Error` | `lazejson.Error` | `JsonError` | `CodecError` |
+| Decode and encode CBOR | `cbor::decode`, `decode_from`, `encode`, `encode_to` | `Codec.Unmarshal`, `UnmarshalRead`, `MarshalAppend`, `MarshalWrite` of `lazecbor` | `Decoder.decode`, `decodeFrom`, `encode`, `encodeTo` of `@lazebuild/laze/cbor` | `Value(cbor:as:in:)`, `Value(cbor:as:in:work:)`, `Value.cbor(_:work:)`, `cbor(_:to:work:)` |
+| The form of CBOR that an encode writes | `cbor::Form` | `lazecbor.Form` | `Form` | `CBORForm` |
+| CBOR error | `cbor::Error` | `lazecbor.Error` | `CborError` | `CodecError` |
 | Compile a template set | `templates::compile` | `lazeschema.CompileSet` | `Compiler.compileSet` | `compile(_:as:for:)` |
 | A loaded template set | `templates::Set` | `lazeprogram.Set`, by `LoadSet` | `TemplateSet` | `TemplateSet` |
 | Link a set to the code it imports | `Instance::new` | `lazeprogram.Instantiate` | `instantiate` | `TemplateSet.instantiate` |
@@ -240,7 +250,7 @@ starts with `_` is for generated code.
 | Rule | Meaning here |
 | --- | --- |
 | One way | A thing a caller does has one public entry point. |
-| One place | A type is defined in the package or module a caller imports it from. No alias or `pub use` gives a second path to it. |
+| One place | A type is defined in the package or module a caller imports it from. No alias or `pub use` gives a second path to it. The one exception in Rust is `Code` and `Error`, which `laze::json` and `laze::cbor` share. |
 | Same nouns and verbs | A concept has one name in every language, spelled as each language spells it. A name means one thing. |
 | Public only for callers | A name that only another package of the same library uses is internal. |
 
@@ -465,13 +475,14 @@ Every name below is generated. The lists come from rustdoc JSON. The ports keep 
 
 | Kind | Generated names |
 | --- | --- |
-| const (20) | `BUNDLE`, `INTERFACE_JSON`, `INTERFACE_SCHEMAS`, `INTERFACE_TEMPLATES`, `INTERFACE_VALUES`, `PACKAGE`, `SCHEMA_HASH`, `TYPE_DECODED`, `TYPE_DECODE_RESULT`, `TYPE_GENERATED`, `TYPE_JSON_ERROR`, `TYPE_LAYOUT_ERROR`, `TYPE_LINK`, `TYPE_LINKED`, `TYPE_PARAM`, `TYPE_RESOLVE_ERROR`, `TYPE_SOURCE_FILE`, `TYPE_TEMPLATE_ERROR`, `TYPE_TYPE_REF`, `TYPE_VIOLATION` |
-| fn (4) | `implement_json`, `implement_schemas`, `implement_templates`, `implement_values` |
+| const (27) | `BUNDLE`, `INTERFACE_CBOR`, `INTERFACE_JSON`, `INTERFACE_SCHEMAS`, `INTERFACE_TEMPLATES`, `INTERFACE_VALUES`, `PACKAGE`, `SCHEMA_HASH`, `TYPE_CODEC_ERROR`, `TYPE_DECODED`, `TYPE_DECODE_RESULT`, `TYPE_DIAGNOSTIC`, `TYPE_ENCODE_RESULT`, `TYPE_ENCODE_TO_RESULT`, `TYPE_FORM`, `TYPE_GENERATED`, `TYPE_LAYOUT_ERROR`, `TYPE_LINK`, `TYPE_LINKED`, `TYPE_MODE`, `TYPE_PARAM`, `TYPE_RESOLVE_ERROR`, `TYPE_SEVERITY`, `TYPE_SOURCE_FILE`, `TYPE_TEMPLATE_ERROR`, `TYPE_TYPE_REF`, `TYPE_VIOLATION` |
+| enum (3) | `Form`, `Mode`, `Severity` |
+| fn (5) | `implement_cbor`, `implement_json`, `implement_schemas`, `implement_templates`, `implement_values` |
 | macro (2) | `export_compiler`, `export_runtime` |
 | static (1) | `SCHEMAS` |
-| struct (46) | `DecodeResult`, `DecodeResultMut`, `Decoded`, `DecodedMut`, `Generated`, `GeneratedMut`, `JsonClient`, `JsonEncodeResult`, `JsonEncodeResultMut`, `JsonEncodeToResult`, `JsonEncodeToResultMut`, `JsonError`, `JsonErrorMut`, `LayoutError`, `LayoutErrorMut`, `Link`, `LinkMut`, `Linked`, `LinkedMut`, `Param`, `ParamMut`, `ResolveError`, `ResolveErrorMut`, `SchemasBuildResult`, `SchemasBuildResultMut`, `SchemasClient`, `SourceFile`, `SourceFileMut`, `TemplateError`, `TemplateErrorMut`, `TemplatesClient`, `TemplatesCompileHtmlResult`, `TemplatesCompileHtmlResultMut`, `TemplatesCompileResult`, `TemplatesCompileResultMut`, `TemplatesGenerateResult`, `TemplatesGenerateResultMut`, `TypeRef`, `TypeRefMut`, `ValuesCheckResult`, `ValuesCheckResultMut`, `ValuesClient`, `ValuesValidateResult`, `ValuesValidateResultMut`, `Violation`, `ViolationMut` |
-| trait (4) | `Json`, `Schemas`, `Templates`, `Values` |
-| type alias (13) | `DecodeResultRef`, `DecodedRef`, `GeneratedRef`, `JsonErrorRef`, `LayoutErrorRef`, `LinkRef`, `LinkedRef`, `ParamRef`, `ResolveErrorRef`, `SourceFileRef`, `TemplateErrorRef`, `TypeRefRef`, `ViolationRef` |
+| struct (47) | `CborClient`, `CodecError`, `CodecErrorMut`, `DecodeResult`, `DecodeResultMut`, `Decoded`, `DecodedMut`, `Diagnostic`, `DiagnosticMut`, `EncodeResult`, `EncodeResultMut`, `EncodeToResult`, `EncodeToResultMut`, `Generated`, `GeneratedMut`, `JsonClient`, `LayoutError`, `LayoutErrorMut`, `Link`, `LinkMut`, `Linked`, `LinkedMut`, `Param`, `ParamMut`, `ResolveError`, `ResolveErrorMut`, `SchemasBuildResult`, `SchemasBuildResultMut`, `SchemasClient`, `SourceFile`, `SourceFileMut`, `TemplateError`, `TemplateErrorMut`, `TemplatesClient`, `TemplatesCompileResult`, `TemplatesCompileResultMut`, `TemplatesGenerateResult`, `TemplatesGenerateResultMut`, `TypeRef`, `TypeRefMut`, `ValuesCheckResult`, `ValuesCheckResultMut`, `ValuesClient`, `ValuesValidateResult`, `ValuesValidateResultMut`, `Violation`, `ViolationMut` |
+| trait (5) | `Cbor`, `Json`, `Schemas`, `Templates`, `Values` |
+| type alias (19) | `CodecErrorRef`, `DecodeResultRef`, `DecodedRef`, `DiagnosticRef`, `EncodeResultRef`, `EncodeToResultRef`, `FormRef`, `GeneratedRef`, `LayoutErrorRef`, `LinkRef`, `LinkedRef`, `ModeRef`, `ParamRef`, `ResolveErrorRef`, `SeverityRef`, `SourceFileRef`, `TemplateErrorRef`, `TypeRefRef`, `ViolationRef` |
 
 ### `laze_cli::generator`
 

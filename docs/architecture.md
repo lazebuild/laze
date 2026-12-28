@@ -31,12 +31,13 @@ The work splits in two:
   It writes `.laze` files and generated code. It is the Rust crate `laze` with its `compile`
   feature, and it does no I/O.
 - The **runtime** reads `.laze` files in place and handles untrusted values per request. It decodes
-  JSON into a capped arena, validates layouts, runs the check funcs of rules, renders template funcs,
-  encodes JSON and calls wasm funcs. Each language has its own. A runtime parses only JSON.
+  JSON or CBOR into a capped arena, validates layouts, runs the check funcs of rules, renders template
+  funcs, encodes values and calls wasm funcs. Each language has its own. A runtime parses only JSON and
+  CBOR.
 
 | Principle | Consequence |
 | --- | --- |
-| Compile once, run natively | The core is one Rust crate. It parses CEL, regular expressions and templates. A runtime parses only JSON values. |
+| Compile once, run natively | The core is one Rust crate. It parses CEL, regular expressions and templates. A runtime parses only values, as JSON or CBOR. |
 | One format | A `.laze` file is a laze arena. The runtime reads it through generated views, as it reads any value. |
 | Types at run time | Every operation works from the layout in a file. Generated code is a typed layer over the same operations. |
 | No I/O, no hidden memory | The caller gives the documents, each sink and source, and each arena. An operation that needs working memory takes a work arena, and an arena grows on the heap that the caller chose. |
@@ -211,13 +212,13 @@ packages, and a test fails if one changes without that table.
 
 ### The work arena
 
-An operation that only reads values takes a work arena, `&mut Arena`, and uses its free space for the
-operand stack, built values, the validation bitmap and walk frames. It leaves the arena's values and
-top region as they were. One type with one limit covers validation (`Type::validate`), checks
-(`Rules::check`), rendering (`Func::render`), JSON decoding from a source (`json::decode_from`) and
-JSON encoding (`json::encode` and `json::encode_to`). An operation that
-runs out of room fails with its error's `Arena` case, `too_large`, which says nothing about the input:
-the same run in an arena with a larger max gives what every runtime gives.
+An operation that only reads values takes a work arena, `&mut Arena`, and uses its free space for
+the operand stack, built values, the validation bitmap and walk frames. It leaves the arena's values
+and top region as they were. One type with one limit covers validation (`Type::validate`), checks
+(`Rules::check`), rendering (`Func::render`), and in `json` and `cbor` alike decoding from a source
+(`decode_from`) and encoding (`encode` and `encode_to`). An operation that runs out of room fails
+with its error's `Arena` case, `too_large`, which says nothing about the input: the same run in an
+arena with a larger max gives what every runtime gives.
 
 ```rust
 let mut work = Arena::new(); // one per worker
@@ -227,19 +228,19 @@ rules.check(&mut work, View { mem, off }, &mut |violation| { ... }, Budget::Untr
 
 ### Bounds
 
-An untrusted value takes this path: decode JSON into the caller's arena, validate the layout, fix the
-budget from the value's size `n` alone, then run the check of its type. A check is a func of the
-schema's program, `check(value: T, out: sink<violation>)`, for each type with rules of its own or
-inside it. It runs the type's rules and calls the checks of the values inside it on the machine's own
-frames, so there is no walker and nothing recurses on a native stack. A violation's path is the chain
-of calls that reached it.
+An untrusted value takes this path: decode JSON or CBOR into the caller's arena, validate the
+layout, fix the budget from the value's size `n` alone, then run the check of its type. A check is a
+func of the schema's program, `check(value: T, out: sink<violation>)`, for each type with rules of
+its own or inside it. It runs the type's rules and calls the checks of the values inside it on the
+machine's own frames, so there is no walker and nothing recurses on a native stack. A violation's
+path is the chain of calls that reached it.
 
 | Limit | Value | Set by |
 | --- | --- | --- |
 | Steps of a check | the caller's, or 2^20 + 64 n for n bytes of value | caller |
 | Bytes built by one rule | the caller's, or 2^20 + 16 n, at most 2^28 | caller |
 | Steps, bytes and output of a render | the caller's, or `Limits::untrusted(n)` | caller |
-| Memory of a JSON decode | the max of the caller's arena, 2^32 - 1 bytes if it sets none: `too_large`. A short text can decode to a much larger value. In TypeScript the module makes the value first, in its own memory, which the same max bounds | caller |
+| Memory of a decode | the max of the caller's arena, 2^32 - 1 bytes if it sets none: `too_large`. A short message can decode to a much larger value. In TypeScript the module makes the value first, in its own memory, which the same max bounds | caller |
 | Memory of an operation | the max of the work arena: `too_large`. A render and all its calls share one max (Memories of a render) | caller |
 | Depth of a value | 64 | specification |
 | String, list or wasm argument | less than 2^28 bytes | specification |
@@ -252,10 +253,18 @@ time (`templates::CHUNK`). The caller can refuse any write, and the func fails t
 and value, every port gives the same results and charges the same steps and bytes. No runtime uses
 recursion, so input cannot exhaust a native stack.
 
-`json::decode` reads text in memory where it lies, and `json::decode_from` reads a source through a
-window in the work arena. They are one decoder, so they give the same value, or the same error at the
-same offset. For a source, the maxes of the caller's arena and the work arena bound a decode,
-whatever the length of its text.
+`decode` reads a message in memory where it lies, and `decode_from` reads a source through a window in
+the work arena. They are one decoder, so they give the same value, or the same error at the same
+offset. For a source, the maxes of the caller's arena and the work arena bound a decode, whatever the
+length of its message.
+
+### JSON and CBOR
+
+`json` and `cbor` have the same funcs over the same types, names and options. JSON is for a reader that
+takes text. CBOR is smaller and faster to read and to write, in one of two forms that the caller of an
+encoder gives (`spec/cbor.md` Forms). The map form names each field, for a reader that may not have the
+schema. The array form has no names, for two sides that have the schema, and is the smallest and the
+fastest. A decoder takes both. `benchmarks.md` has the sizes and times.
 
 ## Templates and generation
 
@@ -418,6 +427,7 @@ wasmtime host.
 | `templates` | `compile(..., mode, sources, diagnostics)`: a set's program. `generate`: one package's code, to a sink |
 | `values` | `validate`, and `check`, to a sink of violations |
 | `json` | `decode` of bytes and `decodeFrom` a source, `encode` to bytes and `encodeTo` a sink |
+| `cbor` | the same, and an encode takes the form |
 
 A func that names a type takes the schemas it needs as a param, and a `typeRef`: a place in the list
 and the index of a type's node in its layout. No instance holds schemas, and each call keeps nothing after it
@@ -426,9 +436,9 @@ call checks each file's header and trusts the rest, as a `.laze` file is trusted
 
 | Build | Is |
 | --- | --- |
-| `laze_lib::Lib` | the four interfaces in Rust, natively |
-| `liblaze.wasm` | a guest of the world `runtime`: `values` and `json` |
-| `liblazec.wasm` | a guest of the world `compiler`: all four |
+| `laze_lib::Lib` | the five interfaces in Rust, natively |
+| `liblaze.wasm` | a guest of the world `runtime`: `values`, `json` and `cbor` |
+| `liblazec.wasm` | a guest of the world `compiler`: all but `cbor` |
 | `liblaze.a`, `laze.h` | the same funcs in C, and template sets |
 
 The C library is made for a runtime that keeps things, as Swift does. Schemas, the rules of a type, a
@@ -453,6 +463,8 @@ A port implements a capability natively or takes it from the core, and never bot
 | Validation, rules, rendering | native | native | native | core, C |
 | JSON decode | native | native | core, wasm | core, C |
 | JSON encode | native | native | native | core, C |
+| CBOR decode | native | native | core, wasm | core, C |
+| CBOR encode | native | native | native | core, C |
 | Wasm host and guest | native | native | none | none |
 
 The suites in `conformance/` define a port. They assert results, steps and bytes, and each README
@@ -470,7 +482,7 @@ names its Rust runner.
 | Call contract | A call adds its result to `out` and returns the offset. The caller resets `out` before each call. | A call treats its output as a decode and a copy do, and the same way in every language. A render gives each call an arena of its own, and the move out of it costs about 0.9 µs per bench page. |
 | Build | It takes decoded documents and does no I/O. | The host finds documents, and the build has no callback and no steps. |
 | `.laze` files | One value, a compiled package or a program, and the header says which. | A set cannot be opened as a package, or a package as a set, and a compile's result is a file but for its header. |
-| Sinks and sources | A param of a func, written and read while it runs. In wasm, an fd. | A render, a check and a JSON codec stream, and a caller stops any of them by refusing a write. |
+| Sinks and sources | A param of a func, written and read while it runs. In wasm, an fd. | A render, a check and a codec stream, and a caller stops any of them by refusing a write. |
 | Check | A func of the schema's program for each type with rules. | No walker in any port. A check nests on the machine's frames. |
 | Library | `laze:lib` is interfaces, and each call keeps nothing. | A port binds each interface natively or to the core, and `liblaze.wasm` has the ABI of any guest. |
 | Interfaces | Stored in `layout.json`, with a hash for each func. | A program without generated code can call by name. |

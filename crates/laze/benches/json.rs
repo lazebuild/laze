@@ -11,10 +11,44 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use counting::ALLOCS;
-use laze::json::{decode, decode_from, encode};
+use laze::cbor::{self, Form};
+use laze::json;
 use laze::Type;
 use tree::Value;
 use laze::view::{Arena, View};
+
+#[derive(Clone, Copy)]
+enum Codec {
+    Json,
+    Cbor(Form),
+}
+
+const CODECS: [(&str, Codec); 3] = [("JSON", Codec::Json), ("CBOR map", Codec::Cbor(Form::Map)), ("CBOR array", Codec::Cbor(Form::Array))];
+
+impl Codec {
+    fn decode(self, ty: Type<'_>, data: &[u8], a: &mut Arena) -> u32 {
+        let r = match self {
+            Codec::Json => json::decode(ty, data, a),
+            Codec::Cbor(_) => cbor::decode(ty, data, a),
+        };
+        r.unwrap_or_else(|e| panic!("{e}: {}", data.escape_ascii()))
+    }
+
+    fn decode_from(self, work: &mut Arena, ty: Type<'_>, mut data: &[u8], a: &mut Arena) -> u32 {
+        let r = match self {
+            Codec::Json => json::decode_from(work, ty, &mut data, a),
+            Codec::Cbor(_) => cbor::decode_from(work, ty, &mut data, a),
+        };
+        r.unwrap()
+    }
+
+    fn encode(self, work: &mut Arena, ty: Type<'_>, v: View<'_>, out: &mut Vec<u8>) {
+        match self {
+            Codec::Json => json::encode(work, ty, v, out).unwrap(),
+            Codec::Cbor(form) => cbor::encode(work, ty, v, form, out).unwrap(),
+        }
+    }
+}
 
 struct Case<'m> {
     ty: Type<'m>,
@@ -23,7 +57,7 @@ struct Case<'m> {
 
 struct Workload<'m> {
     name: String,
-    decode: Vec<Case<'m>>,
+    cases: Vec<Case<'m>>,
     encode: bool,
 }
 
@@ -50,10 +84,6 @@ fn str_of<'a>(v: &'a Value, key: &str) -> &'a str {
     v.get(key).and_then(Value::as_str).unwrap_or_else(|| panic!("no string {key}"))
 }
 
-fn decode_once(c: &Case<'_>, a: &mut Arena) -> u32 {
-    decode(c.ty, &c.json, a).unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&c.json)))
-}
-
 struct Stat {
     ns: f64,
     mbs: f64,
@@ -77,47 +107,70 @@ fn measure(bytes: usize, budget: Duration, mut f: impl FnMut()) -> Stat {
     Stat { ns, mbs: bytes as f64 / ns * 1e3, allocs }
 }
 
-/// Measures a workload: its bytes, a decode from memory, a decode from a source and an encode.
-fn run(w: &Workload<'_>, budget: Duration) -> (usize, Stat, Stat, Option<Stat>) {
-    let bytes: usize = w.decode.iter().map(|c| c.json.len()).sum();
-    let (mut a, mut work) = (Arena::new(), Arena::new());
-    let dec = measure(bytes, budget, || {
-        for c in &w.decode {
-            a.clear();
-            black_box(decode(c.ty, &c.json, &mut a).unwrap());
-        }
-    });
-    let from = measure(bytes, budget, || {
-        for c in &w.decode {
-            a.clear();
-            black_box(decode_from(&mut work, c.ty, &mut &c.json[..], &mut a).unwrap());
-        }
-    });
-    if !w.encode {
-        return (bytes, dec, from, None);
-    }
-    let mut out = Vec::with_capacity(bytes);
-    let canonical = w.name != "schema.json#schema";
-    let decoded: Vec<(Arena, u32)> = w
-        .decode
+/// Measures the values of a workload in a codec, and writes a row of the table.
+fn run(w: &Workload<'_>, name: &str, codec: Codec, budget: Duration, table: &mut String) {
+    let (mut a, mut work, mut out) = (Arena::new(), Arena::new(), Vec::new());
+    let values: Vec<(Arena, u32)> = w
+        .cases
         .iter()
         .map(|c| {
             let mut a = Arena::new();
-            let off = decode_once(c, &mut a);
-            out.clear();
-            encode(&mut work, c.ty, View { mem: a.as_bytes(), off }, &mut out).unwrap();
-            assert!(!canonical || out == c.json, "{}: encodes as {}", w.name, String::from_utf8_lossy(&out));
+            let off = Codec::Json.decode(c.ty, &c.json, &mut a);
             (a, off)
         })
         .collect();
+    let each = || w.cases.iter().zip(&values).map(|(c, (a, off))| (c.ty, View { mem: a.as_bytes(), off: *off }));
+    let data: Vec<Vec<u8>> = match codec {
+        Codec::Json => w.cases.iter().map(|c| c.json.clone()).collect(),
+        Codec::Cbor(_) => each()
+            .map(|(ty, v)| {
+                let mut out = Vec::new();
+                codec.encode(&mut work, ty, v, &mut out);
+                out
+            })
+            .collect(),
+    };
+    let bytes = data.iter().map(Vec::len).sum();
+    let dec = measure(bytes, budget, || {
+        for (c, data) in w.cases.iter().zip(&data) {
+            a.clear();
+            black_box(codec.decode(c.ty, data, &mut a));
+        }
+    });
+    let from = measure(bytes, budget, || {
+        for (c, data) in w.cases.iter().zip(&data) {
+            a.clear();
+            black_box(codec.decode_from(&mut work, c.ty, data, &mut a));
+        }
+    });
+    let _ = write!(
+        table,
+        "| {} ({}) | {name} | {bytes} | {:.0} | {:.0} | {:.1} | {:.0} |",
+        w.name,
+        w.cases.len(),
+        dec.ns,
+        dec.mbs,
+        dec.allocs,
+        from.ns
+    );
+    if !w.encode {
+        let _ = writeln!(table, " - | - | - |");
+        return;
+    }
+    for ((ty, v), data) in each().zip(&data) {
+        out.clear();
+        codec.encode(&mut work, ty, v, &mut out);
+        // The document of this one has white space.
+        assert!(out == *data || w.name == "schema.json#schema", "{}: encodes as {}", w.name, out.escape_ascii());
+    }
     let enc = measure(bytes, budget, || {
-        for (c, (a, off)) in w.decode.iter().zip(&decoded) {
+        for (ty, v) in each() {
             out.clear();
-            encode(&mut work, c.ty, View { mem: a.as_bytes(), off: *off }, &mut out).unwrap();
+            codec.encode(&mut work, ty, v, &mut out);
             black_box(&out);
         }
     });
-    (bytes, dec, from, Some(enc))
+    let _ = writeln!(table, " {:.0} | {:.0} | {:.1} |", enc.ns, enc.mbs, enc.allocs);
 }
 
 fn main() {
@@ -152,7 +205,7 @@ fn main() {
     let workloads: Vec<Workload<'_>> = index
         .iter()
         .map(|w| {
-            let decode = match w.get("schema") {
+            let cases = match w.get("schema") {
                 Some(_) => {
                     let doc = &docs[paths.binary_search(&dir.join(str_of(w, "schema"))).unwrap()];
                     vec![doc.case(str_of(w, "type"), read(&dir.join(str_of(w, "input"))))]
@@ -171,29 +224,19 @@ fn main() {
                 }
             };
             let encode = w.get("decodeOnly").and_then(Value::as_bool) != Some(true);
-            Workload { name: str_of(w, "name").to_string(), decode, encode }
+            Workload { name: str_of(w, "name").to_string(), cases, encode }
         })
         .collect();
 
     let mut table = String::from(
-        "| workload | bytes | decode ns/op | MB/s | allocs/op | encode ns/op | MB/s | allocs/op | from a source ns/op |\n\
-         | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n",
+        "| workload | codec | bytes | decode ns/op | MB/s | allocs/op | from a source ns/op | encode ns/op | MB/s | allocs/op |\n\
+         | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n",
     );
     for w in workloads.iter().filter(|w| filter.is_empty() || filter.iter().any(|f| w.name.contains(f.as_str()))) {
-        let (bytes, d, f, e) = run(w, budget);
-        let _ = write!(
-            table,
-            "| {} ({}) | {bytes} | {:.0} | {:.0} | {:.1} |",
-            w.name,
-            w.decode.len(),
-            d.ns,
-            d.mbs,
-            d.allocs
-        );
-        let _ = match e {
-            Some(e) => writeln!(table, " {:.0} | {:.0} | {:.1} | {:.0} |", e.ns, e.mbs, e.allocs, f.ns),
-            None => writeln!(table, " - | - | - | {:.0} |", f.ns),
-        };
+        // A workload that JSON only decodes is another one with its members in another order.
+        for (name, codec) in CODECS.iter().take(if w.encode { 3 } else { 1 }) {
+            run(w, name, *codec, budget, &mut table);
+        }
     }
     print!("{table}");
 }

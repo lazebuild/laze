@@ -8,7 +8,7 @@ use crate::{Budget, Limits, Spent};
 use crate::json::{itoa, key_text};
 use crate::formats::meta::TypeCase;
 use crate::formats::program::CheckRule;
-use crate::json::write_token;
+use crate::codec::write_token;
 use crate::link::Refused;
 use crate::view::{self, Arena, KeyKind, KeyRef, View};
 use crate::{heap, Heap, Text, Type, GLOBAL};

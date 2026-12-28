@@ -1,0 +1,8 @@
+{
+  "schema": "../json/chain/schema.json",
+  "cases": [
+    {"type": "c0", "json": "7", "map": "07", "array": "07"},
+    {"type": "c0", "json": "null", "map": "f6", "array": "f6"},
+    {"type": "c2", "json": "7", "map": "07", "array": "07"}
+  ]
+}

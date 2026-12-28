@@ -2,7 +2,8 @@ use super::memory::{Cell, Memory, Record, FRAMES, OUT, REGIONS};
 use super::read::{item, key, text, value};
 use super::strings::Short;
 use super::{kind, Counters, Frame, Limits, Machine, Run, Sizes, Slot, Stop, MAX_COMPARE_DEPTH};
-use crate::json::{itoa, Output as _};
+use crate::codec::output::Output as _;
+use crate::json::itoa;
 use crate::formats::program::{Escaper, Program};
 use crate::templates::escape::{self, Escaped, Fill};
 use crate::link::{Sink, Values};
@@ -343,7 +344,7 @@ impl Script<'_, '_> {
     }
 }
 
-impl crate::json::Output for Script<'_, '_> {
+impl crate::codec::output::Output for Script<'_, '_> {
     fn put(&mut self, b: &[u8]) {
         let text = Escaped::Script(b);
         if self.room(text) {

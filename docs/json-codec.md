@@ -20,8 +20,8 @@ one behaviour and the benchmarks compare the same work.
 - The codec makes one pass over the input. It has no token buffer, no DOM and no second parse,
   except the tagged read-ahead (Variants), which is bounded.
 - Control flow is a loop over an explicit stack of at most 64 frames. The decoder's frames are on
-  the arena's top, and the encoder's are a fixed array. Nothing recurses. Skipping a value and
-  computing a pointer are loops with a depth counter, bounded by the same 64.
+  the arena's top, or in a fixed array in Go, and the encoder's are a fixed array. Nothing recurses.
+  Skipping a value and computing a pointer are loops with a depth counter, bounded by the same 64.
 - Every quantity the input controls has a limit, checked where it grows, and fails with an error
   code. Assertions cover only what the codec itself guarantees.
 
@@ -97,15 +97,17 @@ benchmark shows a need.
 ```rust
 pub fn decode(ty: Type<'_>, input: &[u8], arena: &mut Arena) -> Result<u32, Error>
 
-struct Frame {      // 44 bytes
+struct Frame {      // 48 bytes
     op: Op,         // u8: List, Tuple (and fixed list), Record, Tagged, Cased, Map, Entries, Flags
     space: Space,   // u8: Arena or Top, where `off` points
-    level: u16,     // the container's level (`layout.md` Validation)
+    level: u8,      // the container's level (`layout.md` Validation)
+    map: bool,      // Cased, for CBOR: the case is in a map and not in an array
     ty: Ty,         // place and node index; Record, Tagged: the record's, or NONE
     off: u32,       // this value's inline part: an arena offset, or a top distance
     at: u32,        // input offset of its '{' or '['
     base: u32,      // top length when it opened; Record, Tagged: after its seen bitset
     count: u32,     // items or members read
+    left: u32,      // items or members to read, for CBOR, whose heads count them
     next: u32,      // Record: predicted field; List, Map, fixed list: element size; Cased: 1 once read
     aux: Ty,        // List, Map, fixed list: element type; Tagged: the variant; Cased: the case
     dup: u32,       // Record, Tagged: input offset of the first repeated field's value, or 0
@@ -115,13 +117,13 @@ struct Frame {      // 44 bytes
 The decoder keeps nothing between calls. A call's state is the input position, the arena, `depth`
 and `fr`, the innermost open frame. A frame exists exactly while its array or object is open, so
 `depth == open containers`, at most 64. When a container opens inside another, the parent's frame is
-spilled onto the arena's top as 44 bytes, and the child's `base` is taken after the spill. The 44
-bytes are eleven little-endian `u32`s. The first packs `op`, `space` and `level`, and `ty` to `dup`
-follow. Go spills 36 bytes, because it keeps schemas in slots and packs a slot into a node index.
-When the child closes, the top is popped to the child's `base`, and the parent is reloaded from the
-spill and popped. So a call pays 44 bytes per level of nesting, not a fixed stack zeroed on entry.
-The only buffer is the caller's arena, so a call allocates nothing once the arena has grown to the
-value.
+spilled onto the arena's top as 48 bytes, and the child's `base` is taken after the spill. The 48
+bytes are twelve little-endian `u32`s. The first packs `op`, `space`, `map` and `level`, and `ty` to
+`dup` follow. Go's frame has the same fields in fewer bytes, because it keeps schemas in slots and
+packs a slot into a node index, and the parents are in an array of the `Codec`. When the child
+closes, the top is popped to the child's `base`, and the parent is reloaded from the spill and
+popped. So a call pays 48 bytes per level of nesting, not a fixed stack zeroed on entry. The only
+buffer is the caller's arena, so a call allocates nothing once the arena has grown to the value.
 
 ### Where bytes go
 
@@ -173,27 +175,27 @@ fn push(&mut self, n: u32, at: u32) -> Result<u32, Error> {
 ```
 
 Values and the top region share the arena's one limit, `lo + top <= 2^32 - 1`, checked by every
-value allocation and every push. On return the top is empty (`hi == len`). On failure `lo` is
+value allocation and every push. On return the top is as it was on entry. On failure `lo` is
 restored too.
 
 Each frame owns the distances `(base, top]`. Its children push past that range and pop before their
 parent's next item. For a record holding a list, the top holds, oldest first: the record's seen
-bits, its rest entries, the record's spilled frame, the list's elements, then an unescaped key. The
-stack grows down, so a container's staged items lie last first in memory. A close copies them item
-by item from the last, or through the sorted indexes for a map whose keys did not ascend.
+bits, its rest entries, the record's spilled frame, then the list's elements. The stack grows
+down, so a container's staged items lie last first in memory. A close copies them item by item from
+the last, or through the sorted indexes for a map whose keys did not ascend.
 
 | Push | When | Popped |
 | --- | --- | --- |
-| parent frame, 44 bytes, or 36 in Go | a container opens inside another | the container closes, after reloading it |
+| in Rust, the parent frame, 48 bytes | a container opens inside another | the container closes, after reloading it |
 | seen bitset, `⌈fields/8⌉` bytes, or `⌈(fields+1)/8⌉` for a tagged payload, where bit `fields` is the tag | record or tagged payload opens | record closes |
-| rest entry: the element, then a `u32` header (member index) | member matched no name | record closes, after the copy |
-| list, map or entries element | each item | container closes, after the copy |
+| list element | each item | list closes, after the copy |
+| map, entries or rest entry: the entry, then a `u32`, the offset of its value in the input | each member, or for a rest field each that matched no name | container closes, after the copy |
+| in Go, an unescaped key, reserved at its raw length, which unescaping never exceeds | a key containing `\` | right after the lookup |
 | `u32` indexes of the entries, to sort | map, entries or rest close, when the keys do not ascend | right after the copy, or for an entries list after the check |
-| unescaped key, reserved at its raw length, which unescaping never exceeds | a key containing `\` | right after the lookup |
 
-The staged entries of one frame are evenly spaced, by the element's size for a map or entries list
-and 4 bytes more for a rest field, whose entries each have a header after the element. So entry `i`
-is at distance `base + (i + 1) * stride`, and an index is all a sort or a copy needs.
+The staged items of one frame are evenly spaced, by the element's size for a list, and 4 bytes more
+for an entry of a map, an entries list or a rest field. So item `i` is at distance `base + (i + 1) *
+stride`, and an index is all a sort or a copy needs.
 
 The seen set is not a separate `Vec<bool>`. It is on the same stack, so it costs one push and
 needs no buffer of its own. Presence is not stored in values. A record drops its seen set on close.
@@ -206,7 +208,7 @@ region. A library that hands out the whole buffer, capacity included, must clear
 These invariants are asserted:
 
 - On each item start, `top == frame.base + staged(frame)`. On close, `top` returns to
-  `frame.base`, less the bitset for a record, and for the root to 0.
+  `frame.base`, less the bitset for a record, and for the root to its length on entry.
 - Every byte pushed is zero. Absent options and flags are zeros, and padding is never written.
 - `lo <= hi <= len <= 2^32 - 1` and `lo + (len - hi) <= 2^32 - 1`.
 
@@ -274,8 +276,6 @@ if self.seen(i) {
     if fr.dup == 0 {
         self.fr.dup = at; // reported at close
     }
-    let size = self.node(field.ty).size();
-    self.mem(slot)[..size as usize].fill(0);
 }
 self.fr.next = i + 1;
 self.begin(field.ty, slot)
@@ -286,9 +286,9 @@ self.begin(field.ty, slot)
 - `null` for a field whose unboxed type is an option is none, through `begin`'s chain walk. Box
   cells are allocated and their pointers written, and the option is left zero.
 - A member that repeats a field is decoded again into the field, and the offset of the first such
-  member's value is kept in the frame's `dup`. The field's bytes are zeroed first, as `begin`
-  expects, so a repeated value decodes as the first did. A flags value, for one, reads the bits
-  already set.
+  member's value is kept in the frame's `dup`. The field's bytes are not zeroed first, because a
+  short text can repeat a large field many times. The record fails when it closes, so its bytes are
+  never read. A flags value zeroes its own bits when its `[` opens, because it reads them.
 - Close first finishes a rest field (below), which reports the first repeated key of a field or
   of the rest. Without a rest field, `dup` is reported. Then it visits each zero bit of the seen
   bitset, word by word.
@@ -296,7 +296,7 @@ self.begin(field.ty, slot)
     zero, asserted.
   - Anything else is `missing_field` at `frame.at`.
 - A key that misses `names` and is not the tag goes to `rest`. Without a rest field the key is
-  `unknown_key`. The entry is staged with its header. At close, the steps for the rest field are:
+  `unknown_key`. The entry is staged as a map's is. At close, the steps for the rest field are:
   check or sort its entries as a map or entries list (Maps), report the earlier of their first
   repeat and `dup`, copy them in order into one allocation, write the field, pop.
 
@@ -334,9 +334,8 @@ self.begin(field.ty, slot)
      entries lists and rest fields.
 - The sort works on a `u32` slice in place, with no allocation, in O(n log n) at worst, such as
   Rust's `sort_unstable_by`.
-- A repeat is found after the object closed, so its member offset is recovered on the error path.
-  The codec rescans the object from `frame.at` to member number j, skipping values. j is the staged
-  index, or the rest header's member index. A decode that succeeds stores no offsets.
+- A repeat is found after the object closed. The error takes its offset from the `u32` after the
+  staged entry.
 
 One rule holds everywhere. A duplicate is reported when its object closes, after every member and
 value of the object decoded, and before a missing field. The reported duplicate is the first member
@@ -396,8 +395,8 @@ rescan never meets more than 64 open containers.
 
 One function, the same in every library, reads a string body from the input and appends it unescaped
 to a buffer. For a value, the buffer is the arena's values at `lo`, and nothing else allocates while
-the string is open. For a key, the buffer is a top item reserved at the key's raw length, which a
-scan to the closing `"` finds.
+the string is open. A key goes there too, and is dropped after the lookup. In Go it is a top item
+reserved at the key's raw length, which a scan to the closing `"` finds.
 
 ```rust
 // Appends the body of the string whose `"` is at `at`; returns the offset after the closing `"`.
@@ -406,7 +405,7 @@ fn unquote(text: &[u8], at: u32, dst: &mut impl Sink) -> Result<u32, Error> {
     loop {
         let run = plain_run(&text[i..]); // bytes not `"`, `\` or < 0x20; SWAR
         let s = &text[i..i + run];
-        bad |= !s.is_ascii() && core::str::from_utf8(s).is_err();
+        bad |= !is_utf8(s);
         dst.append(s).map_err(|c| Error::new(c, at))?; // too_large past 2^28 - 1
         i += run;
         match text.get(i) {
@@ -424,9 +423,10 @@ fn unquote(text: &[u8], at: u32, dst: &mut impl Sink) -> Result<u32, Error> {
 - `bad_utf8` is held until the closing quote, so a syntax error anywhere in the string wins and
   the code doesn't depend on where scanning starts.
 - `plain_run` passes bytes of 0x80 and above too. The bytes that stop a run are all ASCII, so no
-  UTF-8 sequence straddles one. A run that is not ASCII, which one word test finds, goes whole to
-  the platform's validator (`core::str::from_utf8`, `utf8.Valid`). The validator rejects overlongs,
-  surrogates and anything past U+10FFFF, with no per-character branch in the codec.
+  UTF-8 sequence straddles one. A run that is not ASCII, which one word test finds, is checked
+  whole. A run of up to 64 bytes goes through a table of states, with no branch for each byte, and a
+  longer one through `core::str::from_utf8`, or `utf8.Valid` in Go. Both reject overlongs, surrogates
+  and anything past U+10FFFF.
 - Each iteration consumes at least one byte, so the loop is bounded by the input.
 
 ### Numbers
@@ -444,7 +444,7 @@ fn unquote(text: &[u8], at: u32, dst: &mut impl Sink) -> Result<u32, Error> {
 
 ```rust
 pub fn encode<A: Allocator>(work: &mut Arena, ty: Type<'_>, v: View<'_>, text: &mut Vec<u8, A>) -> Result<(), Error>
-pub fn encode_pointer(work: &mut Arena, ty: Type<'_>, v: View<'_>, e: Error) -> Result<impl Display + use<>, AllocError>
+pub fn encode_pointer(work: &Arena, ty: Type<'_>, v: View<'_>, e: Error) -> Result<impl Display + use<>, AllocError>
 
 struct EncFrame {
     op: EncOp,  // List (and fixed list), Tuple, Record (and tagged), Cased, Map (and entries)
@@ -459,11 +459,11 @@ struct EncFrame {
 ```
 
 A rest field is iterated inside its record's frame (`j`), so frames stay one per open container. The
-encoder keeps nothing between calls but its frames, `[EncFrame; 64]`, 2.5 KiB. They are on the native
+encoder keeps nothing between calls but its frames, `[EncFrame; 64]`, 3 KiB. They are on the native
 stack, or in a reusable encoder, as in Go's `Codec`, where a language zeroes locals. Frames are
 written before they are read, so reuse needs no clear. The only buffer is the caller's `out`. The
 frames stay a fixed array, because the encoder has no top region to spill onto. The entries sort
-uses the free space of a work arena, or in Go `out`'s spare tail.
+uses the free space of a work arena.
 
 - The encoder appends to the caller's `out`. It uses no intermediate string, no `fmt` and no token
   writer that re-validates.
@@ -535,12 +535,11 @@ pub fn decode_pointer(text: &[u8], e: Error) -> impl Display // RFC 6901, on dem
   and offset.
 - Failing writes `{code, offset}` and returns. Frames are abandoned as they are. There is no
   unwinding, no per-branch bookkeeping and no allocation.
-- Decode requires an empty top on entry and panics otherwise. It records the arena's length on
-  entry, restores it on failure and empties the top on return, so a failed decode leaves the arena
-  as it was.
+- Decode records the lengths of the arena and of its top on entry. It cuts the top back to that on
+  return, and the arena too on failure, so a failed decode leaves the arena as it was.
 - Encode truncates `out` to its length on entry, so a failed encode leaves the output as it was.
-  `encode_pointer(work, ty, v, e)` encodes again into a new buffer on the heap of `work`, which
-  fails at the same offset, and rescans it. That allocation is on the error path only.
+  `encode_pointer(work, ty, v, e)` encodes again up to the error's offset, into a new buffer on the
+  heap of `work`, and rescans it. That allocation is on the error path only.
 - An encode fails `refused` if its text can't grow or its sink refuses a write.
 
 The offset is a byte in the text of the value at fault, in the input or in this call's output:
@@ -585,9 +584,9 @@ deep, so the rescan needs no buffer and can't fail.
 | --- | --- | --- |
 | arena, values and top | caller, `clear()` between values | reuses capacity and never shrinks |
 | `out` | caller, `clear()` or appended to | reuses capacity |
-| work arena's free space, for the entries sort | caller. Go uses `out`'s spare tail | reuses capacity |
-| decoder frames | the call: the open one local, parents spilled on the arena's top | 44 bytes per level, or 36 in Go |
-| encoder frames | the encoder, in the caller's `Codec` in Go and on the call's stack in Rust | fixed, 2 KiB. Go's are not cleared per call |
+| work arena's free space, for the entries sort | caller | reuses capacity |
+| decoder frames | in Rust the call: the open one local, parents spilled on the arena's top. In Go the caller's `Codec` | 48 bytes per level in Rust, fixed in Go |
+| encoder frames | the encoder, in the caller's `Codec` in Go and on the call's stack in Rust | fixed, 3 KiB in Rust, which zeroes the first 8 per call and the others for a value that nests deeper. Go's are not cleared per call |
 
 Decoding a value into an arena that has held it before allocates nothing, on success and on every
 error. Encoding into an `out` that has held the output before allocates nothing either. The suite's
@@ -596,9 +595,9 @@ the arena keeps. The exceptions are `encode_pointer`, which encodes again into a
 Go cases in Per-language notes.
 
 The arena's peak for one value is its values plus the top's peak: the staged bytes of its open
-containers (their elements, the same bytes the values get on close), plus 4 bytes per staged rest
-entry and per permutation entry, plus one bitset per open record, plus 44 bytes per open container
-past the root, plus the longest escaped key.
+containers (their elements, the same bytes the values get on close), plus 4 bytes per staged entry of
+a map, an entries list or a rest field, and per permutation entry, plus one bitset per open record,
+plus in Rust 48 bytes per open container past the root, plus the longest escaped key.
 The arena's one limit bounds both. An arena kept for reuse keeps its largest size. A caller that
 decoded one huge value drops the arena or replaces it.
 
@@ -611,7 +610,7 @@ decoded one huge value drops the arena or replaces it.
 | each item | `top == base + staged`, and `depth == frames in use` |
 | close | top back at `base`, staged bytes == count × stride, and a parent spilled below unless root |
 | record close | an unseen non-boxed option field is still zero |
-| `run` end | `depth == 0`, top empty, root written, and loop steps ≤ `input.len()` |
+| `run` end | `depth == 0`, top as on entry, root written, and loop steps ≤ `input.len()` |
 | decode result (tests) | the arena value validates: the codec's output is valid (`encoding.md`) |
 | encoder end | `depth == 0`, and output ends on the root's last byte |
 
@@ -642,10 +641,10 @@ about 20 bytes of JSON:
 - Go's own tokenizer decodes `smalls.json` about 29% faster than through `jsontext`, whose token
   reads alone ran at about 360 MB/s on an Apple M2. Every workload is as fast as `encoding/json/v2`
   with structs, or faster (`benchmarks.md`).
-- In memory, decoder frames are 44 bytes per open container on the arena's top, so a call pays for
-  the depth it reaches. Encoder frames are 2 KiB, zeroed per call on the native stack, which takes
-  about 35 ns, or reused unzeroed in Go's `encoder`, where clearing was a quarter of a small
-  record's encode. There is no per-member state.
+- In Rust, decoder frames are 48 bytes per open container on the arena's top, so a call pays for
+  the depth it reaches. Encoder frames are fixed, and clearing all of them takes a large part of a
+  small record's encode. So Rust zeroes the first 8 per call, and Go reuses its frames unzeroed.
+  There is no per-member state.
 
 The benchmarks hold the libraries to these targets: decode of at least 400 MB/s in Rust and
 200 MB/s in Go, encode of at least 1 GB/s in Rust and 700 MB/s in Go, and 0 allocs/op once the
@@ -717,7 +716,7 @@ pub fn decode(ty: Type<'_>, text: &[u8], arena: &mut Arena) -> Result<u32, Error
 pub fn decode_from(work: &mut Arena, ty: Type<'_>, text: &mut dyn Source, arena: &mut Arena) -> Result<u32, Error>;
 pub fn encode<A: Allocator>(work: &mut Arena, ty: Type<'_>, v: View<'_>, text: &mut Vec<u8, A>) -> Result<(), Error>;
 pub fn encode_to(work: &mut Arena, ty: Type<'_>, v: View<'_>, text: &mut dyn Sink) -> Result<(), Error>;
-pub fn encode_pointer(work: &mut Arena, ty: Type<'_>, v: View<'_>, e: Error) -> Result<impl Display + use<>, AllocError>;
+pub fn encode_pointer(work: &Arena, ty: Type<'_>, v: View<'_>, e: Error) -> Result<impl Display + use<>, AllocError>;
 ```
 
 `decode` and `decode_from` are one decoder over two inputs, so they give the same value, or the
@@ -735,13 +734,13 @@ let off = json::decode(library::TYPE_SHELF, input, &mut arena)?;
 - `Type<'a>` is `laze::Type`, a `Copy` value of a list of schemas, the place of one in it, and a
   node index. Generated code has one per declaration, such as `library::TYPE_SHELF`. `laze` has no
   `unsafe`.
-- A schema's node array is a `&[[u8; 80]]` in its entry of the list, `Linked::nodes`.
+- A schema's node array is a `&[[u8; 40]]` in its entry of the list, `Linked::nodes`.
   `Linked::embed` takes it with `as_chunks` at compile time, and a build when it makes the entry.
 - `Arena` is `buf: Vec<u8>` kept fully initialized, since growth is `resize(_, 0)`, with `lo` and
   `hi` tracked as `u32`. It needs no `unsafe`, because `split_mut()` gives the values `[..lo]` and
   the top `[hi..]` as two slices. So a close copies top to values, and a sort reads entries while
   it swaps words, through `split_at_mut`.
-- A frame spills as a `[u8; 44]`, eleven little-endian `u32`s, written and read through
+- A frame spills as a `[u8; 48]`, twelve little-endian `u32`s, written and read through
   `as_chunks::<4>`. `Run::node` is `#[inline(always)]`, because the compiler put it out of line
   once `Run` held the open frame, which cost about 8% on 10k small records.
 - The tokenizer is the library's own, over `&[u8]` with a `u32` position. A number token is
@@ -768,13 +767,12 @@ let off = json::decode(library::TYPE_SHELF, input, &mut arena)?;
 type Codec struct{ ... } // the zero value is ready to use
 
 func (c *Codec) Unmarshal(t laze.Type, in []byte, a *laze.Arena) (laze.Value, error)
-func (c *Codec) UnmarshalRead(t laze.Type, r io.Reader, a *laze.Arena) (laze.Value, error)
-func (c *Codec) Marshal(v laze.Value) ([]byte, error)
-func (c *Codec) MarshalAppend(dst []byte, v laze.Value) ([]byte, error)
-func (c *Codec) MarshalWrite(w io.Writer, v laze.Value) error
+func (c *Codec) UnmarshalRead(t laze.Type, r io.Reader, work, a *laze.Arena) (laze.Value, error)
+func (c *Codec) MarshalAppend(dst []byte, work *laze.Arena, v laze.Value) ([]byte, error)
+func (c *Codec) MarshalWrite(w io.Writer, work *laze.Arena, v laze.Value) error
 
 type Error struct {
-	Code    Code // uint8
+	Code    string
 	Offset  int64
 	Pointer string
 }
@@ -784,7 +782,7 @@ type Error struct {
 var c lazejson.Codec
 v, err := c.Unmarshal(library.TypeShelf, in, a) // v.Type is library.TypeShelf
 s := library.Shelf{V: v.View}
-out, err = c.MarshalAppend(out[:0], s.Value())
+out, err = c.MarshalAppend(out[:0], work, s.Value())
 ```
 
 A `Codec` is the working memory of a call, and holds nothing built for a type. One serves every
@@ -792,25 +790,23 @@ type, one goroutine and one call at a time. A type reached through links has its
 mapping, so `library.TypeBook`, declared as `"api.book"`, is written as `api.TypeBook` is.
 
 A failure of the JSON is an `*Error`: its code, offset and RFC 6901 pointer, `wrong_type at
-"/books/0" (offset 12)`. Unmarshal rescans the input up to the offset for the pointer.
-MarshalAppend scans its output so far. Only failures allocate. Errors from a reader or writer pass
-through unwrapped, and a short write with no error is `io.ErrShortWrite`. `errors.AsType[*Error]`
-tells the two apart.
+"/books/0" (offset 12)`. Unmarshal rescans the input up to the offset for the pointer. UnmarshalRead
+keeps no input, so its pointer is empty. MarshalAppend scans its output so far. Only failures
+allocate. Errors from a reader or writer pass through unwrapped, and a short write with no error is
+`io.ErrShortWrite`. `errors.AsType[*Error]` tells the two apart.
 
 The codec takes the bytes of a schema's layout nodes once per call and reads each node in place, as
-a `*[80]byte`, and its `json` as a `*[68]byte`. So there is no hidden cache and nothing built at
+a `*[40]byte`, and its `json` as a `*[68]byte`. So there is no hidden cache and nothing built at
 init.
 
-- The `Codec` holds the decoder (the call's input, position, open frame and depth, and no staging),
-  the encoder's 2 KiB of frames, the schemas the open containers are of, and the buffers of
-  `UnmarshalRead` and `MarshalWrite`.
-- `UnmarshalRead` reads to `io.EOF` into its buffer, doubling from 4 KiB, then decodes it. The
-  arena gets copies, so the buffer is reused. Input of 4 GiB or more fails `too_large` at 0.
-- `MarshalWrite` encodes into its buffer and writes it each time a frame step leaves 32 KiB
-  or more, keeping the last byte, which `comma` reads. `MarshalAppend` sets that threshold to
-  `math.MaxInt`, so its loop pays one compare. A value that fails after a write has sent `w` a
-  prefix. Its pointer comes from encoding again into a new buffer.
-- A buffer over 64 KiB is dropped when the call ends.
+- The `Codec` holds the frames of the decoder and of the encoder, the schemas that the open
+  containers are of, and the 4 KiB piece of `MarshalWrite`.
+- `UnmarshalRead` reads through a window in the free space of `work`, 16 KiB at first, which keeps
+  only what the decoder reads again.
+- `MarshalWrite` writes its output each time it holds 4 KiB, and keeps the last byte, which `comma`
+  reads. `MarshalAppend` sets that threshold to `math.MaxInt`, so its loop pays one compare. A value
+  that fails after a write has sent `w` a prefix. Its pointer comes from encoding again into a new
+  buffer.
 
 The tokenizer is the library's own, as in Rust, over `in []byte` with a `uint32` position, and
 gives Rust's codes and offsets byte for byte. `peek` skips whitespace and returns the next byte,
@@ -820,7 +816,7 @@ or 0 at the end. No value or separator starts with NUL, so both fail as `syntax`
 | --- | --- |
 | `number` checks the grammar, and an integer literal's digits fold into a `uint64`, unchecked up to 19 | `strconv.ParseInt` (allocates on error) |
 | `strconv.ParseFloat(string(in[start:pos]), bits)`, `math.IsInf` for overflow | inspect `*strconv.NumError` |
-| a string without escapes: `plainRun` to its `"`, `utf8.Valid`, then used in place or copied once | `bytes.IndexByte` + `utf8.Valid` + unescape (three passes) |
+| a string without escapes: `plainRun` to its `"`, `codec.ValidUTF8`, then used in place or copied once | `bytes.IndexByte` + `utf8.Valid` + unescape (three passes) |
 | with escapes: find the closing `"`, reserve the raw length, `unquote` once | `jsontext` (its errors allocate, and its offsets need moving to match Errors) |
 | skip with `skip`'s loop: a depth counter from the frame's level and a 64-bit object mask | recursion |
 
@@ -828,8 +824,7 @@ or 0 at the end. No value or separator starts with NUL, so both fail as `syntax`
   twice.
 - For a tagged variant, `findTag` reads ahead from the `{` with the counting skip, returns the tag's
   value offset and puts the position back. If the tag was first, the payload record opens after it.
-  Otherwise the record opens from the `{` and skips the tag member when it meets it. A repeat's
-  member offset (Maps) is rescanned the same way.
+  Otherwise the record opens from the `{` and skips the tag member when it meets it.
 - The arena is `buf []byte` with `len(buf)` as the end and `lo`, `hi`, `base`, `max uint32`.
   An empty arena opens on its first value or top push, reserving the header. Growth makes a
   buffer of `min(max(need, 2·len), limit)` bytes, capped by `MakeArena`'s `maxSize`, copies the
@@ -850,23 +845,23 @@ or 0 at the end. No value or separator starts with NUL, so both fail as `syntax`
 - The entries sort works on the permutation item's bytes, 4 per index, because Go can't view
   `[]byte` as `[]uint32` without `unsafe`.
 - The `Codec`'s encoder frames are reused unzeroed, because clearing 2 KiB per call was a quarter of
-  a small record's encode. Its entries sort uses `out`'s tail, within one frame step, so
-  no flush cuts it.
+  a small record's encode.
 
 ### TypeScript
 
-The encoder is native. `Codec.unmarshal` decodes in `liblaze.wasm`, which is Rust's decoder, and
-copies the value into the caller's arena.
+The encoder is native. `Decoder.decode` runs in `liblaze.wasm`, which is Rust's decoder, and copies
+the value into the caller's arena.
 
 The encoder:
 
 - It reads the value and each bundle through a `DataView`. `out` is a `Uint8Array` that
-  doubles, kept for the next call. The frames are typed arrays of 64, one for each field of a frame.
+  doubles, kept for the next call. The frames are one `Uint32Array`, 8 words for each of 64.
 - 64-bit integers are two u32 halves, not a `BigInt`, divided into decimal digits in place.
 - `String(x)` writes an `f64`, as it is `Number::toString` exactly. JavaScript has no shortest digits
   for an `f32`, so the encoder tries `toPrecision` from 1 digit to 9 until `Math.fround` reads the
   value back, and settles a tie to the even digit.
-- Entries sort in a `Uint32Array` of its own, not in `out`'s tail.
+- Entries sort in a `Uint32Array` of the encoder's own, which takes no more bytes than `work` has
+  free.
 - A record type's member keys, `"name":` with their escapes, are built once and copied.
 
 A native decoder would:

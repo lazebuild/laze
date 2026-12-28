@@ -32,14 +32,21 @@
       "$doc": "The bytes that decoding appends to the arena at `base`."
     }
   },
-  "jsonError": {
+  "codecError": {
     "$type": "record",
-    "$doc": "Why JSON text does not decode, or a value does not encode (`json.md` Errors).",
+    "$doc": "Why JSON or CBOR does not decode, or a value does not encode (`json.md` Errors, `cbor.md` Errors).",
     "code": { "$type": "string", "$doc": "The error's code, such as `duplicate_key`." },
-    "offset": { "$type": "u32", "$doc": "Where in the text, or the value, it is." },
-    "pointer": { "$type": "string", "$doc": "The RFC 6901 pointer of the JSON value at fault." }
+    "offset": { "$type": "u32", "$doc": "Where in the JSON or CBOR, or in a value that is not valid, it is." },
+    "pointer": { "$type": "string", "$doc": "The RFC 6901 pointer of the value at fault." }
   },
-  "decodeResult": { "$type": "result", "ok": "decoded", "error": "jsonError" },
+  "decodeResult": { "$type": "result", "ok": "decoded", "error": "codecError" },
+  "encodeResult": { "$type": "result", "ok": { "$type": "list", "of": "u8" }, "error": "codecError" },
+  "encodeToResult": { "$type": "result", "error": "codecError" },
+  "form": {
+    "$type": "enum",
+    "$doc": "How CBOR holds a record: as a map with the names of its fields, or as an array of its fields in order, for a reader that has the schema (`cbor.md` Forms).",
+    "cases": ["map", "array"]
+  },
   "layoutError": {
     "$type": "record",
     "$doc": "Why bytes are not a valid value (`layout.md` Validation).",
@@ -225,7 +232,7 @@
         "memory": { "$type": "list", "of": "u8" },
         "offset": "u32"
       },
-      "result": { "$type": "result", "ok": { "$type": "list", "of": "u8" }, "error": "jsonError" }
+      "result": "encodeResult"
     },
     "encodeTo": {
       "$type": "func",
@@ -237,13 +244,66 @@
         "offset": "u32",
         "text": { "$type": "sink", "of": "u8" }
       },
-      "result": { "$type": "result", "error": "jsonError" }
+      "result": "encodeToResult"
+    }
+  },
+  "cbor": {
+    "$type": "interface",
+    "$doc": "Decodes and encodes values as CBOR (`cbor.md`).",
+    "decode": {
+      "$type": "func",
+      "$doc": "The value of `type` of the CBOR `data`, which may be in either form, decoded into an arena that holds `base` bytes, and at most `max`.",
+      "params": {
+        "schemas": { "$type": "list", "of": "linked" },
+        "type": "typeRef",
+        "data": { "$type": "list", "of": "u8" },
+        "base": "u32",
+        "max": "u32"
+      },
+      "result": "decodeResult"
+    },
+    "decodeFrom": {
+      "$type": "func",
+      "$doc": "The value of `type` of the CBOR that `data` gives, decoded as `decode` does.",
+      "params": {
+        "schemas": { "$type": "list", "of": "linked" },
+        "type": "typeRef",
+        "data": { "$type": "source", "of": "u8" },
+        "base": "u32",
+        "max": "u32"
+      },
+      "result": "decodeResult"
+    },
+    "encode": {
+      "$type": "func",
+      "$doc": "The value of `type` at `offset` of `memory` as CBOR in `form`. Fails if the value is not valid.",
+      "params": {
+        "schemas": { "$type": "list", "of": "linked" },
+        "type": "typeRef",
+        "memory": { "$type": "list", "of": "u8" },
+        "offset": "u32",
+        "form": "form"
+      },
+      "result": "encodeResult"
+    },
+    "encodeTo": {
+      "$type": "func",
+      "$doc": "Writes the value of `type` at `offset` of `memory` to `data` as CBOR, as `encode` gives it. Fails if the value is not valid.",
+      "params": {
+        "schemas": { "$type": "list", "of": "linked" },
+        "type": "typeRef",
+        "memory": { "$type": "list", "of": "u8" },
+        "offset": "u32",
+        "form": "form",
+        "data": { "$type": "sink", "of": "u8" }
+      },
+      "result": "encodeToResult"
     }
   },
   "runtime": {
     "$type": "world",
     "$doc": "What a program needs to run: `liblaze.wasm`.",
-    "exports": ["values", "json"]
+    "exports": ["values", "json", "cbor"]
   },
   "compiler": {
     "$type": "world",

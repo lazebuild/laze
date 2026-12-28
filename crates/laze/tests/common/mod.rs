@@ -7,19 +7,45 @@ pub mod tree;
 use std::path::{Path, PathBuf};
 
 use tree::Value;
+use laze::link::{Refused, Source};
 use laze::{Limits, Package, Type};
 
-pub fn dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../conformance/json")
+/// The directory of the conformance suite `name`.
+pub fn dir(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../conformance").join(name)
+}
+
+pub fn hex(s: &str) -> Vec<u8> {
+    (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect()
+}
+
+pub fn hexs(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+pub fn str_of<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
+    v.get(key).map(|s| s.as_str().unwrap_or_else(|| panic!("{key} is not a string")))
+}
+
+/// A source that returns one byte for each read, so that every token is cut.
+pub struct Trickle<'a>(pub &'a [u8]);
+
+impl Source for Trickle<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> Result<usize, Refused> {
+        let Some((&b, rest)) = self.0.split_first() else { return Ok(0) };
+        (buf[0], self.0) = (b, rest);
+        Ok(1)
+    }
 }
 
 pub fn read(path: &Path) -> Vec<u8> {
     std::fs::read(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
 
-pub fn suites() -> Vec<PathBuf> {
-    let mut files: Vec<PathBuf> = std::fs::read_dir(dir())
-        .unwrap_or_else(|e| panic!("{}: {e}", dir().display()))
+/// The files of cases in `dir`.
+pub fn suites(dir: &Path) -> Vec<PathBuf> {
+    let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
+        .unwrap_or_else(|e| panic!("{}: {e}", dir.display()))
         .map(|e| e.unwrap().path())
         .filter(|p| p.extension().is_some_and(|x| x == "json") && !p.ends_with("schema.json"))
         .collect();
@@ -27,13 +53,14 @@ pub fn suites() -> Vec<PathBuf> {
     files
 }
 
-pub fn schema(doc: &Value) -> (Package<'static>, Vec<Type<'static>>) {
+/// The schema of a file of cases in `dir`, and its types.
+pub fn schema(dir: &Path, doc: &Value) -> (Package<'static>, Vec<Type<'static>>) {
     let file = doc.get("schema").and_then(Value::as_str).unwrap();
-    let text = read(&dir().join(file));
+    let text = read(&dir.join(file));
     let name = loader::package_of(&text);
     let mut texts = vec![(name.clone(), text)];
     if let Some(Value::Object(imports)) = doc.get("imports") {
-        texts.extend(imports.iter().map(|(n, f)| (n.clone(), read(&dir().join(f.as_str().expect("a path"))))));
+        texts.extend(imports.iter().map(|(n, f)| (n.clone(), read(&dir.join(f.as_str().expect("a path"))))));
     }
     let root = loader::leak(&texts[0].1, &texts).unwrap_or_else(|e| panic!("{file}: {e}"));
     root.check().unwrap();

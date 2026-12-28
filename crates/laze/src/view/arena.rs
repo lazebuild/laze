@@ -5,6 +5,8 @@ use core::hash::{Hash, Hasher};
 use core::marker::PhantomData;
 use core::sync::atomic::{AtomicU32, Ordering};
 
+#[cfg(feature = "cbor")]
+use crate::codec::SHORT;
 use crate::formats::layout::NodeKind as Kind;
 use crate::view::*;
 use crate::linked::u32_at;
@@ -640,6 +642,22 @@ impl Arena {
         Ok(start)
     }
 
+    /// Allocates a copy of the first `n` bytes of `b`. None if the arena has no room.
+    #[inline(always)]
+    #[cfg(feature = "cbor")]
+    pub(crate) fn push_first(&mut self, b: &[u8], n: u32) -> Option<u32> {
+        let start = self.lo;
+        if n as usize <= SHORT
+            && let Some(from) = b.first_chunk::<SHORT>()
+            && let Some(to) = self.free_mut().first_chunk_mut()
+        {
+            *to = *from;
+            self.lo += n;
+            return Some(start);
+        }
+        self.push_raw(&b[..n as usize], 1).ok()
+    }
+
     /// Allocates a copy of `bytes`. The pointer is `align` if there are none.
     fn alloc_region(&mut self, bytes: &[u8], align: u32) -> Result<u32, Error> {
         if bytes.is_empty() {
@@ -801,6 +819,18 @@ impl Arena {
         Some(self.top_len())
     }
 
+    /// Puts `bytes` on the top region, and returns its length. None if the arena has no room.
+    #[inline(always)]
+    #[cfg(feature = "json")]
+    pub(crate) fn push_top_bytes<const N: usize>(&mut self, bytes: [u8; N]) -> Option<u32> {
+        if N as u32 > self.hi - self.lo && !self.grow(N as u64) {
+            return None;
+        }
+        self.hi -= N as u32;
+        *self.buf[self.hi as usize..].first_chunk_mut().expect("the room") = bytes;
+        Some(self.top_len())
+    }
+
     /// Shortens the top region to `len` bytes. Panics if it holds fewer.
     pub(crate) fn truncate_top(&mut self, len: u32) {
         assert!(len <= self.top_len(), "bad top length");
@@ -855,9 +885,17 @@ impl Arena {
         self.lo = at + bytes as u32;
         let (vals, top) = self.buf.split_at_mut(self.hi as usize);
         let (first, words) = (top.len() - (s.base + s.stride) as usize, perm.map(|d| top.len() - d as usize));
-        for (j, dst) in vals[at as usize..self.lo as usize].chunks_exact_mut(s.size as usize).enumerate() {
-            let i = words.map_or(j, |w| u32_at(top, w + 4 * j) as usize);
-            dst.copy_from_slice(&top[first - i * s.stride as usize..][..s.size as usize]);
+        let vals = &mut vals[at as usize..self.lo as usize];
+        let from = |j: usize| &top[first - words.map_or(j, |w| u32_at(top, w + 4 * j) as usize) * s.stride as usize..];
+        // Strings and lists have 8 bytes, and a copy of a constant size is faster.
+        if s.size == 8 {
+            for (j, dst) in vals.as_chunks_mut::<8>().0.iter_mut().enumerate() {
+                *dst = *from(j).first_chunk().expect("a staged item");
+            }
+            return Some(at);
+        }
+        for (j, dst) in vals.chunks_exact_mut(s.size as usize).enumerate() {
+            dst.copy_from_slice(&from(j)[..s.size as usize]);
         }
         Some(at)
     }

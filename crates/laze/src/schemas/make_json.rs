@@ -1,7 +1,7 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
-use crate::json::name_hash;
+use crate::codec::node::name_hash;
 use crate::formats::layout::{self, Alphabet, Node, NodeKind as Kind};
 use crate::formats::meta::{self, TypeCase};
 use crate::view::{Arena, Error, Opt, Ref, MAX_DEPTH};

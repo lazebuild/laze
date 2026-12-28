@@ -457,7 +457,7 @@ fn liblazec() {
 
     let mut back = Vec::new();
     let out = called(|call| c.encode_to(list, t.get(tr), &mem, off, &mut back, call).map(drop));
-    out.get(out.ref_at::<JsonEncodeToResult>(laze::RESERVED)).get().unwrap();
+    out.get(out.ref_at::<EncodeToResult>(laze::RESERVED)).get().unwrap();
     assert_eq!(back, text);
 }
 

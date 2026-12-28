@@ -1,9 +1,10 @@
 # Schema language
 
 A schema is a JSON document that declares named data types, rules, interfaces and worlds. A data
-type has a layout (`layout.md`), a JSON encoding (`json.md`) and rules (`rules.md`). An interface is
-a group of members through which units of code call each other (`interface.md`). Anything else, such
-as an RPC or a JSON Schema, is described by values of a type that some schema declares.
+type has a layout (`layout.md`), encodings as JSON (`json.md`) and CBOR (`cbor.md`), and rules
+(`rules.md`). An interface is a group of members through which units of code call each other
+(`interface.md`). Anything else, such as an RPC or a JSON Schema, is described by values of a type
+that some schema declares.
 
 ## Documents
 
@@ -246,9 +247,9 @@ no other key.
 
 A trusted type is named only as a param, a result, a value of an interface, or the `of` of a sink or
 a source. A reference to one where a data type must be fails `not_data`. So a trusted type is never
-inside another type, and a JSON decode of untrusted input never makes one. Its word in a layout hash
-or a func hash holds its package and name (`layout.md` Trusted words), so a `string`, or a trusted
-type of another name, never links in its place.
+inside another type, and a decode of untrusted input never makes one. Its word in a layout hash or a
+func hash holds its package and name (`layout.md` Trusted words), so a `string`, or a trusted type
+of another name, never links in its place.
 
 ### Sinks and sources
 
@@ -482,10 +483,10 @@ Otherwise it is an error. A schema document's root has no `$type`.
 
 ## JSON mapping
 
-`$json` changes how values of a type are written in JSON. It never changes layout or rules, and at a
-use site it never changes identity. Without it, a value has the encoding in `json.md` Kinds. A kind
-named in this section is the kind reached by following references and boxes, except for `base64`,
-which follows references only.
+`$json` changes how values of a type are written in JSON and in CBOR (`cbor.md` JSON mapping). It
+never changes layout or rules, and at a use site it never changes identity. Without it, a value has
+the encoding in `json.md` Kinds. A kind named in this section is the kind reached by following
+references and boxes, except for `base64`, which follows references only.
 
 The value of `$json` is a `variantJson` on a `variant`, a `listJson` on a `list`, and a `fieldJson`
 on any other data kind or a reference (see Meta-schema):

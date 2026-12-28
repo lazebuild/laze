@@ -1,0 +1,8 @@
+{
+  "schema": "../json/depth/schema.json",
+  "cases": [
+    {"type": "b0", "json": "1", "map": "01", "array": "01"},
+    {"type": "over", "json": "1", "map": "01", "array": "01"},
+    {"type": "deep", "json": "[1]", "map": "8101", "array": "8101"}
+  ]
+}

@@ -247,7 +247,7 @@ through the clients that it generates for that package.
 
 | Module | World | Interfaces |
 | --- | --- | --- |
-| `liblaze.wasm` | `runtime` | `values`, `json` |
+| `liblaze.wasm` | `runtime` | `values`, `json`, `cbor` |
 | `liblazec.wasm` | `compiler` | `values`, `json`, `schemas`, `templates` |
 
 A port binds each interface of `laze:lib` to its own code or to the module's export. If it binds
@@ -265,24 +265,28 @@ with `call_failed`. Beyond its header a file is trusted (`bundle.md`), so a call
 the list.
 
 A `typeRef` names a type by the place of its schema and the index of its node in the schema's
-layout. The index of a declared type is its index among the declarations. If the schema has no such
-type, the call fails with `call_failed` and `schema <schema> of <count> has no type <index>`. If the
-list has no such schema, it fails with `call_failed` and `schema <place> of <count>`.
+layout. The index of a declared type is its index among the declarations. If the list has no
+such schema, or the schema no such type, the call fails with `call_failed` and
+`schema <schema> of <count> has no type <index>`. A `compile` or `generate` of a package that is not
+in the list fails with `call_failed` and `schema <place> of <count>`.
 
 `decode` and `decodeFrom` decode a value for an arena of the host. The arena holds `base` bytes, at
 least 8, and may hold at most `max`. The two funcs return the value's offset in that arena and the
 bytes to append to it (`layout.md` Arena), or the error of a decode into that arena. One call may
 add at most 2^28 - 64 bytes, including those that decoding stages. If the value needs more than that
-or passes `max`, the call fails with `too_large` (`json.md` Errors). `decodeFrom` holds at most
-`max` bytes of its text at once, or 2^16 if that is more. The pointer of its error is empty.
+or passes `max`, the call fails with `too_large` (`json.md` Errors, `cbor.md` Errors). `decodeFrom`
+holds at most `max` bytes of its input at once, or 2^16 if that is more. The pointer of its error is
+empty.
 
-`encode` returns the text and `encodeTo` writes it to a sink. If the value is not valid, both fail
-with the code of the layout error and an empty pointer. An error message is at most 2^16 bytes. A
-longer message, which can quote an argument, is cut at a character boundary.
+`encode` returns the JSON or the CBOR, and `encodeTo` writes it to a sink. Those of `cbor` take the
+`form`, `map` or `array` (`cbor.md` Forms), and its `decode` and `decodeFrom` take both forms. If
+the value is not valid, an encode fails with the code of the layout error and an empty pointer. An
+error message is at most 2^16 bytes. A longer message, which can quote an argument, is cut at a
+character boundary.
 
-A result and its record take less than 2^28 bytes (Host checks). So the text that `encode` returns,
-a pointer, and each string of a violation that `check` writes are at most 2^28 - 64 bytes. A call
-that would return more fails with `too_large`, at offset 0 and with no pointer.
+A result and its record take less than 2^28 bytes (Host checks). So what `encode` returns, a
+pointer, and each string of a violation that `check` writes are at most 2^28 - 64 bytes. A call that
+would return more fails with `too_large`, at offset 0 and with no pointer.
 
 `build` writes the error that it finds to its sink of diagnostics, and then fails without an error
 value. `compile` compiles the set of a package from its sources, in the mode `text` or `html`

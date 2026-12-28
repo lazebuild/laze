@@ -115,6 +115,8 @@ mod tests {
     use alloc::vec::Vec;
 
     use super::*;
+    use crate::codec::output::append;
+    use crate::view::Arena;
 
     #[test]
     fn round_trip() {
@@ -122,7 +124,11 @@ mod tests {
             for len in 0..=7u8 {
                 let src: Vec<u8> = (0..len).map(|i| 0xfb ^ i.wrapping_mul(37)).collect();
                 let mut text = Vec::new();
-                encode(&src, b, &mut crate::json::Appended { out: &mut text, start: 0, refused: None, work: &mut crate::view::Arena::new() });
+                append(&mut Arena::new(), &mut text, |out| {
+                    encode(&src, b, out);
+                    Ok(())
+                })
+                .unwrap();
                 assert_eq!(text.len() % 4 == 0, padded(b) || len % 3 == 0);
                 let n = decode(&mut text, b).unwrap();
                 assert_eq!(&text[..n as usize], &src[..]);

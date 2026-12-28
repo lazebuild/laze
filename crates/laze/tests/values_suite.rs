@@ -7,7 +7,7 @@ use common::tree::{self, Value};
 use laze::view::{Arena, ValidateError, View};
 
 fn dir() -> PathBuf {
-    common::dir().join("../values")
+    common::dir("values")
 }
 
 fn read(name: &str) -> Value {
