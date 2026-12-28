@@ -34,6 +34,7 @@
     {"type": "plainRest", "input": "{\"name\":\"x\",\"m\":{\"a.b\":1}}", "encodeAs": "rr2", "output": "{\"name\":\"x\",\"a.b\":1}"},
     {"type": "plainRest", "input": "{\"name\":\"x\",\"m\":{\"$type\":1}}", "encodeAs": "rr2", "output": "{\"name\":\"x\",\"$type\":1}"},
     {"type": "plainD", "input": "{\"name\":\"x\",\"d\":{\"a\":1,\"name\":2}}", "encodeAs": "rd", "error": {"code": "duplicate_key", "pointer": "/name"}},
+    {"type": "rd", "arena": "000000000000000018000000010000001c00000002000000786161001900000001000000010100001a0000000100000001020000", "root": 8, "error": {"code": "duplicate_key", "pointer": "/a"}},
     {"type": "b64", "input": "\"\"", "output": "\"\""},
     {"type": "b64", "input": "\"AA\"", "output": "\"AA\""},
     {"type": "b64", "input": "\"AAE\"", "output": "\"AAE\""},

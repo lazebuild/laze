@@ -163,10 +163,6 @@ impl<'m> LayoutNode<'m> {
         text(self.mem, item(self.mem, j.names(), i))
     }
 
-    pub(crate) fn names(self) -> impl Iterator<Item = &'m [u8]> {
-        (0..self.json().map_or(0, |j| j.names().len())).map(move |i| self.name(i))
-    }
-
     #[inline(always)]
     pub(crate) fn rest(self) -> Option<u32> {
         self.json()?.rest().get()

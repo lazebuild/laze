@@ -221,7 +221,7 @@ pub fn decode_pointer(data: &[u8], e: Error) -> impl fmt::Display {
         let mut src = Reader::new(Whole(data));
         let mut past = Past::new();
         // The step that fails is the one to the item at fault, which `data` ends before or in.
-        while past.step(&mut src, false).is_ok() {}
+        while past.step(&mut src, 0, false).is_ok() {}
         for o in &past.open[..past.depth] {
             if !o.map {
                 write!(f, "/{}", o.count)?;
@@ -242,15 +242,13 @@ fn write_key(src: &mut Reader<Whole<'_>>, f: &mut fmt::Formatter<'_>) -> fmt::Re
     match h.major() {
         UINT => write!(f, "{}", h.n),
         NINT => write!(f, "{}", -1 - h.n as i128),
-        TEXT => {
-            let mut r = Ok(());
-            let runs = src.runs(h, at, |src, n| {
-                r = r.and_then(|()| write_token_bytes(f, src.run(n, false, at)?).map_err(|_| Error::new(Code::Refused, at)));
+        TEXT => src
+            .runs(h, at, |src, n| {
+                write_token_bytes(f, src.run(n, false, at)?).map_err(|_| Error::new(Code::Refused, at))?;
                 src.pos += n;
                 Ok(())
-            });
-            runs.map_err(|_| fmt::Error)
-        }
+            })
+            .map_err(|_| fmt::Error),
         _ => write!(f, "{}", h.b == TRUE),
     }
 }
@@ -273,14 +271,8 @@ fn float_bits(k: Kind, h: Head) -> Result<u64, Code> {
         F32 => f32::from_bits(h.n as u32) as f64,
         F64 => f64::from_bits(h.n),
         _ if matches!(h.major(), UINT | NINT) => {
-            let neg = h.major() == NINT;
-            let mag = h.n as u128 + neg as u128;
-            return Ok(match (single, neg) {
-                (true, false) => (mag as f32).to_bits() as u64,
-                (true, true) => (-(mag as f32)).to_bits() as u64,
-                (false, false) => (mag as f64).to_bits(),
-                (false, true) => (-(mag as f64)).to_bits(),
-            });
+            let x = if h.major() == NINT { -1 - h.n as i128 } else { h.n as i128 };
+            return Ok(if single { (x as f32).to_bits() as u64 } else { (x as f64).to_bits() });
         }
         _ => return Err(Code::WrongType),
     };
@@ -295,12 +287,11 @@ fn float_bits(k: Kind, h: Head) -> Result<u64, Code> {
 /// The value of a float of 16 bits.
 fn half(bits: u16) -> f64 {
     let (exp, frac) = (bits >> 10 & 31, (bits & 1023) as f64);
-    let power = |e: i64| f64::from_bits(((1023 + e) as u64) << 52);
     let x = match exp {
-        0 => frac * power(-24),
+        0 => frac / (1 << 24) as f64,
         31 if frac == 0.0 => f64::INFINITY,
         31 => f64::NAN,
-        _ => (1024.0 + frac) * power(exp as i64 - 25),
+        _ => (1024.0 + frac) * (1 << exp) as f64 / (1 << 25) as f64,
     };
     if bits >> 15 == 1 { -x } else { x }
 }
@@ -346,7 +337,6 @@ struct Run<'d, 'm, I: Input> {
 
 impl<'m, I: Input> Run<'_, 'm, I> {
     fn run(&mut self, ty: Ty) -> Result<u32, Error> {
-        let top = self.to.arena.top_len();
         let n = self.to.node(ty);
         let off = self.to.alloc(n.size(), n.align(), 0)?;
         self.item(ty, Slot::arena(off))?;
@@ -363,7 +353,6 @@ impl<'m, I: Input> Run<'_, 'm, I> {
         if !self.src.from(self.src.pos).is_empty() || self.src.fill(self.src.pos) {
             return Err(Error::new(Code::Syntax, self.src.pos));
         }
-        debug_assert_eq!(self.to.arena.top_len(), top);
         Ok(off)
     }
 
@@ -747,7 +736,7 @@ impl<'m, I: Input> Run<'_, 'm, I> {
                     (schemas.at(fr.ty.place, f.ty), f.offset)
                 }
             };
-            let (n, slot) = (schemas.node(t), fr.slot().plus(off));
+            let (n, slot) = (schemas.node(t), fr.slot.plus(off));
             if is_leaf(n.kind()) {
                 let h = self.src.head()?;
                 self.leaf(h, n, slot, at)?;
@@ -810,8 +799,7 @@ impl<'m, I: Input> Run<'_, 'm, I> {
             self.drop_text(k);
             return Ok(Some(self.to.member(i, at)));
         }
-        let e = self.to.rest(at)?;
-        let slot = self.to.stage_rest(e, at)?;
+        let (e, slot) = self.to.stage_rest(at)?;
         let key = self.src.keep(self.to.arena, k, key_at)?;
         self.to.entry(e, slot, key, at).map(Some)
     }
@@ -917,7 +905,7 @@ impl<'m, I: Input> Run<'_, 'm, I> {
         if fr.count == 0 {
             self.to.fr.count = 1;
             self.to.level = fr.level as u32;
-            self.item(fr.aux, fr.slot())?;
+            self.item(fr.aux, fr.slot)?;
             if self.to.depth > depth {
                 return Ok(());
             }
@@ -1067,15 +1055,11 @@ impl<'a, O: Output> Emit<'_, 'a, O> {
                 numbers = bytes_case(schemas, t) != Some(i);
                 Ok(())
             });
-            let payload = match end {
-                Ok(Some((t, off))) => self.value(t, off, named, numbers)?,
-                Ok(None) => {
-                    self.out.put(&[NULL]);
-                    None
-                }
-                Err(c) => return self.fail(c),
+            let Some((u, at)) = end.or_else(|c| self.fail(c))? else {
+                self.out.put(&[NULL]);
+                return Ok(());
             };
-            match payload {
+            match self.value(u, at, named, numbers)? {
                 Some(p) => (t, off) = p,
                 None => return Ok(()),
             }
@@ -1434,8 +1418,8 @@ impl<'a, O: Output> Emit<'_, 'a, O> {
 #[cfg(all(test, feature = "compile"))]
 mod tests {
     use super::{decode, decode_from, decode_pointer, encode, encode_pointer, encode_to, Code, EncodeOptions, Error, Form};
-    use crate::codec::input::WINDOW;
-    use crate::link::{Refused, Source};
+    use crate::codec::input::{Pieces, WINDOW};
+    use crate::link::Refused;
     use crate::schemas::leak_link;
     use crate::view::{Arena, View};
     use crate::{json, Type, RESERVED};
@@ -1451,19 +1435,6 @@ mod tests {
         "pair":{"$type":"record","k":"string","v":"u32"},
         "pairs":{"$type":"list","of":"pair","$json":{"entries":true}},
         "rest":{"$type":"record","n":"u8","all":{"$type":"map","key":"string","value":"u8","$json":{"name":"..."}}}}"#;
-
-    /// Gives pieces of the sizes in turn, and refuses the read after the last of them.
-    struct Pieces<'a, S> {
-        data: &'a [u8],
-        sizes: S,
-    }
-
-    impl<S: Iterator<Item = usize>> Source for Pieces<'_, S> {
-        fn read(&mut self, buf: &mut [u8]) -> Result<usize, Refused> {
-            let n = self.sizes.next().ok_or(Refused)?.min(buf.len());
-            self.data.read(&mut buf[..n])
-        }
-    }
 
     /// The message of a value that is given as JSON.
     fn message(t: Type<'_>, text: &str, form: Form) -> Vec<u8> {

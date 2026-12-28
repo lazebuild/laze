@@ -29,7 +29,7 @@ pub(crate) enum Space {
 }
 
 /// Where a value goes: an offset in the arena, or a distance from the end of its buffer.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub(crate) struct Slot {
     space: Space,
     off: u32,
@@ -59,13 +59,12 @@ impl Slot {
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Frame {
     pub op: Op,
-    space: Space,
+    pub slot: Slot,
     /// The number of levels that what it holds is in.
     pub level: u8,
     /// Whether the case of a variant is in a map, and not in an array.
     pub map: bool,
     pub ty: Ty,
-    off: u32,
     /// Where the container starts in the input.
     pub at: u32,
     pub base: u32,
@@ -88,17 +87,16 @@ const _: () = {
         i += 1;
     }
 };
-const _: () = assert!(core::mem::size_of::<Frame>() == FRAME_SIZE as usize);
 const _: () = assert!(MAX_DEPTH < u8::MAX as u32, "a frame holds a level");
 
 impl Frame {
     #[inline(always)]
     fn spill(&self) -> [u8; FRAME_SIZE as usize] {
         let w = [
-            self.op as u32 | (self.space as u32) << 3 | (self.map as u32) << 4 | (self.level as u32) << 8,
+            self.op as u32 | (self.slot.space as u32) << 3 | (self.map as u32) << 4 | (self.level as u32) << 8,
             self.ty.place,
             self.ty.index,
-            self.off,
+            self.slot.off,
             self.at,
             self.base,
             self.count,
@@ -121,11 +119,10 @@ impl Frame {
             core::array::from_fn(|i| u32::from_le_bytes(c[i]));
         Frame {
             op: OPS[(w & 7) as usize],
-            space: if (w >> 3) & 1 == Space::Top as u32 { Space::Top } else { Space::Arena },
+            slot: Slot { space: if (w >> 3) & 1 == Space::Top as u32 { Space::Top } else { Space::Arena }, off },
             map: (w >> 4) & 1 == 1,
             level: (w >> 8) as u8,
             ty: Ty { place, index },
-            off,
             at,
             base,
             count,
@@ -134,11 +131,6 @@ impl Frame {
             aux: Ty { place: aux_place, index: aux_index },
             dup,
         }
-    }
-
-    #[inline(always)]
-    pub fn slot(&self) -> Slot {
-        Slot { space: self.space, off: self.off }
     }
 
     fn bitset_len(&self, fields: u32) -> u32 {
@@ -169,6 +161,7 @@ pub(crate) struct Build<'d, 'm> {
 pub(crate) fn decode_with(arena: &mut Arena, decode: impl FnOnce(&mut Arena) -> Result<u32, Error>) -> Result<u32, Error> {
     let (len, top) = (arena.len(), arena.top_len());
     let r = decode(&mut *arena);
+    debug_assert!(r.is_err() || arena.top_len() == top, "a value whose containers are closed");
     if r.is_err() {
         arena.truncate(len);
     }
@@ -222,10 +215,6 @@ impl<'d, 'm> Build<'d, 'm> {
         }
     }
 
-    fn word_at(&mut self, s: Slot) -> u32 {
-        u32_at(self.mem(s), 0)
-    }
-
     pub fn test_and_set(&mut self, s: Slot, i: u32) -> bool {
         let b = &mut self.mem(s)[(i / 8) as usize];
         let m = 1 << (i % 8);
@@ -256,7 +245,7 @@ impl<'d, 'm> Build<'d, 'm> {
         self.mark(i, at);
         self.fr.next = i + 1;
         let field = self.schemas.field(self.fr.ty, i);
-        (field.ty, self.fr.slot().plus(field.offset))
+        (field.ty, self.fr.slot.plus(field.offset))
     }
 
     pub fn unbox(&mut self, mut t: Ty, mut slot: Slot, at: u32) -> Result<(Ty, Slot), Error> {
@@ -332,16 +321,12 @@ impl<'d, 'm> Build<'d, 'm> {
         if len != n.len() {
             return Err(Error::new(Code::WrongLength, at));
         }
-        let (vals, top) = self.arena.split_mut();
-        let (vals, src) = vals.split_at_mut(start as usize);
-        let dst = match slot.space {
-            Space::Arena => &mut vals[slot.off as usize..],
-            Space::Top => {
-                let i = top.len() - slot.off as usize;
-                &mut top[i..]
-            }
+        let buf = self.arena.buffer_mut();
+        let to = match slot.space {
+            Space::Arena => slot.off as usize,
+            Space::Top => buf.len() - slot.off as usize,
         };
-        dst[..len as usize].copy_from_slice(src);
+        buf.copy_within(start as usize..(start + len) as usize, to);
         self.arena.truncate(start);
         Ok(())
     }
@@ -353,10 +338,9 @@ impl<'d, 'm> Build<'d, 'm> {
         }
         self.fr = Frame {
             op,
-            space: slot.space,
+            slot,
             level: self.level as u8 + 1,
             ty,
-            off: slot.off,
             at,
             base: self.arena.top_len(),
             next,
@@ -477,17 +461,13 @@ impl<'d, 'm> Build<'d, 'm> {
         Ok(s)
     }
 
-    /// The type of an entry of the rest field of the open record. A member at `at` that has no field
-    /// goes there.
-    pub fn rest(&self, at: u32) -> Result<Ty, Error> {
+    /// Makes room for an entry of the rest field of the open record, where a member at `at` that has no
+    /// field goes. Returns the type and the slot of the entry.
+    pub fn stage_rest(&mut self, at: u32) -> Result<(Ty, Slot), Error> {
         let r = self.fr.ty;
         let i = if r == Ty::NONE { None } else { self.node(r).rest() };
         let i = i.ok_or(Error::new(Code::UnknownKey, at))?;
-        Ok(self.schemas.elem(self.schemas.unboxed(self.schemas.field(r, i).ty)))
-    }
-
-    /// Makes room for an entry of the rest field, of the type `e`.
-    pub fn stage_rest(&mut self, e: Ty, at: u32) -> Result<Slot, Error> {
+        let e = self.schemas.elem(self.schemas.unboxed(self.schemas.field(r, i).ty));
         self.level = self.fr.level as u32 + 1;
         // The record counts all its members, so what they staged tells how many are entries.
         let size = self.node(e).size();
@@ -495,7 +475,7 @@ impl<'d, 'm> Build<'d, 'm> {
         if n as u64 * size as u64 > MAX_BYTES {
             return Err(Error::new(Code::TooLarge, at));
         }
-        self.push_entry(size, at)
+        Ok((e, self.push_entry(size, at)?))
     }
 
     /// The kind of the key of the entries of the type `e`.
@@ -545,7 +525,7 @@ impl<'d, 'm> Build<'d, 'm> {
 
     pub fn close_list(&mut self) -> Result<(), Error> {
         let list = self.unstage(self.staged(), None, self.fr.at)?;
-        self.set(self.fr.slot(), list.to_le_bytes());
+        self.set(self.fr.slot, list.to_le_bytes());
         self.close(self.fr.base);
         Ok(())
     }
@@ -554,7 +534,7 @@ impl<'d, 'm> Build<'d, 'm> {
         let s = self.staged();
         let perm = self.arrange(s, self.fr.aux, self.fr.op == Op::Entries)?;
         let map = self.unstage(s, perm, self.fr.at)?;
-        self.set(self.fr.slot(), map.to_le_bytes());
+        self.set(self.fr.slot, map.to_le_bytes());
         self.close(self.fr.base);
         Ok(())
     }
@@ -571,7 +551,7 @@ impl<'d, 'm> Build<'d, 'm> {
         let (keys, words) = self.arena.staged_keys(s, path, s.n);
         keys.sort(words);
         if let Some(i) = keys.repeat(words) {
-            let at = self.word_at(Slot::top(s.base + (i + 1) * s.stride).plus(s.size));
+            let at = u32_at(self.mem(Slot::top(s.base + (i + 1) * s.stride).plus(s.size)), 0);
             return Err(Error::new(Code::DuplicateKey, at));
         }
         if keep {
@@ -610,22 +590,17 @@ impl<'d, 'm> Build<'d, 'm> {
         Ok(())
     }
 
-    /// Makes field `i` of the open record none.
+    /// Makes field `i` of the open record none. Its type may be a box of an option.
     #[inline(always)]
     pub fn absent(&mut self, i: u32) -> Result<(), Error> {
         let field = self.schemas.field(self.fr.ty, i);
-        match self.node(field.ty).kind() {
-            Kind::Option => Ok(()),
-            _ => self.absent_box(field.ty, self.fr.slot().plus(field.offset)),
+        if self.node(field.ty).kind() == Kind::Option {
+            return Ok(());
         }
-    }
-
-    /// Makes the value of the type `t` none, which may be a box of an option.
-    fn absent_box(&mut self, t: Ty, slot: Slot) -> Result<(), Error> {
-        if self.node(self.schemas.unboxed(t)).kind() != Kind::Option {
+        if self.node(self.schemas.unboxed(field.ty)).kind() != Kind::Option {
             return Err(Error::new(Code::MissingField, self.fr.at));
         }
-        self.unbox(t, slot, self.fr.at).map(|_| ())
+        self.unbox(field.ty, self.fr.slot.plus(field.offset), self.fr.at).map(|_| ())
     }
 
     fn finish_rest(&mut self, i: u32) -> Result<(), Error> {
@@ -646,7 +621,7 @@ impl<'d, 'm> Build<'d, 'm> {
             return Err(Error::new(Code::DuplicateKey, fr.dup));
         }
         let entries = self.unstage(s, perm, fr.at)?;
-        let (_, slot) = self.unbox(field.ty, fr.slot().plus(field.offset), fr.at)?;
+        let (_, slot) = self.unbox(field.ty, fr.slot.plus(field.offset), fr.at)?;
         self.set(slot, entries.to_le_bytes());
         self.arena.truncate_top(top);
         Ok(())

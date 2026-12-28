@@ -49,14 +49,6 @@ fn encode(t: Type<'_>, v: View<'_>, form: Form) -> Result<String, String> {
     }
 }
 
-fn encode_json(t: Type<'_>, v: View<'_>) -> Result<String, String> {
-    let (mut work, mut out) = (Arena::new(), Vec::new());
-    match json::encode(&mut work, t, v, &mut out) {
-        Ok(()) => Ok(String::from_utf8(out).unwrap()),
-        Err(e) => Err(format!("{} {}", e.code, json::encode_pointer(&work, t, v, e).unwrap())),
-    }
-}
-
 /// Every prefix of a message is cut short, and a message with a byte after it is not well formed.
 fn check_ends(t: Type<'_>, data: &[u8]) {
     for i in 0..data.len() {
@@ -107,17 +99,18 @@ fn check(t: Type<'_>, c: &Value) {
 }
 
 fn check_encode(t: Type<'_>, c: &Value, v: View<'_>) {
-    let want = |name: &str| match c.get(name) {
-        Some(Value::String(s)) => Some(Ok(s.clone())),
-        Some(e) => Some(Err(format!("{} {}", str_of(e, "code").unwrap(), str_of(e, "pointer").unwrap()))),
-        None => None,
-    };
-    if let Some(want) = want("json") {
-        assert_eq!(encode_json(t, v), want);
+    if let Some(want) = str_of(c, "json") {
+        let mut out = Vec::new();
+        json::encode(&mut Arena::new(), t, v, &mut out).unwrap();
+        assert_eq!(str::from_utf8(&out), Ok(want));
     }
     for (name, form) in [("map", Form::Map), ("array", Form::Array)] {
-        assert_eq!(Some(encode(t, v, form)), want(name), "{name}");
-        if let Some(Ok(data)) = want(name) {
+        let want = match c.get(name).unwrap() {
+            Value::String(s) => Ok(s.clone()),
+            e => Err(format!("{} {}", str_of(e, "code").unwrap(), str_of(e, "pointer").unwrap())),
+        };
+        assert_eq!(encode(t, v, form), want, "{name}");
+        if let Ok(data) = want {
             check_ends(t, &hex(&data));
         }
     }

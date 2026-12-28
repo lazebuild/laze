@@ -11,8 +11,8 @@ is in hex.
 
 | Case | Check |
 | --- | --- |
-| `{"type", "json", "map", "array"}` | One value as JSON text, in the map form and in the array form. Each that is a string decodes to the value, and the value encodes as each of the three. One that is an object, `{"code", "pointer"}`, is the error of that encoding. JSON is left out for a value that it doesn't hold exactly, the bits of a NaN. |
-| `{"type", "arena", "root", "json", "map", "array"}` | as above, where the value is given as the bytes of an arena, because nothing decodes to it |
+| `{"type", "json", "map", "array"}` | One value as JSON text, in the map form and in the array form. Each that is a string decodes to the value, and the value encodes as each of the three. One that is an object, `{"code", "pointer"}`, is the error of that encoding. JSON is left out for a value that it doesn't hold. |
+| `{"type", "arena", "root", "map", "array"}` | as above, where the value is given as the bytes of an arena, because nothing decodes to it |
 | `{"type", "cbor", "array"}` | `cbor`, which another encoder may write, decodes to the value that has this array form |
 | `{"type", "cbor", "error": {"code", "offset", "pointer"}}` | decoding fails with this error |
 
@@ -30,7 +30,7 @@ A runner also checks, for every case:
 
 | File | Covers |
 | --- | --- |
-| `forms.json` | both forms of every kind and `$json` option, the widths of heads, and the values that one form does not hold |
+| `forms.json` | both forms of the values that `../json` lacks, the widths of heads, and the values that one form does not hold |
 | `decoding.json` | wide heads, indefinite lengths, chunks, floats and integers of other widths, `undefined`, members in any order, and both forms in one message |
 | `errors.json` | the code, offset and pointer of each error, and which of two errors comes first |
 | the others | the values of the file of the same name in `../json` |

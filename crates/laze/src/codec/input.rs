@@ -12,8 +12,6 @@ pub(crate) const WINDOW: usize = 1 << 14;
 pub(crate) trait Input {
     /// What has been read, from `at` on.
     fn from(&self, at: u32) -> &[u8];
-    /// The position where what has been read ends.
-    fn read_to(&self) -> u32;
     /// Whether all of the input has been read, or reading failed.
     fn ended(&self) -> bool;
     /// Reads more of the input, and keeps what it has from `keep` on. Returns false once the input
@@ -30,11 +28,6 @@ impl Input for Whole<'_> {
     #[inline(always)]
     fn from(&self, at: u32) -> &[u8] {
         &self.0[at as usize..]
-    }
-
-    #[inline(always)]
-    fn read_to(&self) -> u32 {
-        self.0.len() as u32
     }
 
     #[inline(always)]
@@ -87,11 +80,6 @@ impl Input for Streamed<'_> {
     #[inline(always)]
     fn from(&self, at: u32) -> &[u8] {
         &self.work.buf[(at as usize).wrapping_add(self.shift)..self.stop]
-    }
-
-    #[inline(always)]
-    fn read_to(&self) -> u32 {
-        self.base + self.len
     }
 
     #[inline(always)]
@@ -226,4 +214,19 @@ impl<I: Input> Reader<I> {
 #[inline(always)]
 pub(crate) fn region(start: u32, len: u32) -> u64 {
     (if len == 0 { 1 } else { start }) as u64 | (len as u64) << 32
+}
+
+/// Gives pieces of the sizes in turn, and refuses the read after the last of them.
+#[cfg(all(test, feature = "compile"))]
+pub(crate) struct Pieces<'a, S> {
+    pub data: &'a [u8],
+    pub sizes: S,
+}
+
+#[cfg(all(test, feature = "compile"))]
+impl<S: Iterator<Item = usize>> Source for Pieces<'_, S> {
+    fn read(&mut self, buf: &mut [u8]) -> Result<usize, crate::link::Refused> {
+        let n = self.sizes.next().ok_or(crate::link::Refused)?.min(buf.len());
+        self.data.read(&mut buf[..n])
+    }
 }

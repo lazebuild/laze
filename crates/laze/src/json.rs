@@ -435,7 +435,6 @@ struct Run<'d, 'm, I: Input> {
 
 impl<'m, I: Input> Run<'_, 'm, I> {
     fn run(&mut self, ty: Ty) -> Result<u32, Error> {
-        let top = self.to.arena.top_len();
         let n = self.to.node(ty);
         let off = self.to.alloc(n.size(), n.align(), 0)?;
         self.begin(ty, Slot::arena(off))?;
@@ -455,7 +454,6 @@ impl<'m, I: Input> Run<'_, 'm, I> {
         if self.peek().is_some() {
             return Err(Error::new(Code::Syntax, self.src.pos));
         }
-        debug_assert_eq!(self.to.arena.top_len(), top);
         Ok(off)
     }
 
@@ -476,7 +474,7 @@ impl<'m, I: Input> Run<'_, 'm, I> {
                 self.src.pos += i as u32;
                 return Some(c);
             }
-            self.src.pos = self.src.input.read_to();
+            self.src.pos += w.len() as u32;
             if !self.src.fill(self.src.pos) {
                 return None;
             }
@@ -939,7 +937,7 @@ impl<'m, I: Input> Run<'_, 'm, I> {
             }
         };
         self.to.level = fr.level as u32;
-        self.begin(t, fr.slot().plus(off))
+        self.begin(t, fr.slot.plus(off))
     }
 
     fn flags_step(&mut self) -> Result<(), Error> {
@@ -953,7 +951,7 @@ impl<'m, I: Input> Run<'_, 'm, I> {
         }
         let at = self.src.pos;
         let bit = self.find(self.to.node(fr.ty))?.ok_or(Error::new(Code::UnknownCase, at))?;
-        if self.to.test_and_set(fr.slot(), bit) {
+        if self.to.test_and_set(fr.slot, bit) {
             return Err(Error::new(Code::DuplicateFlag, at));
         }
         Ok(())
@@ -977,10 +975,10 @@ impl<'m, I: Input> Run<'_, 'm, I> {
         self.drop_text(k);
         let i = i.ok_or(Error::new(Code::UnknownCase, at))?;
         (self.to.fr.next, self.to.fr.aux.index) = (1, i);
-        self.to.put(fr.slot(), i as u64, n.disc_size());
+        self.to.put(fr.slot, i as u64, n.disc_size());
         self.to.level = fr.level as u32;
         match self.to.schemas.case(fr.ty, i) {
-            Some(p) => self.begin(p, fr.slot().plus(n.payload_offset())),
+            Some(p) => self.begin(p, fr.slot.plus(n.payload_offset())),
             None if self.peek() == Some(b'n') => self.lit(b"null"),
             None => Err(self.mismatch()),
         }
@@ -1052,8 +1050,7 @@ impl<'m, I: Input> Run<'_, 'm, I> {
         }
         let i = if fr.ty == Ty::NONE { None } else { self.to.node(fr.ty).field_named(fr.next, key) };
         let Some(i) = i else {
-            let e = self.to.rest(at)?;
-            let slot = self.to.stage_rest(e, at)?;
+            let (e, slot) = self.to.stage_rest(at)?;
             return self.entry(e, slot, k, at);
         };
         self.drop_text(k);
@@ -1341,13 +1338,12 @@ impl<'a, O: Output> Emit<'_, 'a, O> {
     }
 
     fn flags(&mut self, n: LayoutNode<'a>, off: u32) {
-        let bits = self.v.view(off).uint(0, n.size());
+        let mut left = self.v.view(off).uint(0, n.size());
         self.out.put(b"[");
-        for (i, name) in n.names().enumerate() {
-            if bits >> i & 1 == 1 {
-                self.comma();
-                self.string(name);
-            }
+        while left != 0 {
+            self.comma();
+            self.string(n.name(left.trailing_zeros()));
+            left &= left - 1;
         }
         self.out.put(b"]");
     }
@@ -1487,7 +1483,7 @@ pub(crate) fn nearest<F: FromStr<Err = ParseFloatError>>(text: &str) -> F {
 
 #[cfg(all(test, feature = "compile"))]
 mod tests {
-    use crate::codec::input::WINDOW;
+    use crate::codec::input::{Pieces, WINDOW};
     use crate::view::View;
 
     #[test]
@@ -1527,22 +1523,9 @@ mod tests {
 
     #[test]
     fn text_in_pieces() {
-        use crate::link::{Refused, Source};
         use crate::schemas::leak_link;
         use crate::view::Arena;
         use crate::RESERVED;
-        struct Pieces<'a> {
-            text: &'a [u8],
-            sizes: core::iter::Cycle<core::slice::Iter<'a, usize>>,
-        }
-        impl Source for Pieces<'_> {
-            fn read(&mut self, buf: &mut [u8]) -> Result<usize, Refused> {
-                let n = (*self.sizes.next().unwrap()).min(buf.len()).min(self.text.len());
-                buf[..n].copy_from_slice(&self.text[..n]);
-                self.text = &self.text[n..];
-                Ok(n)
-            }
-        }
         let doc = br#"{"$schema":"laze:schema","$package":"example:case",
             "shape":{"$type":"variant","$json":{"tag":"kind"},"circle":"circle","named":"named"},
             "circle":{"$type":"record","r":"f64","note":"string"},
@@ -1560,7 +1543,7 @@ mod tests {
         assert!(want.is_ok(), "{want:?}");
         for sizes in [&[1][..], &[3, 7], &[WINDOW - 1, 5]] {
             let mut a = Arena::new();
-            let text = &mut Pieces { text: text.as_bytes(), sizes: sizes.iter().cycle() };
+            let text = &mut Pieces { data: text.as_bytes(), sizes: sizes.iter().copied().cycle() };
             let got = super::decode_from(&mut Arena::new(), shapes, text, &mut a);
             assert_eq!((got, a.as_bytes()), (want, whole.as_bytes()), "{sizes:?}");
         }

@@ -776,7 +776,7 @@ impl Arena {
     }
 
     #[inline]
-    #[cfg(feature = "runtime")]
+    #[cfg(feature = "json")]
     pub(crate) fn buffer_mut(&mut self) -> &mut [u8] {
         &mut self.buf
     }
@@ -847,13 +847,6 @@ impl Arena {
     #[cfg(feature = "json")]
     pub(crate) fn top_mut(&mut self) -> &mut [u8] {
         &mut self.buf[self.hi as usize..]
-    }
-
-    #[inline]
-    #[cfg(feature = "json")]
-    pub(crate) fn split_mut(&mut self) -> (&mut [u8], &mut [u8]) {
-        let (vals, top) = self.buf.split_at_mut(self.hi as usize);
-        (&mut vals[..self.lo as usize], top)
     }
 
     /// The bytes of the staged element at `off`, which is the complement of its distance from the

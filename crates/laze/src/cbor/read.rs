@@ -206,35 +206,29 @@ impl Open {
 pub(super) struct Past {
     pub open: [Open; MAX_DEPTH as usize],
     pub depth: usize,
-    /// The number of levels that the first item is in.
-    level: u32,
-    /// Whether the next item has a tag.
-    tagged: bool,
 }
 
 impl Past {
     pub fn new() -> Past {
-        Past { open: [Open::default(); MAX_DEPTH as usize], depth: 0, level: 0, tagged: false }
+        Past { open: [Open::default(); MAX_DEPTH as usize], depth: 0 }
     }
 
     /// Reads past the item at the position, which is in `level` levels.
     pub fn skip<I: Input>(&mut self, src: &mut Reader<I>, level: u32) -> Result<(), Error> {
-        self.level = level;
         loop {
-            self.step(src, true)?;
-            if self.depth == 0 && !self.tagged {
+            self.step(src, level, true)?;
+            if self.depth == 0 {
                 return Ok(());
             }
         }
     }
 
-    /// Reads past the string, the scalar, the tag, the break or the head of an array or map at the
-    /// position. Text must be UTF-8 if `utf8`.
-    pub fn step<I: Input>(&mut self, src: &mut Reader<I>, utf8: bool) -> Result<(), Error> {
+    /// Reads past the string, the scalar, the break or the head of an array or map at the position, and
+    /// the tags before it. The first item is in `level` levels. Text must be UTF-8 if `utf8`.
+    pub fn step<I: Input>(&mut self, src: &mut Reader<I>, level: u32, utf8: bool) -> Result<(), Error> {
         let mut top = self.depth.checked_sub(1).map(|i| &mut self.open[i]);
         if let Some(o) = &top
             && o.left == u64::MAX
-            && !self.tagged
             && !o.at_value()
             && !src.more_to_break()?
         {
@@ -242,11 +236,9 @@ impl Past {
             self.end_item();
             return Ok(());
         }
-        let at = src.pos;
-        let h = src.head()?;
-        let tagged = core::mem::replace(&mut self.tagged, h.major() == TAG);
-        if self.tagged {
-            return Ok(());
+        let (mut at, mut h, mut tagged) = (src.pos, src.head()?, false);
+        while h.major() == TAG {
+            (at, h, tagged) = (src.pos, src.head()?, true);
         }
         if let Some(o) = &mut top
             && !o.at_value()
@@ -260,17 +252,16 @@ impl Past {
                 Ok(())
             })?,
             ARRAY | MAP => {
-                if self.level + self.depth as u32 >= MAX_DEPTH {
+                if level + self.depth as u32 >= MAX_DEPTH {
                     return Err(Error::new(Code::DepthLimit, at));
                 }
                 let map = h.major() == MAP;
                 let left = if h.indefinite() { u64::MAX } else { (h.left() as u64) << map as u32 };
-                self.open[self.depth] = Open { map, left, ..Default::default() };
-                self.depth += 1;
                 if left > 0 {
+                    self.open[self.depth] = Open { map, left, ..Default::default() };
+                    self.depth += 1;
                     return Ok(());
                 }
-                self.depth -= 1;
             }
             _ => {}
         }

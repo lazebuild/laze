@@ -5,7 +5,6 @@ mod loader;
 #[path = "../tests/common/tree.rs"]
 mod tree;
 
-use std::fmt::Write as _;
 use std::hint::black_box;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -111,8 +110,8 @@ fn measure(bytes: usize, budget: Duration, mut f: impl FnMut()) -> Stat {
     Stat { ns, mbs: bytes as f64 / ns * 1e3, allocs }
 }
 
-/// Measures the values of a workload in a codec, and writes a row of the table.
-fn run(w: &Workload<'_>, name: &str, codec: Codec, budget: Duration, table: &mut String) {
+/// Measures the values of a workload in a codec, and prints a row of the table.
+fn run(w: &Workload<'_>, name: &str, codec: Codec, budget: Duration) {
     let (mut a, mut work, mut out) = (Arena::new(), Arena::new(), Vec::new());
     let values: Vec<(Arena, u32)> = w
         .cases
@@ -147,8 +146,7 @@ fn run(w: &Workload<'_>, name: &str, codec: Codec, budget: Duration, table: &mut
             black_box(codec.decode_from(&mut work, c.ty, data, &mut a));
         }
     });
-    let _ = write!(
-        table,
+    print!(
         "| {} ({}) | {name} | {bytes} | {:.0} | {:.0} | {:.1} | {:.0} |",
         w.name,
         w.cases.len(),
@@ -158,8 +156,7 @@ fn run(w: &Workload<'_>, name: &str, codec: Codec, budget: Duration, table: &mut
         from.ns
     );
     if !w.encode {
-        let _ = writeln!(table, " - | - | - |");
-        return;
+        return println!(" - | - | - |");
     }
     for ((ty, v), data) in each().zip(&data) {
         out.clear();
@@ -174,7 +171,7 @@ fn run(w: &Workload<'_>, name: &str, codec: Codec, budget: Duration, table: &mut
             black_box(&out);
         }
     });
-    let _ = writeln!(table, " {:.0} | {:.0} | {:.1} |", enc.ns, enc.mbs, enc.allocs);
+    println!(" {:.0} | {:.0} | {:.1} |", enc.ns, enc.mbs, enc.allocs);
 }
 
 fn main() {
@@ -232,15 +229,14 @@ fn main() {
         })
         .collect();
 
-    let mut table = String::from(
+    println!(
         "| workload | codec | bytes | decode ns/op | MB/s | allocs/op | from a source ns/op | encode ns/op | MB/s | allocs/op |\n\
-         | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n",
+         | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"
     );
     for w in workloads.iter().filter(|w| filter.is_empty() || filter.iter().any(|f| w.name.contains(f.as_str()))) {
         // A workload that JSON only decodes is another one with its members in another order.
         for (name, codec) in CODECS.iter().take(if w.encode { 3 } else { 1 }) {
-            run(w, name, *codec, budget, &mut table);
+            run(w, name, *codec, budget);
         }
     }
-    print!("{table}");
 }

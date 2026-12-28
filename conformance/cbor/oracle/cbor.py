@@ -2,7 +2,7 @@
 
     t = Schemas(document, imports).type("item")
     encode(t, value, "map"), encode(t, value, "array"), decode(t, data)
-    from_json(t, text), to_json(t, value)
+    from_json(t, text)
 
 A value of each kind in Python:
 
@@ -120,11 +120,9 @@ def unboxed(t):
 def is_option(t):
     return unboxed(t).kind == "option"
 
-def key_text(key):
-    return str(key).lower() if isinstance(key, bool) else str(key)
-
 def member(pointer, key):
-    return f"{pointer}/{key_text(key).replace('~', '~0').replace('/', '~1')}"
+    key = str(key).lower() if isinstance(key, bool) else str(key)
+    return f"{pointer}/{key.replace('~', '~0').replace('/', '~1')}"
 
 # Floats
 
@@ -151,30 +149,8 @@ def float_bits(kind, x):
     except OverflowError:
         return None
 
-def float_text(f):
-    """The JSON of a float: the shortest digits that read back, as Number::toString writes them."""
-    x = f.number()
-    if not math.isfinite(x):
-        return '"NaN"' if math.isnan(x) else '"Infinity"' if x > 0 else '"-Infinity"'
-    sign, m = "-" if math.copysign(1, x) < 0 else "", abs(Fraction(x))
-    if m == 0:
-        return sign + "0"
-    point = math.floor(math.log10(m)) + 1  # Where the decimal point is, after the first digit or later.
-    for k in range(1, 19):
-        unit = Fraction(10) ** (point - k)
-        near = [d for d in (m // unit, m // unit + 1) if float_bits(f.kind, d * unit) == float_bits(f.kind, m)]
-        if near:
-            break
-    d = str(min(near, key=lambda d: (abs(d * unit - m), d % 2)))
-    n, d = point + len(d) - k, d.rstrip("0")
-    if len(d) <= n <= 21:
-        return sign + d + "0" * (n - len(d))
-    if -6 < n <= 21:
-        return sign + (d[:n] + "." + d[n:] if n > 0 else "0." + "0" * -n + d)
-    return sign + d[0] + ("." + d[1:] if len(d) > 1 else "") + f"e{n - 1:+d}"
-
 # Encoding. A value becomes a tree of None, bool, int, Float, str, bytes, list and Members, in the form
-# "map", "array" or "json", which is the map form with other scalars. The tree is then written.
+# "map" or "array". The tree is then written.
 
 Members = namedtuple("Members", "pairs")
 
@@ -185,8 +161,6 @@ def tree(t, v, form, pointer="", payload=False):
         raise Error("unrepresentable", None, pointer)
     if kind in ("f32", "f64"):
         return Float(kind, v)
-    if kind in ("s64", "u64") and form == "json" and abs(v) >= 1 << 53:
-        return str(v)
     if kind == "box":
         return tree(t.of, v, form, pointer, payload)
     if kind == "option":
@@ -195,7 +169,7 @@ def tree(t, v, form, pointer="", payload=False):
             raise Error("unrepresentable", None, pointer)
         return x
     if t.is_bytes:
-        return v if form != "json" else base64_text(v, t.json["base64"]) if t.json.get("base64") else list(v)
+        return v
     if kind == "map" or t.is_entries and named:
         return Members(entry_members(t, v, form, pointer))
     if kind == "list":
@@ -226,7 +200,7 @@ def entry_members(t, v, form, pointer, names=()):
     for key, x in entries:
         if key in names:
             raise Error("duplicate_key", None, member(pointer, key))
-        pairs.append((key_text(key) if form == "json" else key, tree(t.entry[1], x, form, member(pointer, key))))
+        pairs.append((key, tree(t.entry[1], x, form, member(pointer, key))))
     return pairs
 
 def record_members(t, v, form, pointer, tag=None):
@@ -242,14 +216,9 @@ def record_members(t, v, form, pointer, tag=None):
 def variant_tree(t, v, form, pointer):
     (name, p), tag = t.parts[v.case], t.json.get("tag")
     if t.json.get("untagged"):
-        if form != "json" and p and unboxed(p).is_bytes and v.case != bytes_case(t):
+        if p and unboxed(p).is_bytes and v.case != bytes_case(t):
             return list(v.payload)
-        x = p and tree(p, v.payload, form, pointer, payload=True)
-        # JSON would write these as strings, which the payload's kind does not read back.
-        if form == "json" and (isinstance(x, Float) and not math.isfinite(x.number())
-                               or isinstance(x, str) and unboxed(p).kind in ("s64", "u64") and "text" in t.classes):
-            raise Error("unrepresentable", None, pointer)
-        return x
+        return p and tree(p, v.payload, form, pointer, payload=True)
     if form == "array":
         return [v.case, tree(p, v.payload, form, pointer + "/1")] if p else v.case
     if not tag:
@@ -286,17 +255,6 @@ def cbor_bytes(x):
     if isinstance(x, Members):
         return head(5, len(x.pairs)) + b"".join(cbor_bytes(key) + cbor_bytes(y) for key, y in x.pairs)
     return head(4, len(x)) + b"".join(map(cbor_bytes, x))
-
-def json_text(x):
-    if isinstance(x, Float):
-        return float_text(x)
-    if isinstance(x, Members):
-        return "{" + ",".join(f"{json_text(key)}:{json_text(y)}" for key, y in x.pairs) + "}"
-    return "[" + ",".join(map(json_text, x)) + "]" if isinstance(x, list) else json.dumps(x, ensure_ascii=False)
-
-def base64_text(v, option):
-    text = (base64.b64encode if "td" in option else base64.urlsafe_b64encode)(v).decode()
-    return text.rstrip("=") if option.startswith("raw") else text
 
 # Decoding. A reader gives items in input order, and `read` takes all of one before it asks for the
 # next. So the error reported is the first in the input.
@@ -657,9 +615,6 @@ def decode(t, data):
     if r.at < len(data):
         raise Error("syntax", r.at, "")
     return v
-
-def to_json(t, v):
-    return json_text(tree(t, v, "json"))
 
 def from_json(t, text):
     r = JsonReader()

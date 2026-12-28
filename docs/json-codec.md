@@ -737,9 +737,8 @@ let off = json::decode(library::TYPE_SHELF, input, &mut arena)?;
 - A schema's node array is a `&[[u8; 40]]` in its entry of the list, `Linked::nodes`.
   `Linked::embed` takes it with `as_chunks` at compile time, and a build when it makes the entry.
 - `Arena` is `buf: Vec<u8>` kept fully initialized, since growth is `resize(_, 0)`, with `lo` and
-  `hi` tracked as `u32`. It needs no `unsafe`, because `split_mut()` gives the values `[..lo]` and
-  the top `[hi..]` as two slices. So a close copies top to values, and a sort reads entries while
-  it swaps words, through `split_at_mut`.
+  `hi` tracked as `u32`. It needs no `unsafe`, because `split_at_mut` gives the values and the top
+  as two slices. So a close copies top to values, and a sort reads entries while it swaps words.
 - A frame spills as a `[u8; 48]`, twelve little-endian `u32`s, written and read through
   `as_chunks::<4>`. `Run::node` is `#[inline(always)]`, because the compiler put it out of line
   once `Run` held the open frame, which cost about 8% on 10k small records.

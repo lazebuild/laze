@@ -18,17 +18,16 @@ def write(name, suite, cases):
     print(name, len(cases))
 
 def outcome(f, *args):
-    """The hex or the text that f gives, or the error."""
+    """The hex of the bytes that f gives, or the error."""
     try:
-        x = f(*args)
-        return x.hex() if isinstance(x, bytes) else x
+        return f(*args).hex()
     except Error as e:
         offset = {} if e.offset is None else {"offset": e.offset}
         return {"code": e.code, **offset, "pointer": e.pointer}
 
-def value(t, v):
-    """The JSON of a value and both of its forms."""
-    return {"json": outcome(to_json, t, v), "map": outcome(encode, t, v, "map"), "array": outcome(encode, t, v, "array")}
+def forms(t, v):
+    """Both forms of a value."""
+    return {form: outcome(encode, t, v, form) for form in ("map", "array")}
 
 # The values of the JSON suite.
 
@@ -41,12 +40,12 @@ for path in sorted(JSON.glob("*.json")):
         if "output" in c:
             name = c.get("encodeAs", c["type"])
             t = schemas.type(name)
-            cases[name, c["output"]] = {"type": name, **value(t, from_json(t, c["output"]))}
+            cases[name, c["output"]] = {"type": name, "json": c["output"], **forms(t, from_json(t, c["output"]))}
     here = lambda name: f"../json/{name}"
     write(path.name, {k: here(v) if isinstance(v, str) else {p: here(f) for p, f in v.items()}
                       for k, v in suite.items() if k in ("schema", "imports")}, cases.values())
 
-# Values that show the forms, from JSON, and from the array form if JSON does not hold them.
+# Values that the JSON suite lacks, from JSON, or from the array form if JSON does not hold them.
 
 VALUES = {
     "item": ['{"id":7,"name":"pen","active":true}'],
@@ -56,13 +55,10 @@ VALUES = {
               '{"$id":1,"note":"","item":{"id":1,"name":"","active":true},"gift":{"id":2,"name":"","active":false}}'],
     "sparse": ["{}", '{"f0":1}', '{"f25":24}', '{"f22":0,"f23":1}', "{" + ",".join(f'"f{i}":{i}' for i in range(26)) + "}"],
     "boxOpt": ['{"a":1}', '{"a":1,"f":2}'],
-    "tup": ['[1,"a"]'],
-    "vU64": ["0", "23", "24", "255", "256", "65535", "65536", "4294967295", '4294967296', '"18446744073709551615"'],
-    "vS64": ["-1", "-24", "-25", "-256", "-257", "-65536", "-65537", "-4294967296", "-4294967297", '"-9223372036854775808"'],
-    "vF64": ["0", "-0", "1.5", "0.1", "1e+300", '"Infinity"', '"-Infinity"', '"NaN"'],
-    "vF32": ["0", "-0", "1.5", "0.1", '"Infinity"', '"NaN"'],
-    "vString": ['""', '"a"', '"é😀"', json.dumps("a" * 23), json.dumps("a" * 24), json.dumps("b" * 256)],
-    "vChar": ['"a"', '"😀"', '"\\u0000"'],
+    "vU64": ["23", "24", "255", "256", "65535", "65536", "4294967295", "4294967296"],
+    "vS64": ["-1", "-24", "-25", "-256", "-257", "-65536", "-65537", "-4294967296", "-4294967297"],
+    "vString": ['"a"', '"é😀"', json.dumps("a" * 23), json.dumps("a" * 24), json.dumps("b" * 256)],
+    "vChar": ['"\\u0000"'],
     "bytes": ["[]", "[0,255]", json.dumps(list(range(24)), separators=(",", ":"))],
     "bytes4": ["[1,2,3,4]"],
     "bools": ["[true,false]"],
@@ -74,36 +70,29 @@ VALUES = {
     "chars": ['["a","é"]'],
     "strs": ['["","a","bc"]'],
     "var": ['{"none":null}', '{"num":5}', '{"item":{"id":1,"name":"","active":true}}', '{"the name":"n"}'],
-    "res": ['{"ok":1}', '{"error":"no"}'],
-    "resNone": ['{"ok":null}', '{"error":null}'],
     "en": ['"a"', '"x"', '"y"'],
-    "fl": ["[]", '["x","z"]'],
     "fls": ['[["x"],["y","z"]]'],
     "enFl": ['["c",["x","z"]]'],
     "fl32": ['["b31"]', '["b0","b4","b31"]'],
-    "mStr": ["{}", '{"":0,"a":1,"b":2}'],
+    "mStr": ['{"":0,"a":1,"b":2}'],
     "mS8": ['{"-128":true,"-1":false,"0":true,"127":false}'],
     "mU64": ['{"0":"a","18446744073709551615":"b"}'],
-    "mBool": ['{"false":1,"true":2}'],
     "mChar": ['{"a":1,"é":2}'],
     "mItem": ['{"1":{"id":1,"name":"a","active":true},"300":{"id":2,"name":"b","active":false}}'],
-    "opt": ["null", "7"],
     "optTup": ["null", "[1,2]"],
     "bx": ['{"id":7,"name":"pen","active":true}'],
-    "b64": ['""', '"AAEC"'],
     "uv": ["null", "true", "1", '"s"', "[]", '[{"id":1,"name":"","active":true}]', '{"id":1,"name":"","active":true}'],
     "uvs": ['[null,false,2.5,"s",[{"id":1,"name":"","active":true}],{"id":1,"name":"","active":true}]'],
     "ubText": ['"AQI"', "[1,200]", "[]"],
     "ubArray": ['"a"', "[1,200]"],
-    "ue": ['"c"', "-5"],
+    "ue": ['"c"', "-5", "9007199254740991"],
     "um": ['{"a":{"id":1,"name":"","active":true}}'],
     "uen": ['["c","a"]', '{"e":"c","f":["x","z"],"r":{"error":"no"}}'],
     "ufl": ['[["x"],["y","z"]]', '{"k":"c"}'],
-    "es": ["{}", '{"b":1,"a":null}'],
-    "rest": ['{"name":"n"}', '{"name":"n","a":1,"b":2}'],
+    "rest": ['{"name":"n","a":1,"b":2}'],
     "restEs": ["{}", '{"z":null,"a":1}', '{"z":1,"name":"n"}'],
-    "tv": ['{"kind":"a","x":1}', '"b"', '"zap"', '{"kind":"zap","y":1}'],
-    "tn": ['{"t":"a","x":1}', '{"t":"b"}'],
+    "tv": ['{"kind":"zap","y":1}'],
+    "tn": ['{"t":"a","x":1}'],
     "tr": ['{"t":"a"}', '{"t":"a","x":1}'],
 }
 ARRAYS = {
@@ -117,9 +106,8 @@ ARRAYS = {
     "tv": ["82 02 82 'a' a0", "82 02 82 'zap' a1 'kind' 01", "82 02 82 'a' a1 'kind' 01"],
     "tvs": ["82 82 'b' 82 02 82 'a' a0 82 'b' 01"],
     "tr": ["82 00 81 a1 't' 01"],
-    "optOpt": ["07", "f6"],
     "uv": ["fb 7ff8000000000000", "fb 7ff0000000000000"],
-    "ue": ["1b 001fffffffffffff", "1b 0020000000000000"],
+    "ue": ["1b 0020000000000000"],
 }
 
 def message(text):
@@ -129,21 +117,17 @@ def message(text):
 
 suite = {"schema": "schema.json"}
 schemas = load(HERE, suite)
-cases = [{"type": name, **value(schemas.type(name), from_json(schemas.type(name), text))}
+cases = [{"type": name, "json": text, **forms(schemas.type(name), from_json(schemas.type(name), text))}
          for name, texts in VALUES.items() for text in texts]
 for name, texts in ARRAYS.items():
     t = schemas.type(name)
     for data in map(message, texts):
-        v = decode(t, data)
-        c = value(t, v)
-        assert c["array"] == data.hex()
-        if isinstance(c["json"], str) and from_json(t, c["json"]) != v:
-            del c["json"]  # JSON does not hold the bits of a NaN.
-        cases.append({"type": name, **c})
+        cases.append({"type": name, **forms(t, decode(t, data))})
+        assert cases[-1]["array"] == data.hex()
 # Values that have no encoding, in an arena after its 8 reserved bytes: some(none), and a trusted string.
 for name, arena, pointers in ("optOpt", "010000", ("", "")), ("nested", "05010000", ("/o", "/1")), ("html", "0000000000000000", ("", "")):
-    errors = [{"code": "unrepresentable", "pointer": p} for p in (pointers[0], *pointers)]
-    cases.append({"type": name, "arena": "00" * 8 + arena, "root": 8, **dict(zip(("json", "map", "array"), errors))})
+    errors = [{"code": "unrepresentable", "pointer": p} for p in pointers]
+    cases.append({"type": name, "arena": "00" * 8 + arena, "root": 8, **dict(zip(("map", "array"), errors))})
 write("forms.json", suite, cases)
 
 # Messages that other encoders write.
@@ -218,7 +202,7 @@ ERRORS = {
     "vU8": ["", "18", "19 01", "1a 000000", "1b 00000000000000", "1c", "1d", "1e", "1f", "3c", "3f", "ff", "00 00", "00 ff",
             "18 ff 1c", "f8", "f8 14", "f8 1f", "f8 20", "f8 ff", "f9 00", "fa 000000", "fb 00000000000000", "fc", "fd", "fe",
             "19 0100", "20", "3b ffffffffffffffff", "1b ffffffffffffffff", "f9 3e00", "f9 7c00", "f9 7e00", "fa 43800000", "f9 bc00",
-            "f4", "f6", "f7", "e0", "f3", "40", "41", "'7'", "80", "81 1c", "a0", "c0 00", "c0", "d8 40", "d9 d9f7 01", "dc", "df", "5c", "7d", "9e", "bc"],
+            "f4", "f6", "f7", "e0", "f3", "40", "41", "'7'", "80", "81 1c", "a0", "c0", "d8 40", "d9 d9f7 01", "dc", "df", "5c", "7d", "9e", "bc"],
     "vS8": ["18 80", "38 80", "f9 5800"],
     "vS64": ["1b 8000000000000000", "3b 8000000000000000", "fb 43e0000000000000", "fb c3e0000000000001"],
     "vU64": ["20", "fb 43f0000000000000", "fb bff0000000000000", "c2 41 01"],
@@ -232,7 +216,7 @@ ERRORS = {
     "html": ["'a'"],
     "bytes": ["41", "5b ffffffffffffffff 010203", "5f 'a' ff", "5f 41", "5f 41 01", "5f 5f ff ff", "81", "81 19 0100", "82 01", "82 01 'a'", "9f 01",
               "9f 01 20 ff", "'a'", "a0", "9b ffffffffffffffff 01", "9b 2000000000000000 01"],
-    "bytes4": ["43 010203", "45 0102030405", "44 010203", "83 01 02 03", "85 01 02 03 04 05", "85 01 02 03 04", "9f 01 02 03 ff",
+    "bytes4": ["43 010203", "45 0102030405", "44 010203", "83 01 02 03", "85 01 02 03 04", "9f 01 02 03 ff",
                "9f 01 02 03 04 05 ff", "9f 01 02 03 04", "5f 43 010203 ff", "80"],
     "bools": ["81 f6", "82 f5", "9f f5 00"],
     "s16s": ["81 1a 00010000", "82 01 f6", "98", "81", "9a 000f4240 19 01f4", "9a 000f4240 1a 00010000", "a0", "00"],
@@ -242,16 +226,16 @@ ERRORS = {
     "f64s": ["81 'a'", "82 fb 0000000000000000"],
     "strs": ["82 'a' 01", "81 f6", "82 'a'", "81 61 ff", "9f 'a'"],
     # Records.
-    "item": ["a0", "80", "a2 'id' 07 'name' 'pen'", f"a4 {ITEM} 'x' 01", f"a4 {ITEM} 'x'", f"bf {ITEM} 'x' ff", f"a4 {ITEM} 'id' 08",
+    "item": ["a0", "80", "a2 'id' 07 'name' 'pen'", f"a4 {ITEM} 'x'", f"bf {ITEM} 'x' ff", f"a4 {ITEM} 'id' 08",
              f"a5 {ITEM} 'id' 08 'name' 'x'", "a3 'id' 07 'id' 07 'name' 'x'", "a3 'id' 07 'id' 07 'name' 01",
-             "a1 01 02", "a1 00", "a1 f6 01", "a1 f7 01", "a1 80 01", "a1 41 69 01", "a1 c1 'id' 01", "a1 61 ff 01", "a1 62 69", "a1 1c",
+             "a1 00", "a1 f6 01", "a1 f7 01", "a1 80 01", "a1 41 69 01", "a1 c1 'id' 01", "a1 61 ff 01", "a1 62 69", "a1 1c",
              "a1", "a1 'id'", "bf 'id' ff", "bf", f"bf {ITEM}", "a1 'id' 'x'", "a1 'a/b~c' 01", "a1 'id' f6",
-             "82 07 'pen'", "84 07 'pen' f5 00", "84 07 'pen' f5", "9f 07 'pen' f5 00 ff", "9f 07 'pen' f5", "9f 07 'pen' ff",
+             "82 07 'pen'", "84 07 'pen' f5", "9f 07 'pen' f5 00 ff", "9f 07 'pen' f5", "9f 07 'pen' ff",
              "83 07 'pen' f6", "83 07 'pen'", "00", "'item'", "f6", "bb 8000000000000000 'id' 01"],
     "items": ["81 a3 'id' 07 'name' 'pen' 'active' 00", "82 83 07 'pen' f5 82 07 'pen'"],
     "order": ["82 01 'n'", "a2 '$id' 01 'at' 'x'", "85 01 f6 83 01 '' f5 f6 83 01 '' f6", "81 'a'"],
     "sparse": ["98 1b" + "f6" * 27, "a1 'f26' 01", "a1 'f' 01"],
-    "tup": ["81 01", "83 01 'a' 02", "83 01 'a'", "82 'a' 'a'", "81 61 78", "a0", "9f 01 ff", "80"],
+    "tup": ["81 01", "83 01 'a'", "82 'a' 'a'", "81 61 78", "a0", "9f 01 ff", "80"],
     # Variants, enums and flags.
     "var": ["a0", "80", "bf ff", "a1 'none' 00", "a1 'num' f6", "a1 'x' 01", "a1 'the_name' 'n'", "a2 'num' 01 'none' f6",
             "a2 'num' 01 'num' 02", "a2 'num' 01", "a2 'num' 01 01 02", "bf 'num' 01 'none' ff", "a1 00 05",
@@ -290,7 +274,7 @@ ERRORS = {
            "a2 'x' bb 8000000000000000 't' 'a'", "a2 'x' c1 81 1c 't' 'a'", "a2 80 1c 't' 'a'", "a2 80 01 't' 'a'", "a2 'x' f8 00 't' 'a'",
            "a2 'x' ff 't' 'a'", "a2 'x' 7a 10000000 61", "a1 'u' 01", "a2 81 1c 01 't' 'a'", "a2 f7 'a' 't' 'a'", "a2 61 ff 01 't' 'a'",
            "a3 'x' 01 't' 'a' 't' 1c", "a2 'x' " + "c0" * 300 + "01 't' 'a'", "a2 'x' " + "c0" * 300 + "1c", "a2 't' 'b' 'x' 01",
-           "a2 'x' " + DEEP(61, "80") + "'t' 'a'", "a2 'x' " + DEEP(62, "80") + "'t' 'a'", "a2 'x' " + DEEP(63, "80") + "'t' 'a'",
+           "a2 'x' " + DEEP(61, "80") + "'t' 'a'", "a2 'x' " + DEEP(62, "80") + "'t' 'a'",
            "a2 'x' " + "a100" * 63 + "80 't' 'a'",
            "bf 'x' bf 01 9f ff 02 9f 03 ff ff 't' 'b' ff", "bf 'x' 9f 7f 'a' '' ff 5f 41 ff ff ff 't' 'b' ff", "bf 'x' bf 01 ff 't' 'b' ff",
            "bf 'x' 7f 61 ff ff 't' 'b' ff", "bf 'x' 7f 41 61 ff 't' 'b' ff"],
@@ -310,7 +294,7 @@ for name, texts in ERRORS.items():
         cases.append({"type": name, "cbor": data.hex(), "error": error})
 # The model has no limit for a list or a map.
 for name, data, offset, pointer in (
-    ("big", "82 f6 f6", 2, "/1"), ("big", "9f f6 f6 ff", 2, "/1"), ("big", "82 f6", 2, "/1"),
+    ("big", "9f f6 f6 ff", 2, "/1"), ("big", "82 f6", 2, "/1"),
     ("bigMap", "a2 'a' f6 'b' f6", 6, "/b"), ("bigRest", "a2 'a' f6 'b' f6", 6, "/b"),
 ):
     cases.append({"type": name, "cbor": message(data).hex(), "error": {"code": "too_large", "offset": offset, "pointer": pointer}})

@@ -98,7 +98,7 @@ string, so it is fast without vectors too, as in Wasm.
 
 Only the members before a tag, and the value of a repeated tag, are read past. It is a loop over the
 number of items left at each level, at most 64 of them. A map of `n` members has `2n` items, which can
-pass 2^64. A tag leaves one more item due at its own level, so a run of tags doesn't nest.
+pass 2^64. An item is read with the tags before it, so a run of tags doesn't nest.
 
 The map of each tagged variant is read ahead once, and at most 32 of them nest, since each is two
 levels. So a byte is read past at most 32 times before it is decoded.

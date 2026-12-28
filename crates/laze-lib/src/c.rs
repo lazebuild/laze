@@ -483,6 +483,25 @@ unsafe fn decode(
     end(run(ty, unsafe { &mut *a }), e, |off| unsafe { at.write(off) }, codec_failed)
 }
 
+/// Validates the value of `t` at `v`, then writes it in `format`.
+///
+/// # Safety
+/// The pointers are those of [`laze_encode_to`].
+unsafe fn encode_to(
+    format: Format,
+    s: *const LazeSchemas,
+    t: LazeTypeRef,
+    v: View<'_>,
+    work: *mut LazeArena,
+    to: &mut dyn Sink,
+    e: *mut LazeError,
+) -> bool {
+    let Some(ty) = (unsafe { typed(s, t, e) }) else {
+        return false;
+    };
+    end(format.encode(unsafe { &mut *work }, ty, v, to), e, |()| {}, codec_failed)
+}
+
 /// Validates the value of `t` at `v`, then gives it in `format`.
 ///
 /// # Safety
@@ -496,34 +515,12 @@ unsafe fn encode(
     to: *mut LazeBytes,
     e: *mut LazeError,
 ) -> bool {
-    let Some(ty) = (unsafe { typed(s, t, e) }) else {
-        return false;
-    };
     let mut out = Vec::new();
-    let r = format.encode(unsafe { &mut *work }, ty, v, |work| match format {
-        Format::Json => json::encode(work, ty, v, &mut out),
-        Format::Cbor(options) => options.encode(work, ty, v, &mut out),
-    });
-    end(r, e, |()| unsafe { to.write(LazeBytes::give(out)) }, codec_failed)
-}
-
-/// Validates the value of `t` at `v`, then writes it in `format`.
-///
-/// # Safety
-/// The pointers are those of [`laze_encode_to`].
-unsafe fn encode_to(
-    format: Format,
-    s: *const LazeSchemas,
-    t: LazeTypeRef,
-    v: View<'_>,
-    work: *mut LazeArena,
-    mut to: Write,
-    e: *mut LazeError,
-) -> bool {
-    let Some(ty) = (unsafe { typed(s, t, e) }) else {
-        return false;
-    };
-    end(format.encode(unsafe { &mut *work }, ty, v, |work| format.encode_to(work, ty, v, &mut to)), e, |()| {}, codec_failed)
+    let ok = unsafe { encode_to(format, s, t, v, work, &mut out, e) };
+    if ok {
+        unsafe { to.write(LazeBytes::give(out)) };
+    }
+    ok
 }
 
 #[unsafe(no_mangle)]
@@ -576,7 +573,7 @@ pub unsafe extern "C" fn laze_encode_to(
     ctx: *mut c_void,
     e: *mut LazeError,
 ) -> bool {
-    unsafe { encode_to(Format::Json, s, t, View { mem: memory.get(), off: offset }, work, Write(write, ctx), e) }
+    unsafe { encode_to(Format::Json, s, t, View { mem: memory.get(), off: offset }, work, &mut Write(write, ctx), e) }
 }
 
 pub const LAZE_CBOR_MAP: u32 = 0;
@@ -665,7 +662,7 @@ pub unsafe extern "C" fn laze_cbor_encode_to(
     let Some(format) = (unsafe { cbor_format(options, e) }) else {
         return false;
     };
-    unsafe { encode_to(format, s, t, View { mem: memory.get(), off: offset }, work, Write(write, ctx), e) }
+    unsafe { encode_to(format, s, t, View { mem: memory.get(), off: offset }, work, &mut Write(write, ctx), e) }
 }
 
 pub struct LazeRules {

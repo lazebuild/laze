@@ -14,7 +14,6 @@
 extern crate alloc;
 
 use alloc::{format, string::String, string::ToString, vec::Vec};
-use core::alloc::AllocError;
 use core::fmt::{Display, Write};
 use laze::cbor::{self, EncodeOptions, Form};
 use laze::link::{CallError, Refused, Sink, Source, Values};
@@ -216,28 +215,8 @@ enum Format {
 }
 
 impl Format {
-    fn encode_to(self, work: &mut Arena, ty: Type<'_>, v: View<'_>, to: &mut dyn Sink) -> Result<(), json::Error> {
-        match self {
-            Format::Json => json::encode_to(work, ty, v, to),
-            Format::Cbor(options) => options.encode_to(work, ty, v, to),
-        }
-    }
-
-    fn encode_pointer(self, work: &Arena, ty: Type<'_>, v: View<'_>, e: json::Error) -> Result<String, AllocError> {
-        match self {
-            Format::Json => json::encode_pointer(work, ty, v, e).map(|p| p.to_string()),
-            Format::Cbor(options) => options.encode_pointer(work, ty, v, e).map(|p| p.to_string()),
-        }
-    }
-
-    /// Validates the value of `ty` at `v`, then encodes it with `run`.
-    fn encode(
-        self,
-        work: &mut Arena,
-        ty: Type<'_>,
-        v: View<'_>,
-        run: impl FnOnce(&mut Arena) -> Result<(), json::Error>,
-    ) -> Result<(), Failure<CodecFailure>> {
+    /// Validates the value of `ty` at `v`, then encodes it to `to`.
+    fn encode(self, work: &mut Arena, ty: Type<'_>, v: View<'_>, to: &mut dyn Sink) -> Result<(), Failure<CodecFailure>> {
         match ty.validate(work, v) {
             Ok(_) => {}
             Err(view::ValidateError::Invalid(e)) => {
@@ -245,11 +224,19 @@ impl Format {
             }
             Err(view::ValidateError::Arena) => return Err(CallError::Arena.into()),
         }
-        match run(work) {
-            Ok(()) => Ok(()),
-            Err(e) if e.code == json::Code::Refused => Err(CallError::Refused.into()),
-            Err(e) => Err(codec_failure(e, self.encode_pointer(work, ty, v, e).map_err(|_| CallError::Arena)?)),
+        let r = match self {
+            Format::Json => json::encode_to(work, ty, v, to),
+            Format::Cbor(options) => options.encode_to(work, ty, v, to),
+        };
+        let Err(e) = r else { return Ok(()) };
+        if e.code == json::Code::Refused {
+            return Err(CallError::Refused.into());
         }
+        let pointer = match self {
+            Format::Json => json::encode_pointer(work, ty, v, e).map(|p| p.to_string()),
+            Format::Cbor(options) => options.encode_pointer(work, ty, v, e).map(|p| p.to_string()),
+        };
+        Err(codec_failure(e, pointer.map_err(|_| CallError::Arena)?))
     }
 }
 
@@ -500,46 +487,20 @@ impl api::Values for Lib {
     }
 }
 
-/// The caller's arena, to which a decode adds a value: its length and its max.
-#[derive(Clone, Copy)]
-struct Dest {
-    base: u32,
-    max: u32,
-}
-
 /// Decodes a value of a type into an arena, and returns its offset.
 type Decode<'r> = dyn FnMut(Type<'_>, &mut Arena) -> Result<u32, Failure<CodecFailure>> + 'r;
 
-/// Decodes a value at the end of `out` with `run`, for the caller to append to its arena `to`.
-/// Returns the value's offset in `to` and the bytes to append.
+/// Runs `decode` or `decodeFrom` of a codec. Decodes a value at the end of `out` with `run`, for the
+/// caller to append to its arena, which holds `base` bytes and at most `max`.
 ///
-/// The value is built at an offset that equals `to.base` mod 8, and then its pointers are made to
-/// count from the start of `to`. The decode fails `too_large` past [`MAX_GIVEN`] bytes, staged ones
-/// included, or past the max of `to`.
-fn decode_tail(
-    ty: Type<'_>,
-    to: Dest,
-    out: &mut Arena,
-    run: &mut Decode<'_>,
-) -> Result<(u32, view::ListRef<u8>), Failure<CodecFailure>> {
-    if to.base < RESERVED {
-        return Err(CallError::Failed(format!("an arena of {} bytes, shorter than its reserved bytes", to.base).into()).into());
-    }
-    out.alloc_raw(to.base.wrapping_sub(out.len()) % 8, 1).map_err(|_| CallError::Arena)?;
-    let (at, max) = (out.len(), out.max());
-    out.set_max(max.min(at + to.max.saturating_sub(to.base).min(MAX_GIVEN)));
-    let r = run(ty, out);
-    out.set_max(max);
-    let (off, delta) = (r?, to.base.wrapping_sub(at));
-    ty.relocate(out.as_bytes_mut(), off, delta);
-    Ok((off.wrapping_add(delta), out.list_at(at, out.len() - at)))
-}
-
-/// Runs `decode` or `decodeFrom` of a codec, which decodes with `run`.
+/// The value is built at an offset that equals `base` mod 8, and then its pointers are made to count
+/// from the start of the caller's arena. The decode fails `too_large` past [`MAX_GIVEN`] bytes, staged
+/// ones included, or past `max`.
 fn decode(
     schemas: List<'_, api::Linked<'_>>,
     type_: api::TypeRef<'_>,
-    to: Dest,
+    base: u32,
+    max: u32,
     out: &mut Arena,
     result: view::Ref<api::DecodeResult<'static>>,
     run: &mut Decode<'_>,
@@ -547,11 +508,22 @@ fn decode(
     let places = places(schemas);
     let list = linked(schemas, &places)?;
     let ty = type_of(&list, type_.schema(), type_.index())?;
-    match decode_tail(ty, to, out, run) {
-        Ok((off, tail)) => {
+    if base < RESERVED {
+        return Err(CallError::Failed(format!("an arena of {base} bytes, shorter than its reserved bytes").into()));
+    }
+    out.alloc_raw(base.wrapping_sub(out.len()) % 8, 1)?;
+    let (at, out_max) = (out.len(), out.max());
+    out.set_max(out_max.min(at + max.saturating_sub(base).min(MAX_GIVEN)));
+    let r = run(ty, out);
+    out.set_max(out_max);
+    match r {
+        Ok(off) => {
+            let delta = base.wrapping_sub(at);
+            ty.relocate(out.as_bytes_mut(), off, delta);
+            let tail = out.list_at(at, out.len() - at);
             let mut r = out.at(result);
             let mut x = r.set_ok();
-            x.set_off(off);
+            x.set_off(off.wrapping_add(delta));
             x.set_tail(tail);
         }
         Err(Failure::Error(e)) => {
@@ -574,7 +546,7 @@ fn encode(
     let places = places(schemas);
     let list = linked(schemas, &places)?;
     let ty = type_of(&list, type_.schema(), type_.index())?;
-    format.encode(&mut Arena::new(), ty, v, |work| format.encode_to(work, ty, v, to))
+    format.encode(&mut Arena::new(), ty, v, to)
 }
 
 /// Runs `encode` of a codec.
@@ -641,7 +613,7 @@ impl api::Json for Lib {
         out: &mut Arena,
         result: view::Ref<api::DecodeResult<'static>>,
     ) -> Result<(), CallError> {
-        decode(schemas, type_, Dest { base, max }, out, result, &mut |ty, a| decode_json(ty, text, a))
+        decode(schemas, type_, base, max, out, result, &mut |ty, a| decode_json(ty, text, a))
     }
 
     fn decode_from(
@@ -656,7 +628,7 @@ impl api::Json for Lib {
     ) -> Result<(), CallError> {
         let mut window = Arena::with_max(max.max(MIN_WINDOW));
         let run = &mut |ty: Type<'_>, a: &mut Arena| json::decode_from(&mut window, ty, text, a).map_err(source_failure);
-        decode(schemas, type_, Dest { base, max }, out, result, run)
+        decode(schemas, type_, base, max, out, result, run)
     }
 
     fn encode(
@@ -710,7 +682,7 @@ impl api::Cbor for Lib {
         let run = &mut |ty: Type<'_>, a: &mut Arena| {
             cbor::decode_from(&mut window, ty, &mut &*data, a).map_err(|e| codec_failure(e, cbor::decode_pointer(data, e)))
         };
-        decode(schemas, type_, Dest { base, max }, out, result, run)
+        decode(schemas, type_, base, max, out, result, run)
     }
 
     fn decode_from(
@@ -725,7 +697,7 @@ impl api::Cbor for Lib {
     ) -> Result<(), CallError> {
         let mut window = Arena::with_max(max.max(MIN_WINDOW));
         let run = &mut |ty: Type<'_>, a: &mut Arena| cbor::decode_from(&mut window, ty, data, a).map_err(source_failure);
-        decode(schemas, type_, Dest { base, max }, out, result, run)
+        decode(schemas, type_, base, max, out, result, run)
     }
 
     fn encode(
