@@ -25,7 +25,7 @@
  * - Output leaves in pieces through a laze_write, and input arrives through a laze_read. A
  *   callback that refuses fails the call with the code "refused".
  * - A .laze file is trusted beyond its header: one cut short or changed is undefined behavior.
- *   Values and JSON text from elsewhere are not, and are checked.
+ *   Values, JSON and CBOR from elsewhere are not, and are checked.
  * - A misuse that the library finds, such as a read of more bytes than it asked for, aborts the
  *   process with a message. */
 #ifndef LAZE_H
@@ -47,7 +47,7 @@ typedef struct {
 	laze_bytes package; /* the package at fault */
 	laze_bytes label;   /* the template source at fault, */
 	uint32_t line, col; /* and the place in it, from 1 */
-	uint32_t offset;    /* the byte offset in a value or in JSON text */
+	uint32_t offset;    /* the byte offset in a value, or in JSON or CBOR */
 	laze_bytes pointer; /* the RFC 6901 pointer of the value at fault, or in the package's document */
 	laze_bytes message; /* what the code leaves out */
 	laze_bytes text;    /* the bytes the text fields point into */
@@ -161,6 +161,29 @@ bool laze_encode(const laze_schemas *s, laze_type_ref t, laze_bytes memory, uint
 	laze_bytes *text, laze_error *e);
 bool laze_encode_to(const laze_schemas *s, laze_type_ref t, laze_bytes memory, uint32_t offset, laze_arena *work,
 	laze_write write, void *ctx, laze_error *e);
+
+/* The form of CBOR (laze spec/cbor.md). In a map each field has its name, so a reader may not have the
+ * schema. An array is the values of the fields in order, for a reader that has the schema. It is smaller, and
+ * faster to write and to read. */
+enum { LAZE_CBOR_MAP = 0, LAZE_CBOR_ARRAY = 1 };
+
+/* How an encode writes CBOR. A NULL stands for options that are all 0. */
+typedef struct {
+	uint32_t form;
+} laze_cbor_encode_options;
+
+/* Decodes CBOR in either form, in memory or read, as a value of t in a, and gives its offset. A decode that
+ * fails leaves a as it was. */
+bool laze_cbor_decode(const laze_schemas *s, laze_type_ref t, laze_bytes data, laze_arena *a, uint32_t *at,
+	laze_error *e);
+bool laze_cbor_decode_from(const laze_schemas *s, laze_type_ref t, laze_read read, void *ctx, laze_arena *work,
+	laze_arena *a, uint32_t *at, laze_error *e);
+
+/* Encodes the value of t at offset of memory as CBOR, given or written. It validates the value first. */
+bool laze_cbor_encode(const laze_schemas *s, laze_type_ref t, laze_bytes memory, uint32_t offset,
+	const laze_cbor_encode_options *options, laze_arena *work, laze_bytes *data, laze_error *e);
+bool laze_cbor_encode_to(const laze_schemas *s, laze_type_ref t, laze_bytes memory, uint32_t offset,
+	const laze_cbor_encode_options *options, laze_arena *work, laze_write write, void *ctx, laze_error *e);
 
 /* Rules -------------------------------------------------------------------------------------- */
 

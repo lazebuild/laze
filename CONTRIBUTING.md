@@ -9,7 +9,7 @@ implementation in Rust.
 | `conformance/` | The test suites, in JSON, for a port in any language. |
 | `crates/` | The Rust crates, listed below. |
 | `examples/` | `hello`, the program of the README, `pages`, a template set, and `bookstore`, a Wasm guest behind a host. |
-| `docs/` | The architecture and its decisions (`architecture.md`), guides to encoding values, to the JSON codec and to writing a port (`encoding.md`, `json-codec.md`, `ports.md`), the public API of each language (`api.md`), and measurements (`benchmarks.md`). |
+| `docs/` | The architecture and its decisions (`architecture.md`), guides to encoding values, to the JSON and CBOR codecs and to writing a port (`encoding.md`, `json-codec.md`, `cbor-codec.md`, `ports.md`), the public API of each language (`api.md`), and measurements (`benchmarks.md`). |
 | `tools/` | Build and update scripts. |
 | `verify/` | The proofs in Lean that `validate`, the readers of a value and generated Rust follow the layout specification (`verify/README.md`). |
 | `testdata/` | Rust test data: generated views to match, and layouts from the Canonical ABI. |
@@ -23,7 +23,7 @@ and `laze-cli` as `lazebuild-cli`. In Rust code their names are `laze` and `laze
 | --- | --- |
 | `laze` | The library. `templates/rust` is the template set that generates Rust for any package, a template set's package included: views, interface code, and a guest's exports and imports. |
 | `laze-cli` | The `laze` tool (`crates/laze-cli/README.md`). `laze gen` runs a generator once for each package of a build. A generator is a template set over the package `laze:generator` (`src/generator.json`). `laze check` type-checks a set without an input. `laze compile` compiles a set to the `.laze` file an application loads. |
-| `laze-lib` | The interfaces of `laze:lib` (`lib.json`), run in the core: building schemas, compiling template sets, running generators, validating and checking values, and the JSON codec. `liblaze.wasm` exports the world `runtime`, and `liblazec.wasm` exports the world `compiler`. `liblaze.a` has the same funcs in C, and renders template sets too (`laze.h`). |
+| `laze-lib` | The interfaces of `laze:lib` (`lib.json`), run in the core: building schemas, compiling template sets, running generators, validating and checking values, and the JSON and CBOR codecs. `liblaze.wasm` exports the world `runtime`, and `liblazec.wasm` exports the world `compiler`. `liblaze.a` has the same funcs in C, and renders template sets too (`laze.h`). |
 | `laze-gencheck` | Tests only. The crate compiles the code that `templates/rust` generates and checks it against `laze::schemas`: the views, with walkers, of `testdata/basecase`, `conformance/gen/extra.json` and `conformance/gen/linked`, the interface code of `conformance/gen/catalog.json` and `conformance/gen/trusted.json`, and the views of the package of the template set `conformance/gen/set/pages`, linked to host code and to another set. |
 
 ## Test

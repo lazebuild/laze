@@ -3,6 +3,7 @@ mod common;
 
 use laze::json::{decode, encode, Code};
 use laze::formats::meta;
+use common::hex;
 use common::tree::{self, Value};
 use laze::schemas::SCHEMA_JSON;
 use laze::view::{Arena, View, validate};
@@ -11,10 +12,6 @@ fn read(name: &str) -> Value {
     let path = format!("{}/../../conformance/oracle/{name}", env!("CARGO_MANIFEST_DIR"));
     let data = std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
     tree::parse(&data).unwrap_or_else(|e| panic!("{path}: {e}"))
-}
-
-fn hex(s: &str) -> Vec<u8> {
-    (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect()
 }
 
 fn cases(v: &Value) -> &[Value] {
@@ -46,7 +43,7 @@ fn counts(mut codes: Vec<&str>) -> String {
 
 #[test]
 fn values_round_trip() {
-    let values = |name: &str| tree::parse(&common::read(&common::dir().join("../values").join(name))).unwrap();
+    let values = |name: &str| tree::parse(&common::read(&common::dir("values").join(name))).unwrap();
     let corpus = values("cases.json");
     let schemas: Vec<_> = values("schemas.json")
         .get("schemas")

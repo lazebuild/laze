@@ -11,8 +11,8 @@
 </div>
 
 Laze keeps the values of a request in an arena, a buffer with a byte limit. A schema gives their types
-and their rules, and generated code reads and writes each field where it is. A value decoded from JSON is
-checked, rendered as HTML and passed to a Wasm guest as the bytes that it is, without a conversion.
+and their rules, and generated code reads and writes each field where it is. A value decoded from JSON or
+CBOR is checked, rendered as HTML and passed to a Wasm guest as the bytes that it is, without a conversion.
 
 This repository has the specification, the library for Rust and the `laze` tool. Laze is also a library for
 [Go](https://github.com/lazebuild/laze-go), [TypeScript](https://github.com/lazebuild/laze-es) and
@@ -132,6 +132,36 @@ for author in arena.get(book).authors() {
 [Generated Rust](https://github.com/lazebuild/laze/blob/main/crates/laze/templates/rust/README.md) has every type
 of a schema, and how to read and write it.
 
+## CBOR
+
+`laze::cbor` reads and writes a value as CBOR (RFC 8949), a compact binary format with libraries in most
+languages. A string comes after its length and is copied whole, and a number is binary, so no digits are parsed.
+It has the funcs that `laze::json` has:
+
+```rust
+use laze::cbor;
+
+let mut data = Vec::new();
+cbor::encode(&mut work, TYPE_REPLY, arena.get(reply).0, &mut data)?;
+let offset = cbor::decode(TYPE_REPLY, &data, &mut arena)?;
+```
+
+This is the map form. It names each field, so other CBOR libraries can read it. When both sides have the schema,
+leave the names out with the array form, which is the smallest and the fastest:
+
+```rust
+use laze::cbor::{EncodeOptions, Form};
+
+const COMPACT: EncodeOptions = EncodeOptions::new().form(Form::Array);
+
+COMPACT.encode(&mut work, TYPE_REPLY, arena.get(reply).0, &mut data)?;
+```
+
+A decoder takes both forms.
+
+A small record is 39 bytes in the map form and 18 in the array form. On an Apple M2 it decodes in 98 and 65 ns
+([benchmarks](https://github.com/lazebuild/laze/blob/main/docs/benchmarks.md)).
+
 ## Interfaces
 
 A schema declares funcs too, in interfaces. For `greeter`, the generated code has the trait `Greeter`, which
@@ -226,6 +256,7 @@ The specification has a file for each part:
 [schemas](https://github.com/lazebuild/laze/blob/main/spec/schema.md),
 [the layout of a value](https://github.com/lazebuild/laze/blob/main/spec/layout.md),
 [JSON](https://github.com/lazebuild/laze/blob/main/spec/json.md),
+[CBOR](https://github.com/lazebuild/laze/blob/main/spec/cbor.md),
 [rules](https://github.com/lazebuild/laze/blob/main/spec/rules.md),
 [templates](https://github.com/lazebuild/laze/blob/main/spec/template.md),
 [interfaces](https://github.com/lazebuild/laze/blob/main/spec/interface.md),

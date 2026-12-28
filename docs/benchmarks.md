@@ -2,7 +2,8 @@
 
 These are the measurements of laze 0.1, in Rust, Go and TypeScript. Each figure is the best of 3 runs on an
 Apple M2 with macOS 27.3 (rustc 1.100, Go 1.27.5, Node 24.19), on 23 December 2026. Other programs ran at the
-time, so read a difference of a few percent as noise. The last section has the commands.
+time, so read a difference of a few percent as noise. JSON and CBOR are of 28 December 2026. The last section
+has the commands.
 
 A check, a render, a decode and an encode allocate nothing in Rust and Go once their buffers have grown.
 
@@ -43,37 +44,79 @@ compiled set in 2.12 µs. With 8 goroutines on the 8 cores, Go renders a page ev
 
 | Workload | Bytes | Rust decode µs | Rust encode µs | Go decode µs | Go encode µs |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| small record | 57 | 0.22 | 0.22 | 0.27 | 0.14 |
-| 40 fields, in order | 773 | 2.11 | 2.15 | 2.47 | 1.29 |
-| 40 fields, shuffled | 773 | 2.47 |  | 3.00 |  |
-| 10k small records | 605337 | 2,342 | 2,060 | 2,954 | 1,577 |
-| 10k strings | 295559 | 1,043 | 407 | 1,292 | 428 |
-| 10k f64 | 184829 | 573 | 1,488 | 997 | 541 |
-| 10k s64 | 112919 | 418 | 189 | 464 | 256 |
-| `schema.json#schema` | 17638 | 75.1 | 42.9 | 120 | 64.9 |
-| 1495 values of the suite | 53861 | 259 | 152 | 376 | 208 |
+| small record | 57 | 0.20 | 0.13 | 0.26 | 0.14 |
+| 40 fields, in order | 773 | 1.92 | 1.07 | 2.33 | 1.22 |
+| 40 fields, shuffled | 773 | 2.26 |  | 2.95 |  |
+| 10k small records | 605337 | 2,170 | 1,262 | 2,801 | 1,470 |
+| 10k strings | 295559 | 870 | 435 | 1,163 | 423 |
+| 10k f64 | 184829 | 553 | 312 | 959 | 533 |
+| 10k s64 | 112919 | 376 | 197 | 446 | 253 |
+| `schema.json#schema` | 17638 | 72.2 | 37.9 | 106 | 58.8 |
+| 1495 values of the suite | 53861 | 249 | 144 | 365 | 198 |
 
 This is Go beside `encoding/json/v2`, which decodes to structs and encodes from them:
 
 | Workload | laze decode µs | v2 decode µs | laze encode µs | v2 encode µs |
 | --- | ---: | ---: | ---: | ---: |
-| small record | 0.27 | 0.30 | 0.14 | 0.21 |
-| 40 fields, in order | 2.47 | 3.30 | 1.29 | 1.53 |
-| 40 fields, shuffled | 3.00 | 3.20 |  |  |
-| 10k small records | 2,954 | 2,993 | 1,577 | 1,818 |
-| 10k strings | 1,292 | 1,448 | 428 | 602 |
-| 10k f64 | 997 | 976 | 541 | 532 |
-| 10k s64 | 464 | 633 | 256 | 544 |
+| small record | 0.26 | 0.30 | 0.14 | 0.21 |
+| 40 fields, in order | 2.33 | 3.25 | 1.22 | 1.51 |
+| 40 fields, shuffled | 2.95 | 3.14 |  |  |
+| 10k small records | 2,801 | 2,994 | 1,470 | 1,794 |
+| 10k strings | 1,163 | 1,423 | 423 | 590 |
+| 10k f64 | 959 | 956 | 533 | 523 |
+| 10k s64 | 446 | 623 | 253 | 536 |
 
 TypeScript decodes in Laze's core, which is compiled to Wasm, and encodes in JavaScript:
 
 | Value | JSON bytes | Decode µs | Encode µs |
 | --- | ---: | ---: | ---: |
-| small | 210 | 2.74 | 1.00 |
-| medium | 5189 | 32.8 | 20.7 |
-| large, 1000 elements | 158798 | 934 | 675 |
-| 1000 strings to escape | 42152 | 171 | 96.7 |
-| 3000 numbers | 36683 | 198 | 193 |
+| small | 210 | 2.78 | 0.85 |
+| medium | 5189 | 30.3 | 16.5 |
+| large, 1000 elements | 158798 | 859 | 524 |
+| 1000 strings to escape | 42152 | 155 | 88.2 |
+| 3000 numbers | 36683 | 174 | 173 |
+
+## CBOR
+
+These are the values of the JSON section, in the two forms of CBOR (`spec/cbor.md` Forms). The map form names
+each field, for a reader that may not have the schema. The array form has no names, for two sides that have the
+schema.
+
+The map form:
+
+| Workload | Bytes | Rust decode µs | Rust encode µs | Go decode µs | Go encode µs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| small record | 39 | 0.098 | 0.095 | 0.15 | 0.10 |
+| 40 fields | 456 | 0.49 | 0.45 | 1.06 | 0.67 |
+| 10k small records | 404710 | 761 | 598 | 1,503 | 890 |
+| 10k strings | 263507 | 225 | 55.1 | 426 | 161 |
+| 10k f64 | 90003 | 9.99 | 5.05 | 10.1 | 9.41 |
+| 10k s64 | 60323 | 47.6 | 46.3 | 35.5 | 35.6 |
+| `schema.json#schema` | 11421 | 53.0 | 35.0 | 82.3 | 54.1 |
+| 1495 values of the suite | 32496 | 164 | 99.5 | 289 | 139 |
+
+The array form, for the values that hold a record. The lists of strings and numbers are the same in both forms.
+
+| Workload | Bytes | Rust decode µs | Rust encode µs | Go decode µs | Go encode µs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| small record | 18 | 0.065 | 0.054 | 0.078 | 0.068 |
+| 40 fields | 296 | 0.30 | 0.21 | 0.51 | 0.37 |
+| 10k small records | 194710 | 503 | 294 | 738 | 557 |
+| `schema.json#schema` | 9139 | 35.4 | 21.6 | 58.1 | 36.7 |
+| 1495 values of the suite | 15010 | 100 | 62.9 | 170 | 102 |
+
+In Rust, a decode from a source takes up to 16% longer than one from memory, and up to 28% longer for a small
+message.
+
+TypeScript, where the values are those of its JSON table:
+
+| Value | Map bytes | Decode µs | Encode µs | Array bytes | Decode µs | Encode µs |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| small | 164 | 2.70 | 0.75 | 83 | 2.58 | 0.59 |
+| medium | 4000 | 19.9 | 13.7 | 1919 | 16.9 | 9.72 |
+| large, 1000 elements | 122259 | 531 | 428 | 58902 | 441 | 318 |
+| 1000 strings to escape | 38151 | 42.4 | 32.9 | 38148 | 42.1 | 32.7 |
+| 3000 numbers | 21509 | 16.7 | 43.6 | 21491 | 16.5 | 39.5 |
 
 ## Validation
 
@@ -95,7 +138,7 @@ TypeScript decodes in Laze's core, which is compiled to Wasm, and encodes in Jav
 
 | Measures | Command | Repository |
 | --- | --- | --- |
-| rules, templates, JSON, validation | `cargo bench -p lazebuild --bench rules`, or `template`, `json` or `validate` | laze |
+| rules, templates, JSON and CBOR, validation | `cargo bench -p lazebuild --bench rules`, or `template`, `json` or `validate` | laze |
 | rules, templates | `go test ./lazeprogram -run '^$' -bench . -benchmem` | laze-go |
-| JSON | `go test ./lazejson -run '^$' -bench JSON -benchmem` | laze-go |
-| rules, templates, JSON, views | `npm run bench` | laze-es |
+| JSON, CBOR | `go test ./lazejson ./lazecbor -run '^$' -bench 'JSON\|CBOR' -benchmem` | laze-go |
+| rules, templates, JSON and CBOR, views | `npm run bench` | laze-es |

@@ -112,7 +112,7 @@ UTF-8 is the caller's error, and is written as it is.
 | Option | Encoding |
 | --- | --- |
 | `name` | the field's member key, or the case's name in place of its case name. For `...`, a map with `string` keys or an `entries` list, whose members are written among the record's. |
-| `tag`, `shorthand`, `fallback` | an object with the case's JSON name at key `tag`, merged with the payload record's members. A string when that member is the only one. |
+| `tag`, `shorthand`, `fallback` | an object with the case's JSON name at key `tag`, merged with the payload record's members. With `shorthand`, a string when that member is the only one. |
 | `untagged` | the payload alone, or `null` |
 | `entries` | an object, one member per element, in list order |
 | `base64` | a string, the bytes in base64 (`schema.md` Base64) |
@@ -134,7 +134,8 @@ pointer ends in its key, JSON-unescaped and then RFC 6901-escaped: key `a/b~c` i
 a member is at fault (`unknown_key`, `duplicate_key`, `bad_key`, a variant's case), the pointer is
 the member's. Where an object or array is at fault (`missing_field`, a missing tag, too few items),
 the pointer is that of the object or array. An encoding error has the pointer of the value being
-written.
+written. It is the first in the order of the text, and an error of a value comes before one in what
+it holds.
 
 | Code | Decoding | Encoding |
 | --- | --- | --- |

@@ -301,7 +301,7 @@ fn decode_at_a_base_and_encode() {
     for (input, base) in [BOOK, &empty[..]].into_iter().flat_map(|i| [RESERVED, 13, 64, 77, 1 << 20].map(|n| (i, n))) {
         let (mem, off) = decode(&out, &t, input, base);
         let res = called(|call| c.encode(list, root(&t), &mem, off, call).map(drop)).unwrap();
-        assert_eq!(result::<JsonEncodeResult>(&res).get().unwrap().bytes(), input);
+        assert_eq!(result::<EncodeResult>(&res).get().unwrap().bytes(), input);
     }
     let res = called(|call| c.decode(list, root(&t), br#"{"path":"","x":1}"#, RESERVED, u32::MAX, call).map(drop)).unwrap();
     let e = result::<DecodeResult>(&res).get().unwrap_err();
@@ -359,16 +359,51 @@ fn decode_from_and_encode_to() {
     mem.extend_from_slice(d.tail().bytes());
     let mut text = Vec::new();
     let res = called(|call| c.encode_to(list, root(&t), &mem, d.off(), &mut text, call).map(drop)).unwrap();
-    result::<JsonEncodeToResult>(&res).get().unwrap();
+    result::<EncodeToResult>(&res).get().unwrap();
     assert_eq!(text, BOOK);
 
     let mut refuse = |_: &[u8]| Err(Refused);
     assert_eq!(called(|call| c.encode_to(list, root(&t), &mem, d.off(), &mut refuse, call).map(drop)).unwrap_err(), CallError::Refused);
     let res = called(|call| c.encode_to(list, root(&t), &mem[..d.off() as usize + 4], d.off(), &mut text, call).map(drop)).unwrap();
-    assert_eq!(result::<JsonEncodeToResult>(&res).get().unwrap_err().code().as_str(), "out_of_bounds");
+    assert_eq!(result::<EncodeToResult>(&res).get().unwrap_err().code().as_str(), "out_of_bounds");
     let res = called(|call| c.decode_from(list, root(&t), &mut Bytewise(br#"{"path":"","x":1}"#), RESERVED, u32::MAX, call).map(drop)).unwrap();
     let e = result::<DecodeResult>(&res).get().unwrap_err();
     assert_eq!((e.code().as_str(), e.offset(), e.pointer().as_str()), ("unknown_key", 15, ""));
+}
+
+#[test]
+fn cbor() {
+    let (out, t) = bookstore();
+    let list = built(&out).unwrap();
+    let (mem, off) = decode(&out, &t, BOOK, 64);
+    let x = implement_cbor(&Lib);
+    let c = CborClient::new(&x).unwrap();
+    let mut sizes = Vec::new();
+    for form in [Form::Map, Form::Array] {
+        let mut a = Arena::new();
+        let options = a.alloc::<CborEncodeOptions>().unwrap();
+        a.at(options).set_form(form);
+        let options = a.get(options);
+        let res = called(|call| c.encode(list, root(&t), &mem, off, options, call).map(drop)).unwrap();
+        let data = result::<EncodeResult>(&res).get().unwrap().bytes();
+        sizes.push(data.len());
+        let whole = called(|call| c.decode(list, root(&t), data, 64, u32::MAX, call).map(drop)).unwrap();
+        let read = called(|call| c.decode_from(list, root(&t), &mut Bytewise(data), 64, u32::MAX, call).map(drop)).unwrap();
+        for res in [&whole, &read] {
+            let d = result::<DecodeResult>(res).get().unwrap();
+            assert_eq!((d.off(), d.tail().bytes()), (off, &mem[64..]));
+        }
+        let mut written = Vec::new();
+        let res = called(|call| c.encode_to(list, root(&t), &mem, off, options, &mut written, call).map(drop)).unwrap();
+        result::<EncodeToResult>(&res).get().unwrap();
+        assert_eq!(written, data);
+    }
+    assert!(sizes[1] < sizes[0] && sizes[0] < BOOK.len(), "{sizes:?}");
+
+    let bad = b"\xa2\x64path\x60\x61x\x01"; // {"path": "", "x": 1}
+    let res = called(|call| c.decode(list, root(&t), bad, RESERVED, u32::MAX, call).map(drop)).unwrap();
+    let e = result::<DecodeResult>(&res).get().unwrap_err();
+    assert_eq!((e.code().as_str(), e.offset(), e.pointer().as_str()), ("unknown_key", 9, "/x"));
 }
 
 const GENERATOR: &str = concat!(

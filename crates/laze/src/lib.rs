@@ -79,7 +79,8 @@
 //! # Encode and decode JSON
 //!
 //! [`json::encode`] writes a value as JSON, and [`json::decode`] reads JSON into an arena
-//! (`spec/json.md`).
+//! (`spec/json.md`). The module [`cbor`] has the same funcs for CBOR, which is smaller, and faster
+//! to read and to write (`spec/cbor.md`).
 //!
 //! ```
 //! # use laze::schemas::build;
@@ -224,13 +225,14 @@
 //! [`link`], [`html`], [`wasm`] and [`formats`]. The features add:
 //!
 //! - `json`: the module [`json`].
+//! - `cbor`: the module [`cbor`]. Needs `json`.
 //! - `runtime`: [`values`], and the part of [`templates`] that loads and renders a set. Needs
 //!   `json`.
 //! - `compile`: [`schemas`], and the part of [`templates`] that compiles a set. Needs `runtime`
 //!   and `json`.
 //! - `guest`: the module `wasm::guest`.
 //!
-//! The default is `compile`, `runtime` and `json`.
+//! The default is `compile`, `runtime`, `json` and `cbor`.
 #![cfg_attr(not(test), no_std)]
 #![deny(unsafe_code)]
 #![warn(missing_docs)]
@@ -238,6 +240,8 @@
 extern crate alloc;
 extern crate self as laze;
 
+#[cfg(feature = "cbor")]
+pub mod cbor;
 #[cfg(feature = "compile")]
 mod cel;
 #[cfg(all(test, feature = "compile"))]
@@ -251,6 +255,8 @@ mod internal;
 #[allow(unsafe_code)]
 #[path = "../benches/counting.rs"]
 mod counting;
+#[cfg(feature = "json")]
+mod codec;
 mod expr;
 pub mod formats;
 mod heap;

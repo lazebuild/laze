@@ -64,7 +64,8 @@ The sort takes O(n log n) time and allocates nothing.
 Builders nest last in, first out. A builder that starts after another, such as one for a list in a
 staged element, finishes before the other appends again or finishes. A builder that is abandoned
 pops what it staged. What its elements allocated stays in the values, and nothing points to it. A
-JSON decode (`json.md`) stages on the top region too, and nests with builders in the same way.
+decode of JSON or CBOR (`json.md`, `cbor.md`) stages on the top region too, and nests with builders
+in the same way.
 
 A staged element is not part of a value until its builder finishes and a field is set to the list.
 Validation does not reach staged elements.
@@ -142,8 +143,8 @@ bytes can stand for the value. Its inline part is at offset 8, and every byte of
 does not use is 0, the reserved bytes included. Its regions may be in any order. A value's canonical
 bytes are contained.
 
-A value that is built first in an empty arena is contained, and so is one that is decoded from JSON
-into an empty arena. A value is no longer contained if the arena also has bytes that no region uses:
+A value that is built first in an empty arena is contained, and so is one that is decoded into an
+empty arena. A value is no longer contained if the arena also has bytes that no region uses:
 a second value, a string that a field was set to and then replaced, or what an abandoned builder
 allocated. A value that shares a region (Writing) fails validation with `overlap`, so it is not
 contained either.
@@ -207,7 +208,7 @@ node's `height` is the most levels that a value of the node spans that way (Node
 in a value at level L, with L 0 for the root, reaches past level 64 exactly when L plus the `height`
 of the region root's node exceeds 64. Validation fails at the first such region root. An empty list
 or map at level 64 is valid. The limit is fixed, so every implementation accepts the same values,
-and JSON decoding fails as validation does (`json.md` Errors).
+and decoding fails as validation does (`json.md` Errors, `cbor.md` Errors).
 
 Validation takes a work arena, which is not the arena that holds the value. It marks each byte of
 the regions that it has claimed in the work arena's free space, which is the bytes between the work
@@ -341,10 +342,10 @@ inside the record's expression.
 
 ### JSON
 
-A node's `json` holds what a JSON codec needs beyond the node itself: its JSON names (`json.md`), a
-hash index over them and its `$json` options (`schema.md` JSON mapping). A node without names or
-options has no `json`. A reference node has none either, because its JSON mapping is its target's,
-and a reader derefs through the layout.
+A node's `json` holds what a codec of JSON or CBOR needs beyond the node itself: its JSON names
+(`json.md`), a hash index over them and its `$json` options (`schema.md` JSON mapping). A node
+without names or options has no `json`. A reference node has none either, because its JSON mapping
+is its target's, and a reader derefs through the layout.
 
 #### Names
 

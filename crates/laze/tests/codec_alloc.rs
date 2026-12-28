@@ -4,7 +4,9 @@ mod common;
 mod counting;
 
 use counting::ALLOCS;
+use laze::cbor::{self, EncodeOptions, Form};
 use laze::json::{decode, decode_from, encode, encode_to};
+use common::hex;
 use common::tree::{self, Value};
 use laze::view::{Arena, View};
 
@@ -18,16 +20,15 @@ struct Case {
 
 fn load() -> (Vec<Vec<laze::Type<'static>>>, Vec<Case>) {
     let (mut models, mut cases) = (Vec::new(), Vec::new());
-    for path in common::suites() {
+    let dir = common::dir("json");
+    for path in common::suites(&dir) {
         let doc = tree::parse(&common::read(&path)).unwrap();
-        let (root, types) = common::schema(&doc);
+        let (root, types) = common::schema(&dir, &doc);
         let ty = |c: &Value, k: &str| c.get(k).and_then(Value::as_str).map(|n| common::name_index(root, n));
         for (i, c) in doc.get("cases").and_then(Value::as_array).unwrap().iter().enumerate() {
             if c.get("invalid").is_some() {
                 continue;
             }
-            let hex =
-                |h: &str| (0..h.len()).step_by(2).map(|i| u8::from_str_radix(&h[i..i + 2], 16).unwrap()).collect();
             let str_of = |k: &str| c.get(k).and_then(Value::as_str);
             let input = match (str_of("inputHex"), str_of("input"), str_of("arena")) {
                 (Some(h), _, _) => Ok(hex(h)),
@@ -46,23 +47,31 @@ fn load() -> (Vec<Vec<laze::Type<'static>>>, Vec<Case>) {
 #[test]
 fn warm_codec_allocates_nothing() {
     let (tables, cases) = load();
-    let (mut arena, mut work, mut out) = (Arena::new(), Arena::new(), Vec::new());
+    let (mut arena, mut again, mut work, mut out) = (Arena::new(), Arena::new(), Arena::new(), Vec::new());
     let mut pass = |counts: &mut Vec<u64>| {
         for c in &cases {
             let (ty, to) = (tables[c.m][c.ty as usize], tables[c.m][c.to as usize]);
             let before = ALLOCS.get();
             arena.clear();
             out.clear();
-            match &c.input {
+            let value = match &c.input {
                 Ok(input) => {
                     let _ = decode_from(&mut work, ty, &mut &input[..], &mut arena);
                     arena.clear();
-                    if let Ok(off) = decode(ty, input, &mut arena) {
-                        let _ = encode(&mut work, to, View { mem: arena.as_bytes(), off }, &mut out);
-                    }
+                    decode(ty, input, &mut arena).ok().map(|off| View { mem: arena.as_bytes(), off })
                 }
-                Err((bytes, off)) => {
-                    let _ = encode(&mut work, to, View { mem: bytes, off: *off }, &mut out);
+                Err((bytes, off)) => Some(View { mem: bytes, off: *off }),
+            };
+            if let Some(v) = value {
+                let _ = encode(&mut work, to, v, &mut out);
+                for form in [Form::Map, Form::Array] {
+                    out.clear();
+                    if EncodeOptions::new().form(form).encode(&mut work, to, v, &mut out).is_ok() {
+                        again.clear();
+                        cbor::decode_from(&mut work, to, &mut &out[..], &mut again).unwrap();
+                        again.clear();
+                        cbor::decode(to, &out, &mut again).unwrap();
+                    }
                 }
             }
             counts.push(ALLOCS.get() - before);

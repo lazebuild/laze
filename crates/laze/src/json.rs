@@ -16,152 +16,34 @@ use core::fmt::{self, Write as _};
 use core::num::ParseFloatError;
 use core::str::FromStr;
 
+use crate::codec::build::{decode_with, Build, Op, Slot};
+use crate::codec::input::{region, Input, Reader, Streamed, Text, Whole};
+use crate::codec::output::{append, write_pieces, written_before, Output};
+use crate::codec::walk::{self, Frame, Frames, Value};
+use crate::codec::node::Schemas;
+use crate::codec::{int_bits, is_leaf, is_utf8, only_char, write_token_bytes, NAN32, NAN64, NONE};
 use crate::formats::layout::NodeKind as Kind;
 use crate::link::{Sink, Source};
-use crate::view::Lease;
-use crate::view::{Arena, KeyRef, Keys, Staged, Str, View, MAX_BYTES, MAX_DEPTH};
+use crate::linked::Ty;
+use crate::node::LayoutNode;
+use crate::view::{Arena, KeyRef, Str, View, MAX_BYTES, MAX_DEPTH};
+use crate::Type;
 
 mod base64;
 mod float;
-mod node;
 
+pub use crate::codec::{Code, Error};
 pub(crate) use float::{shortest, Decimal};
-use node::Schemas;
-use crate::linked::{u32_at, Ty};
-use crate::node::LayoutNode;
-use crate::Type;
 
 const SAFE_MAX: u64 = (1 << 53) - 1;
-
-const NAN64: u64 = 0x7ff8_0000_0000_0000;
-const NAN32: u32 = 0x7fc0_0000;
-
-const NONE: u32 = u32::MAX;
-
-/// The size at which the window of [`decode_from`] starts. It grows only to hold text that the
-/// decoder reads again.
-const WINDOW: usize = 1 << 14;
-
-/// The most bytes that [`encode_to`] writes at once.
-const PIECE: usize = 1 << 12;
-
-#[inline]
-pub(crate) fn name_hash(key: &[u8], seed: u32) -> u32 {
-    const M: u32 = 0x9e37_79b1;
-    let n = key.len();
-    let mut h = seed ^ n as u32;
-    let (words, tail) = key.as_chunks::<4>();
-    for w in words {
-        h = (h.rotate_left(5) ^ u32::from_le_bytes(*w)).wrapping_mul(M);
-    }
-    if !tail.is_empty() {
-        let w = match n {
-            0..4 => key[0] as u32 | (key[n >> 1] as u32) << 8 | (key[n - 1] as u32) << 16,
-            _ => u32::from_le_bytes(key[n - 4..].try_into().unwrap()),
-        };
-        h = (h.rotate_left(5) ^ w).wrapping_mul(M);
-    }
-    h
-}
-
-/// What is wrong with JSON text or with a value (`spec/json.md` Errors).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-#[repr(u8)]
-pub enum Code {
-    /// The input is not JSON, or has text after the value.
-    Syntax = 1,
-    /// A string is not UTF-8, or has an escape for half of a surrogate pair.
-    BadUtf8,
-    /// The input, a string, a list or the arena is larger than it may be.
-    TooLarge,
-    /// The value has a JSON type that the schema type does not take.
-    WrongType,
-    /// A tuple, a list of fixed length or the object of a variant has the wrong number of items, or
-    /// a `char` is not one character.
-    WrongLength,
-    /// A number does not fit its type.
-    OutOfRange,
-    /// An object has a key twice.
-    DuplicateKey,
-    /// A list of flags has a flag twice.
-    DuplicateFlag,
-    /// A record has no field of this name.
-    UnknownKey,
-    /// A variant or enum has no case of this name, or flags no flag.
-    UnknownCase,
-    /// An object lacks its tag, or a field that is not an option.
-    MissingField,
-    /// A key of a map is not the text of a value of the key type.
-    BadKey,
-    /// No JSON text decodes to the value.
-    Unrepresentable,
-    /// A string is not base64 text in the alphabet of the list.
-    BadBase64,
-    /// The value nests more than [`MAX_DEPTH`] levels.
-    DepthLimit,
-    /// The source refused a read, the sink a write, or the allocator of the text more memory.
-    Refused,
-}
-
-impl Code {
-    /// The name of the code in the specification, such as `"wrong_type"`.
-    pub fn name(self) -> &'static str {
-        match self {
-            Code::Syntax => "syntax",
-            Code::BadUtf8 => "bad_utf8",
-            Code::TooLarge => "too_large",
-            Code::WrongType => "wrong_type",
-            Code::WrongLength => "wrong_length",
-            Code::OutOfRange => "out_of_range",
-            Code::DuplicateKey => "duplicate_key",
-            Code::DuplicateFlag => "duplicate_flag",
-            Code::UnknownKey => "unknown_key",
-            Code::UnknownCase => "unknown_case",
-            Code::MissingField => "missing_field",
-            Code::BadKey => "bad_key",
-            Code::Unrepresentable => "unrepresentable",
-            Code::BadBase64 => "bad_base64",
-            Code::DepthLimit => "depth_limit",
-            Code::Refused => "refused",
-        }
-    }
-}
-
-impl fmt::Display for Code {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.name())
-    }
-}
-
-/// Why a value does not decode or encode.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Error {
-    /// What is wrong.
-    pub code: Code,
-    /// The byte offset of the value at fault, in the text that a decode read or an encode wrote.
-    pub offset: u32,
-}
-
-impl Error {
-    fn new(code: Code, offset: u32) -> Self {
-        Error { code, offset }
-    }
-}
-
-impl fmt::Display for Error {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{} at byte {}", self.code, self.offset)
-    }
-}
-
-impl core::error::Error for Error {}
 
 /// Decodes the JSON `text` as a value of `ty` in `arena`, and returns the offset of the value. On
 /// failure the values in the arena stay as they were.
 ///
 /// A short text can decode to a much larger value, such as `{}` to a record of many options. For
 /// text that you do not trust, set a max with [`Arena::with_max`]. A larger value fails with
-/// [`Code::TooLarge`].
+/// [`Code::TooLarge`]. A max does not bound the time, because a text can repeat a member. The time
+/// grows at most with the length of the text times the number of fields of the widest record.
 ///
 /// You can call this while a [`Builder`](crate::view::Builder) of the arena is open, as if it were
 /// a nested builder.
@@ -185,22 +67,12 @@ pub fn decode_from(work: &mut Arena, ty: Type<'_>, text: &mut dyn Source, arena:
 }
 
 pub(crate) fn decode_inside<I: Input>(ty: Type<'_>, level: u32, input: I, arena: &mut Arena) -> Result<u32, Error> {
-    let (len, top) = (arena.len(), arena.top_len());
-    let schemas = Schemas(ty.schemas);
-    let root = schemas.at(ty.schema, ty.index);
-    let mut run = Run { schemas, input, look: NONE, key: NONE, pos: 0, arena: &mut *arena, fr: Frame::default(), depth: 0, level };
-    run.input.fill(0);
-    let r = run.run(root);
-    let r = match run.input.failed() {
-        Some(e) => Err(e),
-        None => r,
-    };
-    drop(run);
-    if r.is_err() {
-        arena.truncate(len);
-    }
-    arena.truncate_top(top);
-    r
+    decode_with(arena, |arena| {
+        let schemas = Schemas(ty.schemas);
+        let mut run = Run { src: Reader::new(input), to: Build::new(schemas, level, arena) };
+        let r = run.run(schemas.at(ty.schema, ty.index));
+        run.src.input.failed().map_or(r, Err)
+    })
 }
 
 /// Appends the valid value of `ty` at `v` to `text` as compact JSON. On failure `text` stays as it
@@ -213,23 +85,7 @@ pub(crate) fn decode_inside<I: Input>(ty: Type<'_>, level: u32, input: I, arena:
 /// repeated key. That takes 4 bytes for each entry, and fails with [`Code::TooLarge`] if `work` has
 /// no room. An encode also fails with [`Code::Refused`] if the allocator of `text` refuses.
 pub fn encode<A: Allocator>(work: &mut Arena, ty: Type<'_>, v: View<'_>, text: &mut Vec<u8, A>) -> Result<(), Error> {
-    let len = text.len();
-    let r = append(work, ty, v, text);
-    if r.is_err() {
-        text.truncate(len);
-    }
-    r
-}
-
-/// Encodes as [`encode`] does. On failure `text` ends at the error.
-fn append<A: Allocator>(work: &mut Arena, ty: Type<'_>, v: View<'_>, text: &mut Vec<u8, A>) -> Result<(), Error> {
-    let start = text.len();
-    let mut out = Appended { out: text, start, refused: None, work };
-    let r = emit(ty, v.mem, v.off, &mut out);
-    match out.refused {
-        Some(at) => Err(Error::new(Code::Refused, at as u32)),
-        None => r,
-    }
+    append(work, text, |out| emit(ty, v.mem, v.off, out))
 }
 
 /// Writes the valid value of `ty` at `v` to `text`, with the result that [`encode`] has. It writes
@@ -238,158 +94,22 @@ fn append<A: Allocator>(work: &mut Arena, ty: Type<'_>, v: View<'_>, text: &mut 
 /// Fails with [`Code::Refused`] if `text` refuses a write, and with [`Code::TooLarge`] if `work`
 /// has no room for 4 KiB and for what [`encode`] needs.
 pub fn encode_to(work: &mut Arena, ty: Type<'_>, v: View<'_>, text: &mut dyn Sink) -> Result<(), Error> {
-    let mut work = work.lease();
-    if !work.grow(PIECE) {
-        return Err(Error::new(Code::TooLarge, 0));
-    }
-    let mut out = Pieces { at: work.lo, flushed: 0, last: None, text, refused: None, work };
-    let r = emit(ty, v.mem, v.off, &mut out);
-    out.flush();
-    match out.refused {
-        Some(at) => Err(Error::new(Code::Refused, at as u32)),
-        None => r,
-    }
+    write_pieces(work, text, |out| emit(ty, v.mem, v.off, out))
 }
 
-fn scratch_in<R>(work: &mut Arena, n: usize, f: impl FnOnce(&mut [u8]) -> R) -> Option<R> {
-    work.grow_free(n).then(|| f(&mut work.free_mut()[..n]))
-}
-
-/// The output of [`encode`], which starts at `start` of `out`. `refused` is where the allocator
-/// first refused, and the output is not whole after that.
-struct Appended<'o, 'w, A: Allocator> {
-    out: &'o mut Vec<u8, A>,
-    start: usize,
-    refused: Option<u64>,
-    work: &'w mut Arena,
-}
-
-impl<A: Allocator> Appended<'_, '_, A> {
-    #[cold]
-    fn grow_and_put(&mut self, b: &[u8]) {
-        if self.out.write(b).is_err() && self.refused.is_none() {
-            self.refused = Some(self.written());
-        }
-    }
-}
-
-impl<A: Allocator> Output for Appended<'_, '_, A> {
-    #[inline(always)]
-    fn put(&mut self, b: &[u8]) {
-        if b.len() > self.out.capacity() - self.out.len() {
-            return self.grow_and_put(b);
-        }
-        self.out.extend_from_slice(b);
-    }
-
-    fn written(&self) -> u64 {
-        (self.out.len() - self.start) as u64
-    }
-
-    fn last_byte(&self) -> Option<u8> {
-        self.out[self.start..].last().copied()
-    }
-
-    fn scratch<R>(&mut self, n: usize, f: impl FnOnce(&mut [u8]) -> R) -> Option<R> {
-        scratch_in(self.work, n, f)
-    }
-}
-
-/// The output of [`encode_to`]. After the sink refuses a piece it writes no more, and `refused`
-/// holds where that piece started.
-struct Pieces<'s, 'w> {
-    /// Where the next byte goes in the buffer of the work arena. The piece starts at the start of
-    /// the free space.
-    at: usize,
-    flushed: u64,
-    last: Option<u8>,
-    text: &'s mut dyn Sink,
-    refused: Option<u64>,
-    work: Lease<'w>,
-}
-
-impl Pieces<'_, '_> {
-    /// Writes bytes that do not fit in the current piece.
-    #[cold]
-    fn put_cut(&mut self, mut b: &[u8]) {
-        let end = self.work.lo + PIECE;
-        while !b.is_empty() {
-            if self.at == end {
-                self.flush();
-            }
-            let n = b.len().min(end - self.at);
-            self.work.buf[self.at..self.at + n].copy_from_slice(&b[..n]);
-            (self.at, b) = (self.at + n, &b[n..]);
-        }
-    }
-
-    fn flush(&mut self) {
-        let lo = self.work.lo;
-        if self.at > lo {
-            self.last = Some(self.work.buf[self.at - 1]);
-        }
-        if self.at > lo && self.refused.is_none() && self.text.write(&self.work.buf[lo..self.at]).is_err() {
-            self.refused = Some(self.flushed);
-        }
-        self.flushed += (self.at - lo) as u64;
-        self.at = lo;
-    }
-}
-
-impl Output for Pieces<'_, '_> {
-    #[inline(always)]
-    fn put(&mut self, b: &[u8]) {
-        let at = self.at + b.len();
-        if at > self.work.lo + PIECE {
-            return self.put_cut(b);
-        }
-        self.work.buf[self.at..at].copy_from_slice(b);
-        self.at = at;
-    }
-
-    fn written(&self) -> u64 {
-        self.flushed + (self.at - self.work.lo) as u64
-    }
-
-    fn last_byte(&self) -> Option<u8> {
-        match self.at > self.work.lo {
-            true => Some(self.work.buf[self.at - 1]),
-            false => self.last,
-        }
-    }
-
-    fn scratch<R>(&mut self, n: usize, f: impl FnOnce(&mut [u8]) -> R) -> Option<R> {
-        let at = self.work.lo + PIECE;
-        self.work.grow(PIECE + n).then(|| f(&mut self.work.buf[at..at + n]))
-    }
-}
-
-/// The RFC 6901 pointer of `e`, where [`encode`] or [`encode_to`] returned `e` for this value with
-/// a work arena of the same max. `e` is not [`Code::Refused`].
+/// The RFC 6901 pointer of `e`, where [`encode`] or [`encode_to`] returned `e` for this value. `e`
+/// is not [`Code::Refused`].
 ///
 /// This encodes the value again up to the error, into a new buffer on the heap of `work`. Fails if
 /// the heap refuses.
-pub fn encode_pointer(work: &mut Arena, ty: Type<'_>, v: View<'_>, e: Error) -> Result<impl fmt::Display + use<>, AllocError> {
-    let mut text = Vec::new_in(work.heap());
-    match append(work, ty, v, &mut text) {
-        Err(Error { code: Code::Refused, .. }) => return Err(AllocError),
-        r => assert_eq!(r, Err(e), "encode is deterministic"),
-    }
+pub fn encode_pointer(work: &Arena, ty: Type<'_>, v: View<'_>, e: Error) -> Result<impl fmt::Display + use<>, AllocError> {
+    let text = written_before(e.offset, work.heap(), |out| emit(ty, v.mem, v.off, out))?;
     Ok(fmt::from_fn(move |f| write!(f, "{}", decode_pointer(&text, e))))
 }
 
 pub(crate) fn emit(ty: Type<'_>, mem: &[u8], off: u32, out: &mut impl Output) -> Result<(), Error> {
-    let mut frames = Frames { near: [EncFrame::default(); NEAR], far: None };
-    let schemas = Schemas(ty.schemas);
-    let root = schemas.at(ty.schema, ty.index);
-    Emit { schemas, mem, start: out.written(), out, frames: &mut frames, depth: 0 }.run(root, off)
-}
-
-pub(crate) trait Output {
-    fn put(&mut self, b: &[u8]);
-    fn written(&self) -> u64;
-    fn last_byte(&self) -> Option<u8>;
-    fn scratch<R>(&mut self, n: usize, f: impl FnOnce(&mut [u8]) -> R) -> Option<R>;
+    let (v, root) = Value::new(ty, mem);
+    Emit { v, start: out.written(), out, frames: &mut Frames::new() }.run(root, off)
 }
 
 #[derive(Clone, Copy)]
@@ -481,18 +201,6 @@ pub fn decode_pointer(text: &[u8], e: Error) -> impl fmt::Display {
     })
 }
 
-/// Writes `s` as a reference token of an RFC 6901 pointer.
-pub(crate) fn write_token(out: &mut impl fmt::Write, s: &str) -> fmt::Result {
-    for c in s.chars() {
-        match c {
-            '~' => out.write_str("~0")?,
-            '/' => out.write_str("~1")?,
-            c => out.write_char(c)?,
-        }
-    }
-    Ok(())
-}
-
 /// The index of the quote that ends a string whose bytes start at `i`. Without one it is where a
 /// scan of more text continues: `text.len()`, or one past it if the last byte is a backslash.
 fn string_end(text: &[u8], mut i: usize) -> usize {
@@ -528,18 +236,6 @@ impl Append for ArenaSink<'_> {
     }
 }
 
-struct TopSink<'a> {
-    item: &'a mut [u8],
-    len: u32,
-}
-
-impl Append for TopSink<'_> {
-    fn append(&mut self, b: &[u8]) -> Result<(), Code> {
-        self.item[self.len as usize..][..b.len()].copy_from_slice(b);
-        self.len += b.len() as u32;
-        Ok(())
-    }
-}
 
 struct Discard;
 
@@ -555,12 +251,7 @@ struct TokenSink<'a, 'f>(&'a mut fmt::Formatter<'f>);
 
 impl Append for TokenSink<'_, '_> {
     fn append(&mut self, b: &[u8]) -> Result<(), Code> {
-        b.utf8_chunks()
-            .try_for_each(|c| {
-                write_token(self.0, c.valid())?;
-                self.0.write_str(if c.invalid().is_empty() { "" } else { "\u{fffd}" })
-            })
-            .map_err(|_| Code::Refused)
+        write_token_bytes(self.0, b).map_err(|_| Code::Refused)
     }
 }
 
@@ -589,7 +280,7 @@ fn unquote(text: &[u8], base: u32, at: u32, dst: &mut impl Append) -> Result<u32
     loop {
         let run = plain_run(&text[i..]);
         let s = &text[i..i + run];
-        bad |= !s.is_ascii() && core::str::from_utf8(s).is_err();
+        bad |= !is_utf8(&text[i..], run);
         dst.append(s).map_err(|c| Error::new(c, at))?;
         i += run;
         match text.get(i) {
@@ -685,31 +376,28 @@ fn decimal(b: &[u8], minus_zero: bool) -> Result<(bool, u64), Code> {
     m.map(|m| (neg, m)).ok_or(Code::OutOfRange)
 }
 
-fn int_bits(k: Kind, neg: bool, mag: u64) -> Option<u64> {
-    let (bits, signed) = match k {
-        Kind::S8 => (8, true),
-        Kind::U8 => (8, false),
-        Kind::S16 => (16, true),
-        Kind::U16 => (16, false),
-        Kind::S32 => (32, true),
-        Kind::U32 => (32, false),
-        Kind::S64 => (64, true),
-        _ => (64, false),
-    };
-    if signed {
-        let lim = 1u64 << (bits - 1);
-        if neg {
-            (mag <= lim).then(|| mag.wrapping_neg())
-        } else {
-            (mag < lim).then_some(mag)
-        }
-    } else {
-        (mag == 0 || !neg).then_some(mag).filter(|&m| bits == 64 || m >> bits == 0)
+
+/// The bits of an integer of the kind `k` with this sign and magnitude. None if it is out of range.
+#[inline(always)]
+fn int_of(k: Kind, neg: bool, mag: u64) -> Option<u64> {
+    match neg {
+        true if mag > 0 => int_bits(k, true, mag - 1),
+        _ => int_bits(k, false, mag),
     }
 }
 
-fn is_int(k: Kind) -> bool {
-    matches!(k, Kind::S8 | Kind::U8 | Kind::S16 | Kind::U16 | Kind::S32 | Kind::U32 | Kind::S64 | Kind::U64)
+/// The bits of a key of the kind `k` that is not a string.
+fn key_bits(k: Kind, b: &[u8]) -> Result<u64, Code> {
+    match (k, b) {
+        (Kind::Char, _) => only_char(b).map(u64::from).ok_or(Code::BadKey),
+        (Kind::Bool, b"true") => Ok(1),
+        (Kind::Bool, b"false") => Ok(0),
+        (Kind::Bool, _) => Err(Code::BadKey),
+        _ => {
+            let (neg, mag) = decimal(b, false).map_err(|c| if c == Code::Syntax { Code::BadKey } else { c })?;
+            int_of(k, neg, mag).ok_or(Code::OutOfRange)
+        }
+    }
 }
 
 pub(crate) fn key_text<'a>(k: KeyRef<'a>, buf: &'a mut [u8; 21]) -> &'a [u8] {
@@ -740,299 +428,21 @@ pub(crate) fn itoa(buf: &mut [u8; 21], neg: bool, mut m: u64) -> &[u8] {
     &buf[i..]
 }
 
-fn is_leaf(k: Kind) -> bool {
-    k.is_primitive() || k == Kind::Enum
-}
-
-#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
-enum Op {
-    #[default]
-    List,
-    Tuple,
-    Record,
-    Tagged,
-    Cased,
-    Map,
-    Entries,
-    Flags,
-}
-
-#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
-enum Space {
-    #[default]
-    Arena,
-    Top,
-}
-
-#[derive(Clone, Copy)]
-struct Slot {
-    space: Space,
-    off: u32,
-}
-
-impl Slot {
-    fn arena(off: u32) -> Slot {
-        Slot { space: Space::Arena, off }
-    }
-
-    fn top(d: u32) -> Slot {
-        Slot { space: Space::Top, off: d }
-    }
-
-    fn plus(self, n: u32) -> Slot {
-        match self.space {
-            Space::Arena => Slot::arena(self.off + n),
-            Space::Top => Slot::top(self.off - n),
-        }
-    }
-}
-
-#[derive(Clone, Copy, Default)]
-struct Frame {
-    op: Op,
-    space: Space,
-    level: u16,
-    ty: Ty,
-    off: u32,
-    at: u32,
-    base: u32,
-    count: u32,
-    next: u32,
-    aux: Ty,
-    dup: u32,
-}
-
-const FRAME_SIZE: u32 = 44;
-
-const OPS: [Op; 8] = [Op::List, Op::Tuple, Op::Record, Op::Tagged, Op::Cased, Op::Map, Op::Entries, Op::Flags];
-const _: () = {
-    let mut i = 0;
-    while i < OPS.len() {
-        assert!(OPS[i] as usize == i);
-        i += 1;
-    }
-};
-
-impl Frame {
-    fn spill(&self, b: &mut [u8; FRAME_SIZE as usize]) {
-        let w = [
-            self.op as u32 | (self.space as u32) << 3 | (self.level as u32) << 4,
-            self.ty.place,
-            self.ty.index,
-            self.off,
-            self.at,
-            self.base,
-            self.count,
-            self.next,
-            self.aux.place,
-            self.aux.index,
-            self.dup,
-        ];
-        for (c, x) in b.as_chunks_mut::<4>().0.iter_mut().zip(w) {
-            *c = x.to_le_bytes();
-        }
-    }
-
-    fn reload(b: &[u8; FRAME_SIZE as usize]) -> Frame {
-        let c = b.as_chunks::<4>().0;
-        let [w, place, index, off, at, base, count, next, aux_place, aux_index, dup] =
-            core::array::from_fn(|i| u32::from_le_bytes(c[i]));
-        Frame {
-            op: OPS[(w & 7) as usize],
-            space: if (w >> 3) & 1 == Space::Top as u32 { Space::Top } else { Space::Arena },
-            level: (w >> 4) as u16,
-            ty: Ty { place, index },
-            off,
-            at,
-            base,
-            count,
-            next,
-            aux: Ty { place: aux_place, index: aux_index },
-            dup,
-        }
-    }
-
-    fn slot(&self) -> Slot {
-        Slot { space: self.space, off: self.off }
-    }
-
-    fn bitset_len(&self, fields: u32) -> u32 {
-        (fields + (self.op == Op::Tagged) as u32).div_ceil(8)
-    }
-}
-
-#[derive(Clone, Copy)]
-struct Text {
-    top: bool,
-    start: u32,
-    len: u32,
-    pop: u32,
-}
-
-const _: () = assert!(core::mem::size_of::<Frame>() == 44 && core::mem::size_of::<EncFrame>() == 40);
-const _: () = assert!(MAX_DEPTH <= u16::MAX as u32, "a frame holds a level");
-
-/// The text of a decode. A position is a byte offset in the whole text.
-pub(crate) trait Input {
-    /// The text from `at` on that has been read.
-    fn from(&self, at: u32) -> &[u8];
-    /// The position where the text that has been read ends.
-    fn read_to(&self) -> u32;
-    /// Whether all of the text has been read, or reading failed.
-    fn ended(&self) -> bool;
-    /// Reads more of the text, and keeps what it has from `keep` on. Returns false once the text
-    /// has ended.
-    fn fill(&mut self, keep: u32) -> bool;
-    /// Why reading failed. It takes the place of any other error of the decode.
-    fn failed(&self) -> Option<Error>;
-}
-
-pub(crate) struct Whole<'t>(pub(crate) &'t [u8]);
-
-impl Input for Whole<'_> {
-    #[inline(always)]
-    fn from(&self, at: u32) -> &[u8] {
-        &self.0[at as usize..]
-    }
-
-    #[inline(always)]
-    fn read_to(&self) -> u32 {
-        self.0.len() as u32
-    }
-
-    #[inline(always)]
-    fn ended(&self) -> bool {
-        true
-    }
-
-    #[inline(always)]
-    fn fill(&mut self, _: u32) -> bool {
-        false
-    }
-
-    #[inline(always)]
-    fn failed(&self) -> Option<Error> {
-        None
-    }
-}
-
-/// Text from a source. The window holds the text from `base` to `base + len`, at the start of the
-/// free space of the work arena.
-pub(crate) struct Streamed<'d> {
-    text: &'d mut dyn Source,
-    work: Lease<'d>,
-    base: u32,
-    len: u32,
-    /// Added to a position, wrapping, this is an index in the buffer of the work arena.
-    shift: usize,
-    /// The index in the buffer of the work arena where the window ends.
-    stop: usize,
-    end: bool,
-    fail: Option<Error>,
-}
-
-impl<'d> Streamed<'d> {
-    pub(crate) fn new(text: &'d mut dyn Source, work: &'d mut Arena) -> Streamed<'d> {
-        let mut work = work.lease();
-        work.grow(WINDOW);
-        let lo = work.lo;
-        Streamed { text, work, base: 0, len: 0, shift: lo, stop: lo, end: false, fail: None }
-    }
-
-    #[cold]
-    fn fail(&mut self, e: Error) -> bool {
-        (self.fail, self.end) = (Some(e), true);
-        false
-    }
-}
-
-impl Input for Streamed<'_> {
-    #[inline(always)]
-    fn from(&self, at: u32) -> &[u8] {
-        &self.work.buf[(at as usize).wrapping_add(self.shift)..self.stop]
-    }
-
-    #[inline(always)]
-    fn read_to(&self) -> u32 {
-        self.base + self.len
-    }
-
-    #[inline(always)]
-    fn ended(&self) -> bool {
-        self.end
-    }
-
-    /// Moves what the window keeps to its start only when the window is full, and doubles the
-    /// window when that fills more than half of it. So each byte moves a bounded number of times,
-    /// even if each read is short.
-    fn fill(&mut self, keep: u32) -> bool {
-        if self.end {
-            return false;
-        }
-        let (lo, cap) = (self.work.lo, self.work.hi - self.work.lo);
-        if self.len as usize == cap {
-            let drop = keep - self.base;
-            self.work.buf.copy_within(lo + drop as usize..lo + self.len as usize, lo);
-            (self.base, self.len) = (keep, self.len - drop);
-            (self.shift, self.stop) = (lo.wrapping_sub(keep as usize), lo + self.len as usize);
-            if self.len as usize > cap / 2 {
-                self.work.grow(cap + 1);
-            }
-        }
-        let at = self.base + self.len;
-        let room = (u32::MAX - at) as usize;
-        let buf = &mut self.work.buf[lo + self.len as usize..self.work.hi];
-        let n = buf.len().min(room);
-        if n == 0 {
-            return self.fail(Error::new(Code::TooLarge, at));
-        }
-        match self.text.read(&mut buf[..n]) {
-            Ok(0) => {
-                self.end = true;
-                false
-            }
-            Ok(k) => {
-                assert!(k <= n, "a source reads at most what fits");
-                self.len += k as u32;
-                self.stop = lo + self.len as usize;
-                true
-            }
-            Err(_) => self.fail(Error::new(Code::Refused, at)),
-        }
-    }
-
-    #[inline(always)]
-    fn failed(&self) -> Option<Error> {
-        self.fail
-    }
-}
-
 struct Run<'d, 'm, I: Input> {
-    schemas: Schemas<'m>,
-    input: I,
-    /// The start of the object of a tagged variant, which the decoder reads again once it finds the
-    /// tag, or `NONE`.
-    look: u32,
-    /// The start of a key that the window must keep, or `NONE`.
-    key: u32,
-    pos: u32,
-    arena: &'d mut Arena,
-    fr: Frame,
-    depth: u32,
-    level: u32,
+    src: Reader<I>,
+    to: Build<'d, 'm>,
 }
 
 impl<'m, I: Input> Run<'_, 'm, I> {
     fn run(&mut self, ty: Ty) -> Result<u32, Error> {
-        let top = self.arena.top_len();
-        let n = self.node(ty);
-        let off = self.alloc(n.size(), n.align(), 0)?;
+        let n = self.to.node(ty);
+        let off = self.to.alloc(n.size(), n.align(), 0)?;
         self.begin(ty, Slot::arena(off))?;
         let mut steps = 0u32;
-        while self.depth > 0 {
+        while self.to.depth > 0 {
             steps += 1;
-            debug_assert!(steps <= self.pos, "every step consumes a token");
-            match self.fr.op {
+            debug_assert!(steps <= self.src.pos, "every step consumes a token");
+            match self.to.fr.op {
                 Op::List => self.list_step()?,
                 Op::Tuple => self.tuple_step()?,
                 Op::Record | Op::Tagged => self.record_step()?,
@@ -1042,32 +452,14 @@ impl<'m, I: Input> Run<'_, 'm, I> {
             }
         }
         if self.peek().is_some() {
-            return Err(Error::new(Code::Syntax, self.pos));
+            return Err(Error::new(Code::Syntax, self.src.pos));
         }
-        debug_assert_eq!(self.arena.top_len(), top);
         Ok(off)
     }
 
     #[inline(always)]
-    fn node(&self, t: Ty) -> LayoutNode<'m> {
-        self.schemas.node(t)
-    }
-
-    #[inline(always)]
-    fn from(&self, at: u32) -> &[u8] {
-        self.input.from(at)
-    }
-
-    /// Reads more of the text, and keeps it from the least of `from`, `look` and `key` on. Returns
-    /// false at the end of the text, or if reading failed.
-    #[inline(always)]
-    fn fill(&mut self, from: u32) -> bool {
-        self.input.fill(from.min(self.look).min(self.key))
-    }
-
-    #[inline(always)]
     fn peek(&mut self) -> Option<u8> {
-        match self.from(self.pos).first() {
+        match self.src.from(self.src.pos).first() {
             Some(&c) if !matches!(c, b' ' | b'\t' | b'\n' | b'\r') => Some(c),
             _ => self.peek_on(),
         }
@@ -1076,25 +468,25 @@ impl<'m, I: Input> Run<'_, 'm, I> {
     /// Skips white space, and reads more of the text to do so.
     fn peek_on(&mut self) -> Option<u8> {
         loop {
-            let w = self.from(self.pos);
+            let w = self.src.from(self.src.pos);
             if let Some(i) = w.iter().position(|c| !matches!(c, b' ' | b'\t' | b'\n' | b'\r')) {
                 let c = w[i];
-                self.pos += i as u32;
+                self.src.pos += i as u32;
                 return Some(c);
             }
-            self.pos = self.input.read_to();
-            if !self.fill(self.pos) {
+            self.src.pos += w.len() as u32;
+            if !self.src.fill(self.src.pos) {
                 return None;
             }
         }
     }
 
     fn lit(&mut self, word: &[u8]) -> Result<(), Error> {
-        while self.from(self.pos).len() < word.len() && self.fill(self.pos) {}
-        if !self.from(self.pos).starts_with(word) {
-            return Err(Error::new(Code::Syntax, self.pos));
+        while self.src.from(self.src.pos).len() < word.len() && self.src.fill(self.src.pos) {}
+        if !self.src.from(self.src.pos).starts_with(word) {
+            return Err(Error::new(Code::Syntax, self.src.pos));
         }
-        self.pos += word.len() as u32;
+        self.src.pos += word.len() as u32;
         Ok(())
     }
 
@@ -1103,13 +495,13 @@ impl<'m, I: Input> Run<'_, 'm, I> {
     fn string_in(&mut self, at: u32) -> bool {
         let mut i = at + 1;
         loop {
-            let w = self.from(i);
+            let w = self.src.from(i);
             let end = string_end(w, 0);
             if end < w.len() {
                 return true;
             }
             i += end as u32;
-            if !self.fill(at) {
+            if !self.src.fill(at) {
                 return false;
             }
         }
@@ -1119,11 +511,11 @@ impl<'m, I: Input> Run<'_, 'm, I> {
     /// length.
     #[inline]
     fn unquote_value(&mut self, at: u32) -> Result<u32, Error> {
-        let start = self.arena.len();
-        let mut sink = ArenaSink { arena: &mut *self.arena, len: 0 };
-        match unquote(self.input.from(at), at, at, &mut sink) {
+        let start = self.to.arena.len();
+        let mut sink = ArenaSink { arena: &mut *self.to.arena, len: 0 };
+        match unquote(self.src.from(at), at, at, &mut sink) {
             Ok(p) => {
-                self.pos = p;
+                self.src.pos = p;
                 Ok(sink.len)
             }
             Err(e) => self.unquote_cut(at, start, e),
@@ -1135,16 +527,16 @@ impl<'m, I: Input> Run<'_, 'm, I> {
     #[cold]
     fn unquote_cut(&mut self, at: u32, start: u32, mut e: Error) -> Result<u32, Error> {
         loop {
-            let w = self.from(at);
-            if self.input.ended() || string_end(w, 1) < w.len() {
+            let w = self.src.from(at);
+            if self.src.input.ended() || string_end(w, 1) < w.len() {
                 return Err(e);
             }
-            self.arena.truncate(start);
+            self.to.arena.truncate(start);
             self.string_in(at);
-            let mut sink = ArenaSink { arena: &mut *self.arena, len: 0 };
-            match unquote(self.input.from(at), at, at, &mut sink) {
+            let mut sink = ArenaSink { arena: &mut *self.to.arena, len: 0 };
+            match unquote(self.src.from(at), at, at, &mut sink) {
                 Ok(p) => {
-                    self.pos = p;
+                    self.src.pos = p;
                     return Ok(sink.len);
                 }
                 Err(x) => e = x,
@@ -1153,153 +545,55 @@ impl<'m, I: Input> Run<'_, 'm, I> {
     }
 
     fn skip_string(&mut self) -> Result<(), Error> {
-        let at = self.pos;
+        let at = self.src.pos;
         self.string_in(at);
-        self.pos = unquote(self.from(at), at, at, &mut Discard)?;
+        self.src.pos = unquote(self.src.from(at), at, at, &mut Discard)?;
         Ok(())
     }
 
     fn syntax<T>(&self) -> Result<T, Error> {
-        Err(Error::new(Code::Syntax, self.pos))
+        Err(Error::new(Code::Syntax, self.src.pos))
     }
 
-    fn alloc(&mut self, size: u32, align: u32, at: u32) -> Result<u32, Error> {
-        self.arena.alloc_raw(size, align).map_err(|_| Error::new(Code::TooLarge, at))
-    }
-
-    fn unstage(&mut self, s: Staged, perm: Option<u32>, at: u32) -> Result<u64, Error> {
-        let p = self.arena.unstage(s, perm).ok_or(Error::new(Code::TooLarge, at))?;
-        Ok(p as u64 | (s.n as u64) << 32)
-    }
-
-    /// The items of a list or the entries of a map that were staged since `fr` opened. The position
-    /// of its value follows each entry, for errors.
-    fn staged(&self, fr: Frame) -> Staged {
-        let align = self.node(fr.aux).align();
-        let stride = fr.next + 4 * (fr.op != Op::List) as u32;
-        debug_assert_eq!(self.arena.top_len(), fr.base + fr.count * stride);
-        Staged { base: fr.base, n: fr.count, size: fr.next, stride, align }
-    }
-
-    fn push(&mut self, n: u32, at: u32) -> Result<u32, Error> {
-        self.arena.push_top(n).ok_or(Error::new(Code::TooLarge, at))
-    }
-
-    fn mem(&mut self, s: Slot) -> &mut [u8] {
-        match s.space {
-            Space::Arena => &mut self.arena.as_bytes_mut()[s.off as usize..],
-            Space::Top => {
-                let top = self.arena.top_mut();
-                let i = top.len() - s.off as usize;
-                &mut top[i..]
-            }
-        }
-    }
-
-    fn put(&mut self, s: Slot, x: u64, n: u32) {
-        self.mem(s)[..n as usize].copy_from_slice(&x.to_le_bytes()[..n as usize]);
-    }
-
-    fn word_at(&mut self, s: Slot) -> u32 {
-        u32_at(self.mem(s), 0)
-    }
-
-    fn test_and_set(&mut self, s: Slot, i: u32) -> bool {
-        let b = &mut self.mem(s)[(i / 8) as usize];
-        let m = 1 << (i % 8);
-        let was = *b & m != 0;
-        *b |= m;
-        was
-    }
-
-    fn seen(&mut self, i: u32) -> bool {
-        self.test_and_set(Slot::top(self.fr.base), i)
-    }
-
-    fn unbox(&mut self, mut t: Ty, mut slot: Slot, at: u32) -> Result<(Ty, Slot), Error> {
-        for _ in 0..=MAX_DEPTH {
-            if self.node(t).kind() != Kind::Box {
-                return Ok((t, slot));
-            }
-            let e = self.schemas.elem(t);
-            let en = self.node(e);
-            let cell = self.alloc(en.size(), en.align(), at)?;
-            self.put(slot, cell as u64, 4);
-            (t, slot) = (e, Slot::arena(cell));
-        }
-        unreachable!("a type without a value")
-    }
-
-    /// Reads the string at the position, which is a key or a name. The window keeps its bytes until
-    /// [`Run::drop_text`]. A string with an escape is unquoted onto the top region instead.
+    /// Reads the string at the position, which is a key or a name. One with an escape is unquoted onto
+    /// the end of the values.
     fn text(&mut self) -> Result<Text, Error> {
-        let at = self.pos;
-        let mut body = &self.from(at)[1..];
+        let at = self.src.pos;
+        let mut body = &self.src.from(at)[1..];
         let mut run = plain_run(body);
         if run == body.len() {
             self.string_in(at);
-            body = &self.from(at)[1..];
+            body = &self.src.from(at)[1..];
             run = plain_run(body);
         }
-        let plain = &body[..run];
-        if body.get(run) == Some(&b'"') && (plain.is_ascii() || core::str::from_utf8(plain).is_ok()) {
-            self.pos = at + run as u32 + 2;
-            self.key = at + 1;
-            return Ok(Text { top: false, start: at + 1, len: run as u32, pop: 0 });
+        if body.get(run) == Some(&b'"') && is_utf8(body, run) {
+            self.src.pos = at + run as u32 + 2;
+            return Ok(self.src.text(at + 1, run as u32));
         }
-        if !self.string_in(at) {
-            return Err(unquote(self.from(at), at, at, &mut Discard).expect_err("an unterminated string"));
-        }
-        let end = at + string_end(self.from(at), 1) as u32;
-        let pop = self.arena.top_len();
-        let d = self.push(end - at - 1, at)?;
-        let top = self.arena.top_mut();
-        let i = top.len() - d as usize;
-        let mut sink = TopSink { item: &mut top[i..], len: 0 };
-        self.pos = unquote(self.input.from(at), at, at, &mut sink)?;
-        Ok(Text { top: true, start: d, len: sink.len, pop })
-    }
-
-    #[inline(always)]
-    fn bytes(&self, t: Text) -> &[u8] {
-        match t.top {
-            true => {
-                let top = self.arena.top();
-                &top[top.len() - t.start as usize..][..t.len as usize]
-            }
-            false => &self.from(t.start)[..t.len as usize],
-        }
+        let start = self.to.arena.len();
+        let len = self.unquote_value(at)?;
+        Ok(Text::joined(start, len))
     }
 
     fn drop_text(&mut self, t: Text) {
-        match t.top {
-            true => self.arena.truncate_top(t.pop),
-            false => self.key = NONE,
-        }
+        self.src.drop(self.to.arena, t);
     }
 
-    fn arena_str(&mut self, t: Text, at: u32) -> Result<u64, Error> {
-        let len = t.len;
-        if len == 0 {
-            return Ok(1);
-        }
-        let p = self.alloc(len, 1, at)?;
-        let (vals, top) = self.arena.split_mut();
-        let src = match t.top {
-            true => &top[top.len() - t.start as usize..],
-            false => self.input.from(t.start),
-        };
-        vals[p as usize..][..len as usize].copy_from_slice(&src[..len as usize]);
-        Ok(p as u64 | (len as u64) << 32)
+    /// The place of the text among the names of `n`.
+    fn find(&mut self, n: LayoutNode<'m>) -> Result<Option<u32>, Error> {
+        let t = self.text()?;
+        let i = n.find(self.src.bytes(self.to.arena, t));
+        self.drop_text(t);
+        Ok(i)
     }
 
     fn mismatch(&mut self) -> Error {
-        self.mismatch_in(self.level)
+        self.mismatch_in(self.to.level)
     }
 
     fn mismatch_in(&mut self, open: u32) -> Error {
         let c = self.peek();
-        let at = self.pos;
+        let at = self.src.pos;
         match c {
             Some(b'{' | b'[' | b'"' | b't' | b'f' | b'n' | b'-' | b'0'..=b'9') => match self.skip(open) {
                 Ok(()) => Error::new(Code::WrongType, at),
@@ -1316,10 +610,10 @@ impl<'m, I: Input> Run<'_, 'm, I> {
             match c {
                 Some(b'{' | b'[') => {
                     if open + d >= MAX_DEPTH {
-                        return Err(Error::new(Code::DepthLimit, self.pos));
+                        return Err(Error::new(Code::DepthLimit, self.src.pos));
                     }
                     let obj = c == Some(b'{');
-                    self.pos += 1;
+                    self.src.pos += 1;
                     (d, objects) = (d + 1, objects << 1 | obj as u64);
                     if self.peek() != Some(if obj { b'}' } else { b']' }) {
                         if obj {
@@ -1327,7 +621,7 @@ impl<'m, I: Input> Run<'_, 'm, I> {
                         }
                         continue;
                     }
-                    self.pos += 1;
+                    self.src.pos += 1;
                     (d, objects) = (d - 1, objects >> 1);
                 }
                 Some(b'"') => self.skip_string()?,
@@ -1343,7 +637,7 @@ impl<'m, I: Input> Run<'_, 'm, I> {
                 let obj = objects & 1 == 1;
                 match self.peek() {
                     Some(b',') => {
-                        self.pos += 1;
+                        self.src.pos += 1;
                         if obj {
                             self.skip_key()?;
                         }
@@ -1353,7 +647,7 @@ impl<'m, I: Input> Run<'_, 'm, I> {
                     Some(b']') if !obj => {}
                     _ => return self.syntax(),
                 }
-                self.pos += 1;
+                self.src.pos += 1;
                 (d, objects) = (d - 1, objects >> 1);
             }
         }
@@ -1367,7 +661,7 @@ impl<'m, I: Input> Run<'_, 'm, I> {
         if self.peek() != Some(b':') {
             return self.syntax();
         }
-        self.pos += 1;
+        self.src.pos += 1;
         Ok(())
     }
 
@@ -1375,11 +669,11 @@ impl<'m, I: Input> Run<'_, 'm, I> {
     /// integer.
     #[inline(always)]
     fn number(&mut self) -> Result<(u32, u32, bool), Error> {
-        let start = self.pos;
-        let w = self.from(start);
+        let start = self.src.pos;
+        let w = self.src.from(start);
         let r = number_end(w);
         let (Ok((stop, _)) | Err(stop)) = r;
-        if stop == w.len() && !self.input.ended() {
+        if stop == w.len() && !self.src.input.ended() {
             return self.number_cut(start);
         }
         self.number_at(start, r)
@@ -1388,16 +682,16 @@ impl<'m, I: Input> Run<'_, 'm, I> {
     /// Reads the rest of a number that the window cut, and then the number again.
     #[cold]
     fn number_cut(&mut self, start: u32) -> Result<(u32, u32, bool), Error> {
-        let mut i = start + self.from(start).len() as u32;
+        let mut i = start + self.src.from(start).len() as u32;
         loop {
-            let w = self.from(i);
+            let w = self.src.from(i);
             let n = w.iter().take_while(|c| matches!(c, b'0'..=b'9' | b'-' | b'+' | b'.' | b'e' | b'E')).count();
             i += n as u32;
-            if n < w.len() || !self.fill(start) {
+            if n < w.len() || !self.src.fill(start) {
                 break;
             }
         }
-        let r = number_end(self.from(start));
+        let r = number_end(self.src.from(start));
         self.number_at(start, r)
     }
 
@@ -1405,147 +699,88 @@ impl<'m, I: Input> Run<'_, 'm, I> {
     fn number_at(&mut self, start: u32, r: Result<(usize, bool), usize>) -> Result<(u32, u32, bool), Error> {
         match r {
             Ok((end, int)) => {
-                self.pos = start + end as u32;
-                Ok((start, self.pos, int))
+                self.src.pos = start + end as u32;
+                Ok((start, self.src.pos, int))
             }
             Err(at) => Err(Error::new(Code::Syntax, start + at as u32)),
         }
     }
 
-    fn begin(&mut self, mut t: Ty, mut slot: Slot) -> Result<(), Error> {
+    fn begin(&mut self, t: Ty, slot: Slot) -> Result<(), Error> {
         let c = self.peek();
-        let at = self.pos;
-        let count = |t: Ty| self.schemas.0[t.place as usize].count();
-        let (mut place, mut left) = (t.place, count(t));
-        loop {
-            if t.place != place {
-                (place, left) = (t.place, count(t));
-            }
-            if left == 0 {
-                return Err(self.mismatch());
-            }
-            left -= 1;
-            let n = self.node(t);
-            if self.level + n.height() > MAX_DEPTH {
-                return Err(Error::new(Code::DepthLimit, at));
-            }
-            match n.kind() {
-                Kind::Box => (t, slot) = self.unbox(t, slot, at)?,
-                Kind::Option if c == Some(b'n') => return self.lit(b"null"),
-                Kind::Option => {
-                    self.put(slot, 1, 1);
-                    (t, slot) = (self.schemas.elem(t), slot.plus(n.payload_offset()));
-                }
-                Kind::Variant if n.untagged() => {
-                    let i = self.untagged_case(n, c)?;
-                    self.put(slot, i as u64, n.disc_size());
-                    self.level += 1;
-                    match self.schemas.case(t, i) {
-                        Some(p) => (t, slot) = (p, slot.plus(n.payload_offset())),
-                        None => return self.lit(b"null"),
-                    }
-                }
-                _ => return self.value(t, slot, c, at),
-            }
+        let at = self.src.pos;
+        let schemas = self.to.schemas;
+        let class = |t: Ty| {
+            let class = match c? {
+                b'n' => 0,
+                b't' | b'f' => 1,
+                b'-' | b'0'..=b'9' => 2,
+                b'"' => 3,
+                b'[' => 4,
+                b'{' => 5,
+                _ => return None,
+            };
+            schemas.node(t).class(class)
+        };
+        match self.to.follow(t, slot, c == Some(b'n'), at, class) {
+            Ok(Some((t, slot))) => self.value(t, slot, c, at),
+            Ok(None) => self.lit(b"null"),
+            Err(Error { code: Code::WrongType, .. }) => Err(self.mismatch()),
+            Err(e) => Err(e),
         }
     }
 
-    fn untagged_case(&mut self, n: LayoutNode<'m>, c: Option<u8>) -> Result<u32, Error> {
-        let class = match c {
-            Some(b'n') => 0,
-            Some(b't' | b'f') => 1,
-            Some(b'-' | b'0'..=b'9') => 2,
-            Some(b'"') => 3,
-            Some(b'[') => 4,
-            Some(b'{') => 5,
-            _ => return self.syntax(),
-        };
-        n.class(class).ok_or_else(|| self.mismatch())
-    }
-
     fn value(&mut self, t: Ty, slot: Slot, c: Option<u8>, at: u32) -> Result<(), Error> {
-        let n = self.node(t);
-        let elem = |d: &Self| {
-            let e = d.schemas.elem(t);
-            (e, d.node(e).size())
-        };
+        let n = self.to.node(t);
         match (n.kind(), c) {
             (Kind::Bool, Some(b't')) => {
                 self.lit(b"true")?;
-                self.put(slot, 1, 1);
+                self.to.set(slot, [1]);
                 Ok(())
             }
             (Kind::Bool, Some(b'f')) => self.lit(b"false"),
             (Kind::F32 | Kind::F64, _) => self.float(n, slot, c, at),
-            (k, _) if is_int(k) => self.int(n, slot, c, at),
+            (Kind::S8 | Kind::U8 | Kind::S16 | Kind::U16 | Kind::S32 | Kind::U32 | Kind::S64 | Kind::U64, _) => self.int(n, slot, c, at),
             (Kind::Char, Some(b'"')) => self.char(slot, at),
             (Kind::String, Some(b'"')) => self.string(slot, at),
-            (Kind::Enum, Some(b'"')) => self.enumeration(n, slot, at),
-            (Kind::Variant, Some(b'"')) if n.shorthand() => self.shorthand(t, slot, at),
-            (Kind::Variant, Some(b'{')) if n.tag().is_some() => self.tagged(t, slot),
-            (Kind::Variant | Kind::Result, Some(b'{')) => self.open(Op::Cased, t, slot, Ty::NONE, 0),
-            (Kind::Record, Some(b'{')) => {
-                self.open(Op::Record, t, slot, Ty::NONE, 0)?;
-                let d = self.push(n.fields().div_ceil(8), at)?;
-                self.fr.base = d;
+            (Kind::Enum, Some(b'"')) => {
+                let i = self.find(n)?.ok_or(Error::new(Code::UnknownCase, at))?;
+                self.to.put(slot, i as u64, n.disc_size());
                 Ok(())
             }
-            (Kind::Map, Some(b'{')) => {
-                let (e, size) = elem(self);
-                self.open(Op::Map, t, slot, e, size)
+            (Kind::Variant, Some(b'"')) if n.shorthand() => {
+                let k = self.text()?;
+                let tag = self.to.tag(&mut self.src, t, k, true, at)?;
+                self.to.shorthand(t, slot, tag, at)
             }
+            (Kind::Variant, Some(b'{')) if n.tag().is_some() => self.tagged(t, slot),
+            (Kind::Variant | Kind::Result, Some(b'{')) => self.open(Op::Cased, t, slot, Ty::NONE),
+            (Kind::Record, Some(b'{')) => {
+                self.src.pos += 1;
+                self.to.open_record(t, slot, at)
+            }
+            (Kind::Map, Some(b'{')) => self.open(Op::Map, t, slot, self.to.schemas.elem(t)),
             (Kind::List, Some(b'"')) if n.base64().is_some() => self.base64(n, slot, at),
-            (Kind::List, Some(b'{')) if n.entries() => {
-                let (e, size) = elem(self);
-                self.open(Op::Entries, t, slot, e, size)
-            }
+            (Kind::List, Some(b'{')) if n.entries() => self.open(Op::Entries, t, slot, self.to.schemas.elem(t)),
             (Kind::List, Some(b'[')) if !n.entries() && n.base64().is_none() => {
-                let (e, size) = elem(self);
-                self.open(if n.len() == 0 { Op::List } else { Op::Tuple }, t, slot, e, size)
+                let op = if n.len() == 0 { Op::List } else { Op::Tuple };
+                self.open(op, t, slot, self.to.schemas.elem(t))
             }
-            (Kind::Tuple, Some(b'[')) => self.open(Op::Tuple, t, slot, Ty::NONE, 0),
-            (Kind::Flags, Some(b'[')) => self.open(Op::Flags, t, slot, Ty::NONE, 0),
+            (Kind::Tuple, Some(b'[')) => self.open(Op::Tuple, t, slot, Ty::NONE),
+            (Kind::Flags, Some(b'[')) => {
+                self.to.put(slot, 0, n.size());
+                self.open(Op::Flags, t, slot, Ty::NONE)
+            }
             _ => Err(self.mismatch()),
         }
     }
 
-    fn open(&mut self, op: Op, ty: Ty, slot: Slot, aux: Ty, next: u32) -> Result<(), Error> {
-        if self.depth > 0 {
-            let d = self.push(FRAME_SIZE, self.pos)?;
-            let top = self.arena.top_mut();
-            let i = top.len() - d as usize;
-            self.fr.spill((&mut top[i..][..FRAME_SIZE as usize]).try_into().unwrap());
-        }
-        let base = self.arena.top_len();
-        self.fr = Frame {
-            op,
-            space: slot.space,
-            level: self.level as u16 + 1,
-            ty,
-            off: slot.off,
-            at: self.pos,
-            base,
-            count: 0,
-            next,
-            aux,
-            dup: 0,
-        };
-        self.depth += 1;
-        self.pos += 1;
-        Ok(())
-    }
-
-    fn close(&mut self, base: u32) {
-        assert!(self.depth > 0 && self.depth <= MAX_DEPTH);
-        self.arena.truncate_top(base);
-        self.depth -= 1;
-        if self.depth == 0 {
-            return;
-        }
-        assert!(base >= FRAME_SIZE);
-        let b = self.arena.top();
-        self.fr = Frame::reload(b[b.len() - base as usize..][..FRAME_SIZE as usize].try_into().unwrap());
-        self.arena.truncate_top(base - FRAME_SIZE);
+    /// Reads the `[` or `{` at the position, and opens a container of items or entries of the type
+    /// `elem`.
+    fn open(&mut self, op: Op, ty: Ty, slot: Slot, elem: Ty) -> Result<(), Error> {
+        let size = if elem == Ty::NONE { 0 } else { self.to.node(elem).size() };
+        self.src.pos += 1;
+        self.to.open(op, ty, slot, elem, size, self.src.pos - 1)
     }
 
     fn int(&mut self, n: LayoutNode<'m>, slot: Slot, c: Option<u8>, at: u32) -> Result<(), Error> {
@@ -1553,19 +788,19 @@ impl<'m, I: Input> Run<'_, 'm, I> {
         let r = match c {
             Some(b'"') if matches!(k, Kind::S64 | Kind::U64) => {
                 let t = self.text()?;
-                let r = decimal(self.bytes(t), false);
+                let r = decimal(self.src.bytes(self.to.arena, t), false);
                 self.drop_text(t);
                 r.map_err(|c| if c == Code::Syntax { Code::WrongType } else { c })
             }
             Some(b'-' | b'0'..=b'9') => match self.number()? {
-                (s, e, true) => decimal(&self.from(s)[..(e - s) as usize], true),
+                (s, e, true) => decimal(&self.src.from(s)[..(e - s) as usize], true),
                 _ => Err(Code::WrongType),
             },
             _ => return Err(self.mismatch()),
         };
         let (neg, mag) = r.map_err(|c| Error::new(c, at))?;
-        let x = int_bits(k, neg, mag).ok_or(Error::new(Code::OutOfRange, at))?;
-        self.put(slot, x, n.size());
+        let x = int_of(k, neg, mag).ok_or(Error::new(Code::OutOfRange, at))?;
+        self.to.put(slot, x, n.size());
         Ok(())
     }
 
@@ -1574,7 +809,7 @@ impl<'m, I: Input> Run<'_, 'm, I> {
         let bits = match c {
             Some(b'"') => {
                 let t = self.text()?;
-                let x = match self.bytes(t) {
+                let x = match self.src.bytes(self.to.arena, t) {
                     b"NaN" => Some(f64::from_bits(NAN64)),
                     b"Infinity" => Some(f64::INFINITY),
                     b"-Infinity" => Some(f64::NEG_INFINITY),
@@ -1592,7 +827,7 @@ impl<'m, I: Input> Run<'_, 'm, I> {
             }
             Some(b'-' | b'0'..=b'9') => {
                 let (s, e, _) = self.number()?;
-                let text = core::str::from_utf8(&self.from(s)[..(e - s) as usize]).unwrap();
+                let text = core::str::from_utf8(&self.src.from(s)[..(e - s) as usize]).unwrap();
                 let (bits, finite) = if single {
                     let x: f32 = nearest(text);
                     (x.to_bits() as u64, x.is_finite())
@@ -1607,83 +842,48 @@ impl<'m, I: Input> Run<'_, 'm, I> {
             }
             _ => return Err(self.mismatch()),
         };
-        self.put(slot, bits, n.size());
+        self.to.put(slot, bits, n.size());
         Ok(())
     }
 
     fn char(&mut self, slot: Slot, at: u32) -> Result<(), Error> {
         let t = self.text()?;
-        let mut cs = core::str::from_utf8(self.bytes(t)).unwrap().chars();
-        let c = match (cs.next(), cs.next()) {
-            (Some(c), None) => Some(c),
-            _ => None,
-        };
+        let c = only_char(self.src.bytes(self.to.arena, t));
         self.drop_text(t);
-        self.put(slot, c.ok_or(Error::new(Code::WrongLength, at))? as u64, 4);
+        self.to.set(slot, c.ok_or(Error::new(Code::WrongLength, at))?.to_le_bytes());
         Ok(())
     }
 
     fn string(&mut self, slot: Slot, at: u32) -> Result<(), Error> {
-        let start = self.arena.len();
+        let start = self.to.arena.len();
         let len = self.unquote_value(at)?;
-        let p = if len == 0 { 1 } else { start };
-        self.put(slot, p as u64 | (len as u64) << 32, 8);
+        self.to.set(slot, region(start, len).to_le_bytes());
         Ok(())
     }
 
     fn base64(&mut self, n: LayoutNode<'m>, slot: Slot, at: u32) -> Result<(), Error> {
-        let start = self.arena.len();
+        let start = self.to.arena.len();
         let text = self.unquote_value(at)?;
-        let buf = &mut self.arena.as_bytes_mut()[start as usize..][..text as usize];
+        let buf = &mut self.to.arena.as_bytes_mut()[start as usize..][..text as usize];
         let len = base64::decode(buf, n.base64().expect("a base64 list")).ok_or(Error::new(Code::BadBase64, at))?;
-        if n.len() == 0 {
-            self.arena.truncate(start + len);
-            let p = if len == 0 { 1 } else { start };
-            self.put(slot, p as u64 | (len as u64) << 32, 8);
-            return Ok(());
-        }
-        if len != n.len() {
-            return Err(Error::new(Code::WrongLength, at));
-        }
-        let (vals, top) = self.arena.split_mut();
-        let (vals, src) = vals.split_at_mut(start as usize);
-        let dst = match slot.space {
-            Space::Arena => {
-                assert!(slot.off + n.len() <= start, "a slot before the text");
-                &mut vals[slot.off as usize..]
-            }
-            Space::Top => {
-                let i = top.len() - slot.off as usize;
-                &mut top[i..]
-            }
-        };
-        dst[..len as usize].copy_from_slice(&src[..len as usize]);
-        self.arena.truncate(start);
-        Ok(())
-    }
-
-    fn enumeration(&mut self, n: LayoutNode<'m>, slot: Slot, at: u32) -> Result<(), Error> {
-        let t = self.text()?;
-        let i = n.find(self.bytes(t));
-        self.drop_text(t);
-        self.put(slot, i.ok_or(Error::new(Code::UnknownCase, at))? as u64, n.disc_size());
-        Ok(())
+        self.to.arena.truncate(start + len);
+        self.to.bytes(n, slot, start, at)
     }
 
     #[inline(always)]
     fn more(&mut self, close: u8) -> Result<bool, Error> {
         let c = self.peek();
         if c == Some(close) {
-            self.pos += 1;
+            self.src.pos += 1;
             return Ok(false);
         }
-        if self.fr.count > 0 {
+        if self.to.fr.count > 0 {
             if c != Some(b',') {
                 return self.syntax();
             }
-            self.pos += 1;
+            self.src.pos += 1;
         }
-        self.fr.count += 1;
+        self.to.fr.count += 1;
         self.peek();
         Ok(true)
     }
@@ -1699,158 +899,112 @@ impl<'m, I: Input> Run<'_, 'm, I> {
         if self.peek() != Some(b':') {
             return self.syntax();
         }
-        self.pos += 1;
+        self.src.pos += 1;
         self.peek();
-        Ok(Some((k, self.pos)))
+        Ok(Some((k, self.src.pos)))
     }
 
     fn list_step(&mut self) -> Result<(), Error> {
         if !self.more(b']')? {
-            return self.close_list();
+            return self.to.close_list();
         }
-        let fr = self.fr;
-        let at = self.pos;
-        if fr.count as u64 * fr.next as u64 > MAX_BYTES {
-            return Err(Error::new(Code::TooLarge, at));
-        }
-        let d = self.push(fr.next, at)?;
-        debug_assert_eq!(d, fr.base + fr.count * fr.next);
-        self.level = fr.level as u32;
-        self.begin(fr.aux, Slot::top(d))
-    }
-
-    fn close_list(&mut self) -> Result<(), Error> {
-        let fr = self.fr;
-        let pair = self.unstage(self.staged(fr), None, fr.at)?;
-        self.put(fr.slot(), pair, 8);
-        self.close(fr.base);
-        Ok(())
+        let slot = self.to.stage(self.src.pos)?;
+        self.to.level = self.to.fr.level as u32;
+        self.begin(self.to.fr.aux, slot)
     }
 
     fn tuple_step(&mut self) -> Result<(), Error> {
-        let fr = self.fr;
-        let n = self.node(fr.ty);
+        let fr = self.to.fr;
+        let n = self.to.node(fr.ty);
         let fixed = n.kind() == Kind::List;
         let len = if fixed { n.len() } else { n.fields() };
         if !self.more(b']')? {
             if fr.count != len {
                 return Err(Error::new(Code::WrongLength, fr.at));
             }
-            self.close(fr.base);
+            self.to.close(fr.base);
             return Ok(());
         }
         let i = fr.count;
         if i == len {
-            return Err(Error::new(Code::WrongLength, self.pos));
+            return Err(Error::new(Code::WrongLength, self.src.pos));
         }
         let (t, off) = match fixed {
             true => (fr.aux, i * fr.next),
             false => {
-                let f = self.schemas.field(fr.ty, i);
+                let f = self.to.schemas.field(fr.ty, i);
                 (f.ty, f.offset)
             }
         };
-        self.level = fr.level as u32;
-        self.begin(t, fr.slot().plus(off))
+        self.to.level = fr.level as u32;
+        self.begin(t, fr.slot.plus(off))
     }
 
     fn flags_step(&mut self) -> Result<(), Error> {
         if !self.more(b']')? {
-            self.close(self.fr.base);
+            self.to.close(self.to.fr.base);
             return Ok(());
         }
-        let fr = self.fr;
+        let fr = self.to.fr;
         if self.peek() != Some(b'"') {
             return Err(self.mismatch_in(fr.level as u32));
         }
-        let at = self.pos;
-        let t = self.text()?;
-        let bit = self.node(fr.ty).find(self.bytes(t));
-        self.drop_text(t);
-        let bit = bit.ok_or(Error::new(Code::UnknownCase, at))?;
-        if self.test_and_set(fr.slot(), bit) {
+        let at = self.src.pos;
+        let bit = self.find(self.to.node(fr.ty))?.ok_or(Error::new(Code::UnknownCase, at))?;
+        if self.to.test_and_set(fr.slot, bit) {
             return Err(Error::new(Code::DuplicateFlag, at));
         }
         Ok(())
     }
 
     fn cased_step(&mut self) -> Result<(), Error> {
-        let fr = self.fr;
+        let fr = self.to.fr;
         let Some((k, at)) = self.member()? else {
             if fr.next == 0 {
                 return Err(Error::new(Code::WrongLength, fr.at));
             }
-            self.close(fr.base);
+            self.to.close(fr.base);
             return Ok(());
         };
-        let n = self.node(fr.ty);
+        let n = self.to.node(fr.ty);
         if fr.next == 1 {
-            let same = self.bytes(k) == n.name(fr.aux.index);
+            let same = self.src.bytes(self.to.arena, k) == n.name(fr.aux.index);
             return Err(Error::new(if same { Code::DuplicateKey } else { Code::WrongLength }, at));
         }
-        let i = n.find(self.bytes(k));
+        let i = n.find(self.src.bytes(self.to.arena, k));
         self.drop_text(k);
         let i = i.ok_or(Error::new(Code::UnknownCase, at))?;
-        (self.fr.next, self.fr.aux.index) = (1, i);
-        self.put(fr.slot(), i as u64, n.disc_size());
-        self.level = fr.level as u32;
-        match self.schemas.case(fr.ty, i) {
-            Some(p) => self.begin(p, fr.slot().plus(n.payload_offset())),
+        (self.to.fr.next, self.to.fr.aux.index) = (1, i);
+        self.to.put(fr.slot, i as u64, n.disc_size());
+        self.to.level = fr.level as u32;
+        match self.to.schemas.case(fr.ty, i) {
+            Some(p) => self.begin(p, fr.slot.plus(n.payload_offset())),
             None if self.peek() == Some(b'n') => self.lit(b"null"),
             None => Err(self.mismatch()),
         }
     }
 
     fn tagged(&mut self, t: Ty, slot: Slot) -> Result<(), Error> {
-        let at = self.pos;
-        let n = self.node(t);
-        let tag = n.tag().expect("a tagged variant");
-        self.look = at;
-        let (v, first) = self.find_tag(tag)?;
-        self.pos = v;
+        let at = self.src.pos;
+        let n = self.to.node(t);
+        self.src.look = at;
+        let (v, first) = self.find_tag(n.tag().expect("a tagged variant"))?;
+        self.src.pos = v;
         if self.peek() != Some(b'"') {
-            return Err(self.mismatch_in(self.level + 2));
+            return Err(self.mismatch_in(self.to.level + 2));
         }
         let k = self.text()?;
-        let after = self.pos;
-        let (i, fallback) = match n.find(self.bytes(k)) {
-            Some(i) => (i, false),
-            None => (n.fallback().ok_or(Error::new(Code::UnknownCase, v))?, true),
-        };
-        let tag_text = if fallback && first { self.arena_str(k, v)? } else { 0 };
-        self.drop_text(k);
-        self.put(slot, i as u64, n.disc_size());
-        let (r, rs) = match self.schemas.case(t, i) {
-            Some(p) => self.unbox(p, slot.plus(n.payload_offset()), at)?,
-            None => (Ty::NONE, slot),
-        };
-        if r != Ty::NONE && self.level + 1 + self.node(r).height() > MAX_DEPTH {
-            return Err(Error::new(Code::DepthLimit, at));
-        }
-        self.pos = at;
-        self.open(if fallback { Op::Record } else { Op::Tagged }, r, rs, t, 0)?;
-        self.fr.level = self.level as u16 + 2;
-        let fields = if r == Ty::NONE { 0 } else { self.node(r).fields() };
-        self.fr.base = self.push(self.fr.bitset_len(fields), at)?;
+        let tag = self.to.tag(&mut self.src, t, k, first, v)?;
+        self.src.look = NONE;
         if !first {
-            self.look = NONE;
-            return Ok(());
+            self.src.pos = at + 1;
         }
-        let bit = if fallback { self.node(r).find(tag).unwrap() } else { fields };
-        self.seen(bit);
-        if fallback {
-            let field = self.schemas.field(r, bit);
-            let (_, s) = self.unbox(field.ty, rs.plus(field.offset), at)?;
-            self.put(s, tag_text, 8);
-        }
-        (self.fr.count, self.fr.next, self.pos) = (1, bit + 1, after);
-        self.look = NONE;
-        Ok(())
+        self.to.open_tagged(t, slot, tag, first, at)
     }
 
     fn find_tag(&mut self, tag: &[u8]) -> Result<(u32, bool), Error> {
-        let at = self.pos;
-        self.pos += 1;
+        let at = self.src.pos;
+        self.src.pos += 1;
         for i in 0.. {
             let c = self.peek();
             if c == Some(b'}') {
@@ -1860,399 +1014,120 @@ impl<'m, I: Input> Run<'_, 'm, I> {
                 if c != Some(b',') {
                     return self.syntax();
                 }
-                self.pos += 1;
+                self.src.pos += 1;
             }
             if self.peek() != Some(b'"') {
                 return self.syntax();
             }
             let k = self.text()?;
-            let hit = self.bytes(k) == tag;
+            let hit = self.src.bytes(self.to.arena, k) == tag;
             self.drop_text(k);
             if self.peek() != Some(b':') {
                 return self.syntax();
             }
-            self.pos += 1;
+            self.src.pos += 1;
             self.peek();
             if hit {
-                let v = self.pos;
-                self.pos = at;
+                let v = self.src.pos;
+                self.src.pos = at;
                 return Ok((v, i == 0));
             }
-            self.skip(self.level + 2)?;
+            self.skip(self.to.level + 2)?;
         }
         unreachable!()
     }
 
-    fn shorthand(&mut self, t: Ty, slot: Slot, at: u32) -> Result<(), Error> {
-        let n = self.node(t);
-        let k = self.text()?;
-        let named = n.find(self.bytes(k));
-        let (i, tag) = match (named, n.fallback()) {
-            (Some(i), _) => (i, None),
-            (None, Some(fb)) => (fb, Some(self.arena_str(k, at)?)),
-            (None, None) => return Err(Error::new(Code::UnknownCase, at)),
-        };
-        self.drop_text(k);
-        self.put(slot, i as u64, n.disc_size());
-        let Some(p) = self.schemas.case(t, i) else {
-            return Ok(());
-        };
-        let (r, rs) = self.unbox(p, slot.plus(n.payload_offset()), at)?;
-        let rn = self.node(r);
-        if self.level + 1 + rn.height() > MAX_DEPTH {
-            return Err(Error::new(Code::DepthLimit, at));
-        }
-        let rest = rn.rest();
-        for f in 0..rn.fields() {
-            let field = self.schemas.field(r, f);
-            let u = self.schemas.unboxed(field.ty);
-            let x = match (rest == Some(f), tag) {
-                (true, _) => self.node(self.schemas.elem(u)).align() as u64,
-                (false, Some(x)) if Some(rn.name(f)) == n.tag() => x,
-                (false, _) if self.node(u).kind() == Kind::Option => 0,
-                _ => return Err(Error::new(Code::MissingField, at)),
-            };
-            let (_, s) = self.unbox(field.ty, rs.plus(field.offset), at)?;
-            if x != 0 {
-                self.put(s, x, 8);
-            }
-        }
-        Ok(())
-    }
-
     fn record_step(&mut self) -> Result<(), Error> {
         let Some((k, at)) = self.member()? else {
-            return self.close_record();
+            return self.to.close_record();
         };
-        let fr = self.fr;
-        let fields = if fr.ty == Ty::NONE { 0 } else { self.node(fr.ty).fields() };
-        if fr.op == Op::Tagged && Some(self.bytes(k)) == self.node(fr.aux).tag() {
+        let fr = self.to.fr;
+        let key = self.src.bytes(self.to.arena, k);
+        if fr.op == Op::Tagged && Some(key) == self.to.node(fr.aux).tag() {
             self.drop_text(k);
-            if self.seen(fields) && fr.dup == 0 {
-                self.fr.dup = at;
-            }
+            self.to.mark_tag(at);
             return self.skip(fr.level as u32);
         }
-        if fr.ty == Ty::NONE {
-            return Err(Error::new(Code::UnknownKey, at));
-        }
-        let Some(i) = self.node(fr.ty).field_named(fr.next, self.bytes(k)) else {
-            return self.rest_member(k, at);
+        let i = if fr.ty == Ty::NONE { None } else { self.to.node(fr.ty).field_named(fr.next, key) };
+        let Some(i) = i else {
+            let (e, slot) = self.to.stage_rest(at)?;
+            return self.entry(e, slot, k, at);
         };
         self.drop_text(k);
-        let field = self.schemas.field(fr.ty, i);
-        let slot = fr.slot().plus(field.offset);
-        if self.seen(i) {
-            if fr.dup == 0 {
-                self.fr.dup = at;
-            }
-            let size = self.node(field.ty).size();
-            self.mem(slot)[..size as usize].fill(0);
-        }
-        self.fr.next = i + 1;
-        self.level = fr.level as u32;
-        self.begin(field.ty, slot)
-    }
-
-    fn rest_member(&mut self, k: Text, at: u32) -> Result<(), Error> {
-        let r = self.fr.ty;
-        let Some(ri) = self.node(r).rest() else {
-            return Err(Error::new(Code::UnknownKey, at));
-        };
-        let rest = self.schemas.field(r, ri).ty;
-        let e = self.schemas.elem(self.schemas.unboxed(rest));
-        let key = self.key_value(e, k, at)?;
-        self.level = self.fr.level as u32 + 1;
-        self.drop_text(k);
-        let size = self.node(e).size();
-        let d = self.push(size + 4, at)?;
-        self.put(Slot::top(d).plus(size), at as u64, 4);
-        self.entry(e, Slot::top(d), key, at)
+        let (t, slot) = self.to.member(i, at);
+        self.to.level = fr.level as u32;
+        self.begin(t, slot)
     }
 
     fn map_step(&mut self) -> Result<(), Error> {
         let Some((k, at)) = self.member()? else {
-            return self.close_map();
+            return self.to.close_map();
         };
-        let fr = self.fr;
-        if fr.count as u64 * fr.next as u64 > MAX_BYTES {
-            return Err(Error::new(Code::TooLarge, at));
-        }
-        let key = self.key_value(fr.aux, k, at)?;
-        self.drop_text(k);
-        let d = self.push(fr.next + 4, at)?;
-        debug_assert_eq!(d, fr.base + fr.count * (fr.next + 4));
-        self.put(Slot::top(d).plus(fr.next), at as u64, 4);
-        self.level = fr.level as u32;
-        self.entry(fr.aux, Slot::top(d), key, at)
+        let slot = self.to.stage(at)?;
+        self.to.level = self.to.fr.level as u32;
+        self.entry(self.to.fr.aux, slot, k, at)
     }
 
-    fn key_value(&mut self, e: Ty, k: Text, at: u32) -> Result<u64, Error> {
-        let r = self.schemas.unboxed(e);
-        let n = self.node(self.schemas.unboxed(self.schemas.field(r, 0).ty));
-        let b = self.bytes(k);
-        let r = match n.kind() {
-            Kind::String => return self.arena_str(k, at),
-            Kind::Char => {
-                let mut cs = core::str::from_utf8(b).unwrap().chars();
-                match (cs.next(), cs.next()) {
-                    (Some(c), None) => Ok(c as u64),
-                    _ => Err(Code::BadKey),
-                }
+    /// Writes the key `k` of an entry of the type `e`, and begins its value.
+    fn entry(&mut self, e: Ty, slot: Slot, k: Text, at: u32) -> Result<(), Error> {
+        let key = match self.to.key_kind(e) {
+            Kind::String => self.src.keep(self.to.arena, k, at)?,
+            kind => {
+                let key = key_bits(kind, self.src.bytes(self.to.arena, k)).map_err(|c| Error::new(c, at))?;
+                self.drop_text(k);
+                key
             }
-            Kind::Bool => match b {
-                b"true" => Ok(1),
-                b"false" => Ok(0),
-                _ => Err(Code::BadKey),
-            },
-            k => decimal(b, false)
-                .map_err(|c| if c == Code::Syntax { Code::BadKey } else { c })
-                .and_then(|(neg, mag)| int_bits(k, neg, mag).ok_or(Code::OutOfRange)),
         };
-        r.map_err(|c| Error::new(c, at))
-    }
-
-    fn entry(&mut self, e: Ty, slot: Slot, key: u64, at: u32) -> Result<(), Error> {
-        let (r, rs) = self.unbox(e, slot, at)?;
-        self.level += (self.node(r).kind() == Kind::Record) as u32;
-        let kf = self.schemas.field(r, 0);
-        let (kt, ks) = self.unbox(kf.ty, rs.plus(kf.offset), at)?;
-        self.put(ks, key, self.node(kt).size());
-        let vf = self.schemas.field(r, 1);
-        self.begin(vf.ty, rs.plus(vf.offset))
-    }
-
-    fn close_map(&mut self) -> Result<(), Error> {
-        let fr = self.fr;
-        let s = self.staged(fr);
-        let perm = self.arrange(s, fr.aux, fr.op == Op::Entries)?;
-        let pair = self.unstage(s, perm, fr.at)?;
-        self.put(fr.slot(), pair, 8);
-        self.close(fr.base);
-        Ok(())
-    }
-
-    fn arrange(&mut self, s: Staged, e: Ty, keep: bool) -> Result<Option<u32>, Error> {
-        let path = self.schemas.key(e);
-        if self.arena.staged_keys(s, path, 0).0.ascend(s.n) {
-            return Ok(None);
-        }
-        let top = self.arena.top_len();
-        let perm = self.push(4 * s.n, self.fr.at)?;
-        let (keys, words) = self.arena.staged_keys(s, path, s.n);
-        keys.sort(words);
-        if let Some(i) = keys.repeat(words) {
-            return Err(Error::new(Code::DuplicateKey, self.member_value(s, i)));
-        }
-        if keep {
-            self.arena.truncate_top(top);
-            return Ok(None);
-        }
-        Ok(Some(perm))
-    }
-
-    fn member_value(&mut self, s: Staged, i: u32) -> u32 {
-        self.word_at(Slot::top(s.base + (i + 1) * s.stride).plus(s.size))
-    }
-
-    fn close_record(&mut self) -> Result<(), Error> {
-        let fr = self.fr;
-        let bits = Slot::top(fr.base);
-        let n = if fr.ty == Ty::NONE { 0 } else { self.node(fr.ty).fields() };
-        let rest = if fr.ty == Ty::NONE { None } else { self.node(fr.ty).rest() };
-        match rest {
-            Some(r) => self.finish_rest(r)?,
-            None if fr.dup != 0 => return Err(Error::new(Code::DuplicateKey, fr.dup)),
-            None => {}
-        }
-        if fr.ty != Ty::NONE {
-            debug_assert!(fr.op != Op::Tagged || self.mem(bits)[(n / 8) as usize] >> (n % 8) & 1 == 1);
-            let mut i = 0;
-            while i < n {
-                let b = self.mem(bits)[(i / 8) as usize];
-                if i % 8 == 0 && b == 0xff {
-                    i += 8;
-                    continue;
-                }
-                if b >> (i % 8) & 1 == 0 {
-                    self.absent(i)?;
-                }
-                i += 1;
-            }
-        }
-        self.close(fr.base - fr.bitset_len(n));
-        Ok(())
-    }
-
-    fn absent(&mut self, i: u32) -> Result<(), Error> {
-        let fr = self.fr;
-        let field = self.schemas.field(fr.ty, i);
-        if self.node(self.schemas.unboxed(field.ty)).kind() != Kind::Option {
-            return Err(Error::new(Code::MissingField, fr.at));
-        }
-        self.unbox(field.ty, fr.slot().plus(field.offset), fr.at).map(|_| ())
-    }
-
-    fn finish_rest(&mut self, i: u32) -> Result<(), Error> {
-        let fr = self.fr;
-        self.seen(i);
-        let field = self.schemas.field(fr.ty, i);
-        let u = self.schemas.unboxed(field.ty);
-        let e = self.schemas.elem(u);
-        let (size, align, top) = (self.node(e).size(), self.node(e).align(), self.arena.top_len());
-        let stride = size + 4;
-        debug_assert_eq!((top - fr.base) % stride, 0);
-        let s = Staged { base: fr.base, n: (top - fr.base) / stride, size, stride, align };
-        let r = self.arrange(s, e, self.node(u).kind() == Kind::List);
-        if fr.dup != 0 {
-            let at = match r {
-                Err(x) if x.code == Code::DuplicateKey => x.offset.min(fr.dup),
-                _ => fr.dup,
-            };
-            return Err(Error::new(Code::DuplicateKey, at));
-        }
-        let pair = self.unstage(s, r?, fr.at)?;
-        let (_, slot) = self.unbox(field.ty, fr.slot().plus(field.offset), fr.at)?;
-        self.put(slot, pair, 8);
-        self.arena.truncate_top(top);
-        Ok(())
+        let (t, slot) = self.to.entry(e, slot, key, at)?;
+        self.begin(t, slot)
     }
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
-enum EncOp {
-    #[default]
-    List,
-    Tuple,
-    Record,
-    Cased,
-    Map,
-}
-
-#[derive(Clone, Copy, Default)]
-struct EncFrame {
-    op: EncOp,
-    ty: Ty,
-    off: u32,
-    i: u32,
-    n: u32,
-    j: u32,
-    aux: Ty,
-    skip: u32,
-}
-
-/// The number of [`Frames`] that are zeroed on each call.
-const NEAR: usize = 8;
-
-/// The frames of the encoder. Those past the first [`NEAR`] are zeroed only when a value nests
-/// deeper, because zeroing them all took a tenth of the encode of a small value.
-struct Frames {
-    near: [EncFrame; NEAR],
-    far: Option<[EncFrame; MAX_DEPTH as usize - NEAR]>,
-}
-
-impl core::ops::Index<usize> for Frames {
-    type Output = EncFrame;
-
-    #[inline(always)]
-    fn index(&self, i: usize) -> &EncFrame {
-        match i.checked_sub(NEAR) {
-            None => &self.near[i],
-            Some(j) => &self.far.as_ref().expect("a frame that was pushed")[j],
-        }
-    }
-}
-
-impl core::ops::IndexMut<usize> for Frames {
-    #[inline(always)]
-    fn index_mut(&mut self, i: usize) -> &mut EncFrame {
-        match i.checked_sub(NEAR) {
-            None => &mut self.near[i],
-            Some(j) => &mut self.far.get_or_insert_with(|| [EncFrame::default(); MAX_DEPTH as usize - NEAR])[j],
-        }
-    }
-}
-
-struct Emit<'e, 'm, 'v, O: Output> {
-    schemas: Schemas<'m>,
-    mem: &'v [u8],
+struct Emit<'e, 'a, O: Output> {
+    v: Value<'a>,
     out: &'e mut O,
     start: u64,
     frames: &'e mut Frames,
-    depth: u32,
 }
 
-impl<'m, 'v, O: Output> Emit<'_, 'm, 'v, O> {
+impl<'a, O: Output> Emit<'_, 'a, O> {
     fn run(&mut self, ty: Ty, off: u32) -> Result<(), Error> {
         self.begin(ty, off)?;
-        while self.depth > 0 {
-            let f = self.depth as usize - 1;
-            match self.frames[f].op {
-                EncOp::List => self.list_step(f)?,
-                EncOp::Tuple => self.tuple_step(f)?,
-                EncOp::Record => self.record_step(f)?,
-                EncOp::Cased => self.cased_step(f)?,
-                EncOp::Map => self.map_step(f)?,
+        while self.frames.depth > 0 {
+            match self.frames.top().op {
+                walk::Op::List => self.list_step()?,
+                walk::Op::Tuple => self.tuple_step()?,
+                walk::Op::Record => self.record_step()?,
+                walk::Op::Cased => self.cased_step()?,
+                walk::Op::Map => self.map_step()?,
             }
         }
         Ok(())
     }
 
     #[inline(always)]
-    fn node(&self, t: Ty) -> LayoutNode<'m> {
-        self.schemas.node(t)
-    }
-
-    fn view(&self, off: u32) -> View<'v> {
-        View { mem: self.mem, off }
+    fn node(&self, t: Ty) -> LayoutNode<'a> {
+        self.v.node(t)
     }
 
     fn fail<T>(&self, code: Code) -> Result<T, Error> {
         Err(Error::new(code, (self.out.written() - self.start) as u32))
     }
 
-    fn deref(&self, mut t: Ty, mut off: u32) -> (Ty, u32) {
-        for _ in 0..=MAX_DEPTH {
-            if self.node(t).kind() != Kind::Box {
-                return (t, off);
+    fn begin(&mut self, t: Ty, off: u32) -> Result<(), Error> {
+        let v = self.v;
+        match v.follow(t, off, |t, i, p, at| quoted(v, t, i, p, at)) {
+            Ok(Some((t, off))) => self.value(t, off),
+            Ok(None) => {
+                self.out.put(b"null");
+                Ok(())
             }
-            (t, off) = (self.schemas.elem(t), self.view(off).u32(0));
-        }
-        unreachable!("a type without a value")
-    }
-
-    fn disc(&self, n: LayoutNode<'m>, off: u32) -> u32 {
-        self.view(off).uint(0, n.disc_size()) as u32
-    }
-
-    fn some(&self, n: LayoutNode<'m>, off: u32) -> Option<u32> {
-        (self.view(off).u8(0) != 0).then(|| off + n.payload_offset())
-    }
-
-    fn begin(&mut self, mut t: Ty, mut off: u32) -> Result<(), Error> {
-        let mut some = false;
-        loop {
-            let n = self.node(t);
-            let next = match n.kind() {
-                Kind::Box => Some((self.schemas.elem(t), self.view(off).u32(0))),
-                Kind::Option => self.some(n, off).map(|p| (self.schemas.elem(t), p)),
-                Kind::Variant if n.untagged() => self.untagged(t, off)?,
-                _ => return self.value(t, off),
-            };
-            match next {
-                Some(x) => (t, off) = x,
-                None if some => return self.fail(Code::Unrepresentable),
-                None => {
-                    self.out.put(b"null");
-                    return Ok(());
-                }
-            }
-            some |= n.kind() == Kind::Option;
+            Err(c) => self.fail(c),
         }
     }
 
-    fn leaf(&mut self, n: LayoutNode<'m>, off: u32) {
-        let v = self.view(off);
+    fn leaf(&mut self, n: LayoutNode<'a>, off: u32) {
+        let v = self.v.view(off);
         match n.kind() {
             Kind::Bool => self.out.put(if v.u8(0) != 0 { b"true" } else { b"false" }),
             Kind::S8 => self.int(v.s8(0) < 0, v.s8(0).unsigned_abs() as u64),
@@ -2275,36 +1150,36 @@ impl<'m, 'v, O: Output> Emit<'_, 'm, 'v, O> {
             self.leaf(n, off);
             return Ok(());
         }
+        let v = self.v;
         match n.kind() {
-            Kind::Flags => self.flags(n, off)?,
+            Kind::Flags => self.flags(n, off),
             Kind::List if n.base64().is_some() => {
-                let v = self.view(off);
-                let (ptr, len) = if n.len() == 0 { (v.u32(0), v.u32(4)) } else { (off, n.len()) };
+                let (ptr, len) = v.items(n, off);
                 self.out.put(b"\"");
-                base64::encode(&self.mem[ptr as usize..][..len as usize], n.base64().unwrap(), self.out);
+                base64::encode(&v.mem[ptr as usize..][..len as usize], n.base64().unwrap(), self.out);
                 self.out.put(b"\"");
             }
             Kind::List if !n.entries() => {
-                let e = self.schemas.elem(t);
-                let v = self.view(off);
-                let (ptr, len) = if n.len() == 0 { (v.u32(0), v.u32(4)) } else { (off, n.len()) };
-                let size = self.node(e).size();
-                let f = EncFrame { op: EncOp::List, off: ptr, n: len, skip: size, ..Default::default() };
-                self.open(b'[', f, t, e)?;
+                let e = v.schemas.elem(t);
+                let (ptr, len) = v.items(n, off);
+                self.open(b'[', Frame { op: walk::Op::List, off: ptr, n: len, aux: e, skip: v.node(e).size(), ..Default::default() });
             }
-            Kind::List | Kind::Map => self.open_map(t, off)?,
+            Kind::List | Kind::Map => {
+                let e = v.schemas.elem(t);
+                let ((ptr, len), size) = (v.items(n, off), v.node(e).size());
+                self.open(b'{', Frame { op: walk::Op::Map, off: ptr, n: len, aux: e, skip: size, ..Default::default() });
+                if n.kind() == Kind::List {
+                    self.entries_unique(e, ptr, len, size)?;
+                }
+            }
             Kind::Record => {
-                let f = EncFrame { op: EncOp::Record, off, n: n.fields(), skip: NONE, ..Default::default() };
-                self.open(b'{', f, t, Ty::NONE)?;
+                self.open(b'{', Frame { op: walk::Op::Record, ty: t, off, n: n.fields(), aux: Ty::NONE, skip: NONE, ..Default::default() });
             }
-            Kind::Tuple => {
-                let f = EncFrame { op: EncOp::Tuple, off, n: n.fields(), ..Default::default() };
-                self.open(b'[', f, t, Ty::NONE)?;
-            }
-            Kind::Variant if n.tag().is_some() => self.tagged(t, off)?,
+            Kind::Tuple => self.open(b'[', Frame { op: walk::Op::Tuple, ty: t, off, n: n.fields(), ..Default::default() }),
+            Kind::Variant if n.tag().is_some() => return self.tagged(t, off),
             Kind::Variant | Kind::Result => {
-                self.open(b'{', EncFrame { op: EncOp::Cased, off, ..Default::default() }, t, Ty::NONE)?;
-                self.write_key(n.name(self.disc(n, off)));
+                self.open(b'{', Frame { op: walk::Op::Cased, ty: t, off, ..Default::default() });
+                self.write_key(n.name(v.view(off).uint(0, n.disc_size()) as u32));
             }
             Kind::Trusted => return self.fail(Code::Unrepresentable),
             _ => unreachable!("an option, box or untagged variant, followed by begin"),
@@ -2312,16 +1187,14 @@ impl<'m, 'v, O: Output> Emit<'_, 'm, 'v, O> {
         Ok(())
     }
 
-    fn open(&mut self, c: u8, f: EncFrame, ty: Ty, aux: Ty) -> Result<(), Error> {
+    fn open(&mut self, c: u8, f: Frame) {
         self.out.put(&[c]);
-        self.frames[self.depth as usize] = EncFrame { ty, aux, ..f };
-        self.depth += 1;
-        Ok(())
+        self.frames.push(f);
     }
 
     fn close(&mut self, c: u8) -> Result<(), Error> {
         self.out.put(&[c]);
-        self.depth -= 1;
+        self.frames.depth -= 1;
         Ok(())
     }
 
@@ -2337,50 +1210,45 @@ impl<'m, 'v, O: Output> Emit<'_, 'm, 'v, O> {
         self.out.put(b":");
     }
 
-    fn list_step(&mut self, f: usize) -> Result<(), Error> {
-        let fr = self.frames[f];
+    fn list_step(&mut self) -> Result<(), Error> {
+        let fr = *self.frames.top();
         if fr.i == fr.n {
             return self.close(b']');
         }
-        let e = fr.aux;
-        let el = self.node(e);
+        let el = self.node(fr.aux);
         if is_leaf(el.kind()) {
-            debug_assert_eq!(fr.i, 0);
             for i in 0..fr.n {
                 if i > 0 {
                     self.out.put(b",");
                 }
                 self.leaf(el, fr.off + i * fr.skip);
             }
-            self.frames[f].i = fr.n;
             return self.close(b']');
         }
-        self.frames[f].i += 1;
+        self.frames.top().i += 1;
         self.comma();
-        self.begin(e, fr.off + fr.i * fr.skip)
+        self.begin(fr.aux, fr.off + fr.i * fr.skip)
     }
 
-    fn tuple_step(&mut self, f: usize) -> Result<(), Error> {
-        let fr = self.frames[f];
+    fn tuple_step(&mut self) -> Result<(), Error> {
+        let fr = *self.frames.top();
         if fr.i == fr.n {
             return self.close(b']');
         }
-        self.frames[f].i += 1;
+        self.frames.top().i += 1;
         self.comma();
-        let field = self.schemas.field(fr.ty, fr.i);
+        let field = self.v.schemas.field(fr.ty, fr.i);
         self.begin(field.ty, fr.off + field.offset)
     }
 
-    fn cased_step(&mut self, f: usize) -> Result<(), Error> {
-        let fr = self.frames[f];
+    fn cased_step(&mut self) -> Result<(), Error> {
+        let fr = *self.frames.top();
         if fr.i == 1 {
             return self.close(b'}');
         }
-        self.frames[f].i = 1;
-        let t = fr.ty;
-        let n = self.node(t);
-        match self.schemas.chosen(t, self.view(fr.off)).1 {
-            Some(p) => self.begin(p, fr.off + n.payload_offset()),
+        self.frames.top().i = 1;
+        match self.v.schemas.chosen(fr.ty, self.v.view(fr.off)).1 {
+            Some(p) => self.begin(p, fr.off + self.node(fr.ty).payload_offset()),
             None => {
                 self.out.put(b"null");
                 Ok(())
@@ -2388,174 +1256,96 @@ impl<'m, 'v, O: Output> Emit<'_, 'm, 'v, O> {
         }
     }
 
-    fn open_map(&mut self, t: Ty, off: u32) -> Result<(), Error> {
-        let e = self.schemas.elem(t);
-        let size = self.node(e).size();
-        let (ptr, len) = (self.view(off).u32(0), self.view(off).u32(4));
-        let f = EncFrame { op: EncOp::Map, off: ptr, n: len, skip: size, ..Default::default() };
-        self.open(b'{', f, t, e)?;
-        if self.node(t).kind() == Kind::List {
-            self.entries_unique(e, ptr, len, size)?;
-        }
-        Ok(())
-    }
-
-    fn map_step(&mut self, f: usize) -> Result<(), Error> {
-        let fr = self.frames[f];
+    fn map_step(&mut self) -> Result<(), Error> {
+        let fr = *self.frames.top();
         if fr.i == fr.n {
             return self.close(b'}');
         }
-        self.frames[f].i += 1;
+        self.frames.top().i += 1;
         self.entry(fr.aux, fr.off + fr.i * fr.skip, None)
     }
 
     fn entries_unique(&mut self, e: Ty, ptr: u32, n: u32, size: u32) -> Result<(), Error> {
-        let keys =
-            Keys { mem: self.mem, bytes: self.mem, first: ptr as usize, stride: size as usize, path: self.schemas.key(e) };
-        if keys.ascend(n) {
-            return Ok(());
-        }
-        let repeat = self.out.scratch(4 * n as usize, |words| {
-            let words = words.as_chunks_mut().0;
-            keys.sort(words);
-            keys.repeat(words)
-        });
-        let Some(repeat) = repeat else { return self.fail(Code::TooLarge) };
-        let Some(i) = repeat else { return Ok(()) };
-        self.write_key(key_text(keys.get(i), &mut [0; 21]));
-        self.fail(Code::DuplicateKey)
-    }
-
-    fn entry(&mut self, e: Ty, off: u32, rest: Option<(Ty, Ty)>) -> Result<(), Error> {
-        let mem = self.mem;
-        let mut buf = [0; 21];
-        let k = key_text(self.schemas.key(e).read(mem, &mem[off as usize..]), &mut buf);
-        self.write_key(k);
-        if let Some((rec, variant)) = rest {
-            let tag = variant != Ty::NONE && Some(k) == self.node(variant).tag();
-            if tag || self.node(rec).find(k).is_some() {
-                return self.fail(Code::DuplicateKey);
+        match self.v.repeat(self.out, e, ptr, n, size) {
+            Ok(None) => Ok(()),
+            Ok(Some(k)) => {
+                self.write_key(key_text(k, &mut [0; 21]));
+                self.fail(Code::DuplicateKey)
             }
+            Err(c) => self.fail(c),
         }
-        let (r, roff) = self.deref(e, off);
-        let vf = self.schemas.field(r, 1);
-        self.begin(vf.ty, roff + vf.offset)
     }
 
-    fn record_step(&mut self, f: usize) -> Result<(), Error> {
-        let fr = self.frames[f];
-        let (ty, variant, mut i, mut j) = (fr.ty, fr.aux, fr.i, fr.j);
+    /// Writes an entry. One of a rest field has the record that it is in, and the variant of that.
+    fn entry(&mut self, e: Ty, off: u32, rest: Option<(Ty, Ty)>) -> Result<(), Error> {
+        let mut buf = [0; 21];
+        let (k, t, off) = self.v.entry(e, off);
+        let k = key_text(k, &mut buf);
+        self.write_key(k);
+        if rest.is_some_and(|(rec, variant)| self.v.collides(k, rec, variant)) {
+            return self.fail(Code::DuplicateKey);
+        }
+        self.begin(t, off)
+    }
+
+    fn record_step(&mut self) -> Result<(), Error> {
+        let fr = *self.frames.top();
+        let (ty, mut i, mut j) = (fr.ty, fr.i, fr.j);
         while i < fr.n {
-            let (r, field) = (self.node(ty), self.schemas.field(ty, i));
-            let (t, at) = self.deref(field.ty, fr.off + field.offset);
+            let field = self.v.schemas.field(ty, i);
+            let (t, at) = self.v.deref(field.ty, fr.off + field.offset);
             let u = self.node(t);
-            match r.field_name(i) {
+            match self.node(ty).field_names().get(i) {
                 _ if i == fr.skip => {}
-                Some(_) if u.kind() == Kind::Option && self.some(u, at).is_none() => {}
-                Some(name) => {
-                    self.write_key(name);
+                Some(_) if u.kind() == Kind::Option && self.v.is_none(at) => {}
+                Some((name, len)) => {
+                    self.write_key(&name[..len as usize]);
                     if !is_leaf(u.kind()) {
-                        self.frames[f].i = i + 1;
+                        self.frames.top().i = i + 1;
                         return self.begin(t, at);
                     }
                     self.leaf(u, at);
                 }
                 None => {
-                    let e = self.schemas.elem(t);
-                    let (ptr, len, size) = (self.view(at).u32(0), self.view(at).u32(4), self.node(e).size());
+                    let e = self.v.schemas.elem(t);
+                    let ((ptr, len), size) = (self.v.items(u, at), self.node(e).size());
                     if j < len {
                         if j == 0 && u.kind() == Kind::List {
                             self.entries_unique(e, ptr, len, size)?;
                         }
-                        (self.frames[f].i, self.frames[f].j) = (i, j + 1);
-                        return self.entry(e, ptr + j * size, Some((ty, variant)));
+                        let top = self.frames.top();
+                        (top.i, top.j) = (i, j + 1);
+                        return self.entry(e, ptr + j * size, Some((ty, fr.aux)));
                     }
                 }
             }
             (i, j) = (i + 1, 0);
         }
-        self.frames[f].i = i;
         self.close(b'}')
     }
 
     fn tagged(&mut self, t: Ty, off: u32) -> Result<(), Error> {
         let n = self.node(t);
-        let tag = n.tag().expect("a tagged variant");
-        let (i, payload) = self.schemas.chosen(t, self.view(off));
-        let payload = payload.map(|p| self.deref(p, off + n.payload_offset()));
-        let (name, skip) = match payload {
-            Some((r, roff)) if n.fallback() == Some(i) => {
-                let fi = self.node(r).find(tag).unwrap();
-                let field = self.schemas.field(r, fi);
-                let (_, so) = self.deref(field.ty, roff + field.offset);
-                let s = Str(self.view(so)).bytes();
-                if n.find(s).is_some() {
-                    return self.fail(Code::Unrepresentable);
-                }
-                (s, fi)
-            }
-            _ => (n.name(i), NONE),
-        };
-        if n.shorthand() && payload.is_none_or(|(r, roff)| self.bare(r, roff, skip)) {
-            self.string(name);
+        let r = self.v.tagged(t, off).or_else(|c| self.fail(c))?;
+        if n.shorthand() && (0..r.fields).all(|i| i == r.skip || !self.v.has_member(r.ty, r.off, i)) {
+            self.string(r.name);
             return Ok(());
         }
-        let (ty, roff, fields) = match payload {
-            Some((r, roff)) => (r, roff, self.node(r).fields()),
-            None => (Ty::NONE, 0, 0),
-        };
-        let f = EncFrame { op: EncOp::Record, off: roff, n: fields, skip, ..Default::default() };
-        self.open(b'{', f, ty, t)?;
-        self.write_key(tag);
-        self.string(name);
+        self.open(b'{', Frame { op: walk::Op::Record, ty: r.ty, off: r.off, n: r.fields, aux: t, skip: r.skip, ..Default::default() });
+        self.write_key(n.tag().expect("a tagged variant"));
+        self.string(r.name);
         Ok(())
     }
 
-    fn bare(&self, r: Ty, off: u32, skip: u32) -> bool {
-        let n = self.node(r);
-        (0..n.fields()).all(|i| {
-            let f = self.schemas.field(r, i);
-            let (t, at) = self.deref(f.ty, off + f.offset);
-            let ft = self.node(t);
-            match n.rest() == Some(i) {
-                _ if i == skip => true,
-                false => ft.kind() == Kind::Option && self.some(ft, at).is_none(),
-                _ => self.view(at).u32(4) == 0,
-            }
-        })
-    }
-
-    fn untagged(&mut self, t: Ty, off: u32) -> Result<Option<(Ty, u32)>, Error> {
-        let n = self.node(t);
-        let (i, Some(p)) = self.schemas.chosen(t, self.view(off)) else { return Ok(None) };
-        let po = off + n.payload_offset();
-        let (u, uo) = self.deref(p, po);
-        let v = self.view(uo);
-        let other = n.class(3).is_some_and(|c| c != i);
-        let quoted = match self.node(u).kind() {
-            Kind::S64 => v.s64(0).unsigned_abs() > SAFE_MAX && other,
-            Kind::U64 => v.u64(0) > SAFE_MAX && other,
-            Kind::F32 => !v.f32(0).is_finite(),
-            Kind::F64 => !v.f64(0).is_finite(),
-            _ => false,
-        };
-        if quoted {
-            return self.fail(Code::Unrepresentable);
-        }
-        Ok(Some((p, po)))
-    }
-
-    fn flags(&mut self, n: LayoutNode<'m>, off: u32) -> Result<(), Error> {
-        let bits = self.view(off).uint(0, n.size());
+    fn flags(&mut self, n: LayoutNode<'a>, off: u32) {
+        let mut left = self.v.view(off).uint(0, n.size());
         self.out.put(b"[");
-        for (i, name) in n.names().enumerate() {
-            if bits >> i & 1 == 1 {
-                self.comma();
-                self.string(name);
-            }
+        while left != 0 {
+            self.comma();
+            self.string(n.name(left.trailing_zeros()));
+            left &= left - 1;
         }
         self.out.put(b"]");
-        Ok(())
     }
 
     fn string(&mut self, s: &[u8]) {
@@ -2569,6 +1359,22 @@ impl<'m, 'v, O: Output> Emit<'_, 'm, 'v, O> {
     fn float(&mut self, bits: u64, single: bool) {
         write_float(self.out, bits, single)
     }
+}
+
+/// Fails if the payload of the case `i` of the untagged variant `t`, which is of the type `p`, is a
+/// number that JSON writes as a string which decodes as another case, or as none.
+fn quoted(v: Value<'_>, t: Ty, i: u32, p: Ty, off: u32) -> Result<(), Code> {
+    let (p, off) = v.deref(p, off);
+    let x = v.view(off);
+    let other = v.node(t).class(3).is_some_and(|c| c != i);
+    let quoted = match v.node(p).kind() {
+        Kind::S64 => x.s64(0).unsigned_abs() > SAFE_MAX && other,
+        Kind::U64 => x.u64(0) > SAFE_MAX && other,
+        Kind::F32 => !x.f32(0).is_finite(),
+        Kind::F64 => !x.f64(0).is_finite(),
+        _ => false,
+    };
+    if quoted { Err(Code::Unrepresentable) } else { Ok(()) }
 }
 
 pub(crate) fn write_string(out: &mut impl Output, s: &[u8]) {
@@ -2677,22 +1483,8 @@ pub(crate) fn nearest<F: FromStr<Err = ParseFloatError>>(text: &str) -> F {
 
 #[cfg(all(test, feature = "compile"))]
 mod tests {
-    use crate::common::tree;
+    use crate::codec::input::{Pieces, WINDOW};
     use crate::view::View;
-
-    #[test]
-    fn name_hash_vectors() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../conformance/names/hash.json");
-        let doc = tree::parse(&std::fs::read(path).unwrap()).unwrap();
-        let cases = doc.get("cases").and_then(|c| c.as_array()).unwrap();
-        assert!(!cases.is_empty());
-        for c in cases {
-            let key = c.get("key").and_then(|v| v.as_str()).unwrap();
-            let seed = c.get("seed").and_then(|v| v.as_u64()).unwrap() as u32;
-            let want = c.get("hash").and_then(|v| v.as_u64()).unwrap() as u32;
-            assert_eq!(super::name_hash(key.as_bytes(), seed), want, "{key:?} {seed}");
-        }
-    }
 
     #[test]
     fn decode_in_a_builder() {
@@ -2731,22 +1523,9 @@ mod tests {
 
     #[test]
     fn text_in_pieces() {
-        use crate::link::{Refused, Source};
         use crate::schemas::leak_link;
         use crate::view::Arena;
         use crate::RESERVED;
-        struct Pieces<'a> {
-            text: &'a [u8],
-            sizes: core::iter::Cycle<core::slice::Iter<'a, usize>>,
-        }
-        impl Source for Pieces<'_> {
-            fn read(&mut self, buf: &mut [u8]) -> Result<usize, Refused> {
-                let n = (*self.sizes.next().unwrap()).min(buf.len()).min(self.text.len());
-                buf[..n].copy_from_slice(&self.text[..n]);
-                self.text = &self.text[n..];
-                Ok(n)
-            }
-        }
         let doc = br#"{"$schema":"laze:schema","$package":"example:case",
             "shape":{"$type":"variant","$json":{"tag":"kind"},"circle":"circle","named":"named"},
             "circle":{"$type":"record","r":"f64","note":"string"},
@@ -2758,23 +1537,23 @@ mod tests {
             _ => format!(r#"{{"kind":"named","name":"n{i}","tags":{{"a":{i},"b\"c":2}}}}"#),
         };
         let text = format!("[{}]", (0..4000).map(shape).collect::<Vec<_>>().join(", "));
-        assert!(text.len() > 4 * super::WINDOW);
+        assert!(text.len() > 4 * WINDOW);
         let mut whole = Arena::new();
         let want = super::decode(shapes, text.as_bytes(), &mut whole);
         assert!(want.is_ok(), "{want:?}");
-        for sizes in [&[1][..], &[3, 7], &[super::WINDOW - 1, 5]] {
+        for sizes in [&[1][..], &[3, 7], &[WINDOW - 1, 5]] {
             let mut a = Arena::new();
-            let text = &mut Pieces { text: text.as_bytes(), sizes: sizes.iter().cycle() };
+            let text = &mut Pieces { data: text.as_bytes(), sizes: sizes.iter().copied().cycle() };
             let got = super::decode_from(&mut Arena::new(), shapes, text, &mut a);
             assert_eq!((got, a.as_bytes()), (want, whole.as_bytes()), "{sizes:?}");
         }
-        let window = || Arena::with_max(RESERVED + super::WINDOW as u32);
+        let window = || Arena::with_max(RESERVED + WINDOW as u32);
         assert_eq!(super::decode_from(&mut window(), shapes, &mut text.as_bytes(), &mut Arena::new()), want);
         let tags: Vec<String> = (0..3000).map(|i| format!(r#""k{i}":{i}"#)).collect();
         let (tags, too_large) = (tags.join(","), Err(super::Code::TooLarge));
         let first = format!(r#"[{{"kind":"named","name":"n","tags":{{{tags}}}}}]"#);
         let last = format!(r#"[{{"name":"n","tags":{{{tags}}},"kind":"named"}}]"#);
-        assert!(first.len() > super::WINDOW);
+        assert!(first.len() > WINDOW);
         let decode = |text: &str| super::decode_from(&mut window(), shapes, &mut text.as_bytes(), &mut Arena::new()).map_err(|e| e.code);
         assert!(decode(&first).is_ok());
         assert_eq!(decode(&last), too_large, "the window keeps the object while it finds the tag");
@@ -2820,8 +1599,8 @@ mod tests {
         for (name, open, item) in [("strs", "[", r#""a]","#), ("nums", "[", "1.5e1,"), ("tags", "{", r#""a":1,"#)] {
             let t = l.get(name).unwrap();
             for pad in 0..item.len() {
-                let text = format!("{}{open}{}", " ".repeat(pad), item.repeat(super::WINDOW));
-                let text = &text.as_bytes()[..super::WINDOW];
+                let text = format!("{}{open}{}", " ".repeat(pad), item.repeat(WINDOW));
+                let text = &text.as_bytes()[..WINDOW];
                 let want = super::decode(t, text, &mut Arena::new());
                 assert!(want.is_err());
                 let got = super::decode_from(&mut Arena::new(), t, &mut &*text, &mut Arena::new());

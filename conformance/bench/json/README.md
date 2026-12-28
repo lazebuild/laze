@@ -1,6 +1,6 @@
-# JSON codec benchmarks
+# JSON and CBOR codec benchmarks
 
-Inputs for `spec/json.md` benchmarks, run by each library. `workloads.json` lists them in report
+Inputs for the benchmarks of `spec/json.md` and `spec/cbor.md`, run by each library. `workloads.json` lists them in report
 order:
 
 | Field | Meaning |
@@ -21,12 +21,15 @@ canonical, so encoding the decoded value gives the input back.
 
 ## Measure
 
-One op is one pass over a workload's values. Per workload, after a warm-up:
+One op is one pass over a workload's values. A library with a CBOR codec encodes each decoded value in
+the map form and in the array form, and measures both beside the JSON. Per workload and codec, after a
+warm-up:
 
 | Column | Value |
 | --- | --- |
 | bytes | input bytes per op |
 | decode ns/op, MB/s, allocs/op | decode each value with one decoder into one arena, cleared between values |
+| from a source ns/op | the same decode, where the codec reads a source |
 | encode ns/op, MB/s, allocs/op | encode each decoded value with one encoder into one output buffer, cleared between values |
 
 The decoder, encoder, arena and output buffer are reused across ops, so allocs/op counts what the

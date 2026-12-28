@@ -2,8 +2,8 @@
 
 Advice for the author of a library in another language: how to test it, and how to run checks and renders
 fast. The specification in `spec/` says what a port must do, and wins where the two disagree.
-`json-codec.md` is the same kind of guide for JSON, and `api.md` has the rules for names, for writing
-values and for calls.
+`json-codec.md` and `cbor-codec.md` are the same kind of guide for the codecs, and `api.md` has the rules
+for names, for writing values and for calls.
 
 ## Test it
 

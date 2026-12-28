@@ -2,34 +2,12 @@
 mod common;
 
 use laze::json;
-use laze::link::{Refused, Source};
+use laze::link::Refused;
 use common::tree::{self, Value};
+use common::{hex, hexs, str_of, Trickle};
 use laze::view::{Arena, ValidateError, View};
 use laze::formats::layout::NodeKind;
 use laze::{Package, Type};
-
-fn hex(s: &str) -> Vec<u8> {
-    (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect()
-}
-
-fn hexs(b: &[u8]) -> String {
-    b.iter().map(|x| format!("{x:02x}")).collect()
-}
-
-fn str_of<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
-    v.get(key).map(|s| s.as_str().unwrap_or_else(|| panic!("{key} is not a string")))
-}
-
-/// A source that returns one byte for each read, so that every token is cut.
-struct Trickle<'a>(&'a [u8]);
-
-impl Source for Trickle<'_> {
-    fn read(&mut self, buf: &mut [u8]) -> Result<usize, Refused> {
-        let Some((&b, rest)) = self.0.split_first() else { return Ok(0) };
-        (buf[0], self.0) = (b, rest);
-        Ok(1)
-    }
-}
 
 struct Suite {
     root: Package<'static>,
@@ -84,7 +62,7 @@ impl Suite {
         match r {
             Ok(()) => Ok(String::from_utf8(out.split_off(6)).map_err(|e| e.to_string())?),
             Err(e) => {
-                let pointer = json::encode_pointer(&mut work, ty, View { mem: a.as_bytes(), off }, e).unwrap();
+                let pointer = json::encode_pointer(&work, ty, View { mem: a.as_bytes(), off }, e).unwrap();
                 Err(format!("{} {pointer}", e.code))
             }
         }
@@ -185,11 +163,12 @@ impl Suite {
 
 #[test]
 fn suite() {
-    let files = common::suites();
+    let dir = common::dir("json");
+    let files = common::suites(&dir);
     let (mut n, mut fails) = (0, Vec::new());
     for path in &files {
         let doc = tree::parse(&common::read(path)).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-        let (root, types) = common::schema(&doc);
+        let (root, types) = common::schema(&dir, &doc);
         let suite = Suite { root, types };
         let name = path.file_name().unwrap().to_string_lossy();
         for (i, c) in doc.get("cases").and_then(Value::as_array).unwrap().iter().enumerate() {
@@ -260,9 +239,10 @@ fn locate(mut t: Type<'static>, mem: &[u8], mut off: u32, pointer: &str) -> u32 
 #[test]
 fn depth_limits_agree() {
     let mut n = 0;
-    for path in &common::suites() {
+    let dir = common::dir("json");
+    for path in &common::suites(&dir) {
         let doc = tree::parse(&common::read(path)).unwrap();
-        let (root, types) = common::schema(&doc);
+        let (root, types) = common::schema(&dir, &doc);
         let suite = Suite { root, types };
         let cases = doc.get("cases").and_then(Value::as_array).unwrap();
         for (c, next) in cases.iter().zip(&cases[1..]) {

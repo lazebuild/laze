@@ -15,8 +15,9 @@ exclude = ["tests"]
 name = "laze"
 
 [features]
-default = ["compile", "runtime", "json"]
+default = ["compile", "runtime", "json", "cbor"]
 json = []
+cbor = ["json"]
 runtime = ["json"]
 compile = ["runtime", "json"]
 guest = []

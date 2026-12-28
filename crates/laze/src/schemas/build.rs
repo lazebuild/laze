@@ -16,6 +16,7 @@ use super::nodes::{number, Numbered, NONE};
 use super::rules::{check_declarations, check_rules};
 use super::sizes::{check_inhabited, lay_out};
 use super::SCHEMA_PACKAGE;
+use crate::codec::input::Whole;
 use crate::formats::bundle::Compiled as CompiledFile;
 use crate::cel;
 use crate::linked::{line, line_of, split, MAX_PATH};
@@ -725,7 +726,7 @@ fn depth_pointer(doc: Schema<'_>) -> String {
     let mut text = Vec::new();
     json::encode(&mut Arena::new(), meta::TYPE_SCHEMA, doc.0, &mut text).expect("a valid document encodes");
     let level = MAX_DEPTH - MAX_SCHEMA_DEPTH;
-    let e = json::decode_inside(meta::TYPE_SCHEMA, level, json::Whole(&text), &mut Arena::new())
+    let e = json::decode_inside(meta::TYPE_SCHEMA, level, Whole(&text), &mut Arena::new())
         .expect_err("a document too deep for its file is too deep as JSON");
     json::decode_pointer(&text, e).to_string()
 }

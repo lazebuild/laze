@@ -103,8 +103,7 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let [out, count] = &args[..] else { panic!("usage: spec_values <dir> <count>") };
     let (out, count): (&Path, usize) = (out.as_ref(), count.parse().expect("a count"));
-    let suites = common::dir().join("..");
-    let suite = |name: &str| tree::parse(&common::read(&suites.join(name))).expect("a suite");
+    let suite = |name: &str| tree::parse(&common::read(&common::dir(name))).expect("a suite");
     let text = |v: &Value, key: &str| v.get(key).and_then(|s| s.as_str()).expect("a string").to_string();
     let int = |v: &Value, key: &str| v.get(key).and_then(|n| n.as_u64()).expect("a number") as u32;
     let none = |name: &str| Err(format!("no document of {name}"));

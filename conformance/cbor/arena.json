@@ -1,0 +1,17 @@
+{
+  "schema": "../json/schema.json",
+  "cases": [
+    {"type": "vS8", "json": "-1", "map": "20", "array": "20"},
+    {"type": "vF32", "json": "0.1", "map": "fa3dcccccd", "array": "fa3dcccccd"},
+    {"type": "vF32", "json": "\"NaN\"", "map": "fa7fc00000", "array": "fa7fc00000"},
+    {"type": "vF64", "json": "\"NaN\"", "map": "fb7ff8000000000000", "array": "fb7ff8000000000000"},
+    {"type": "opt", "json": "5", "map": "05", "array": "05"},
+    {"type": "en", "json": "\"b\"", "map": "6162", "array": "01"},
+    {"type": "num", "json": "{\"a\":258,\"b\":0.5}", "map": "a261611901026162fb3fe0000000000000", "array": "82190102fb3fe0000000000000"},
+    {"type": "optBox", "json": "7", "map": "07", "array": "07"},
+    {"type": "tup", "json": "[3,\"xy\"]", "map": "8203627879", "array": "8203627879"},
+    {"type": "boxRest", "json": "{\"a.b\":1}", "map": "a163612e6201", "array": "81a163612e6201"},
+    {"type": "strs", "json": "[\"a\",\"bc\"]", "map": "826161626263", "array": "826161626263"},
+    {"type": "num", "json": "{\"a\":1,\"b\":0.5}", "map": "a26161016162fb3fe0000000000000", "array": "8201fb3fe0000000000000"}
+  ]
+}
