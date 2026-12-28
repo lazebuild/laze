@@ -380,7 +380,11 @@ fn cbor() {
     let c = CborClient::new(&x).unwrap();
     let mut sizes = Vec::new();
     for form in [Form::Map, Form::Array] {
-        let res = called(|call| c.encode(list, root(&t), &mem, off, form, call).map(drop)).unwrap();
+        let mut a = Arena::new();
+        let options = a.alloc::<CborEncodeOptions>().unwrap();
+        a.at(options).set_form(form);
+        let options = a.get(options);
+        let res = called(|call| c.encode(list, root(&t), &mem, off, options, call).map(drop)).unwrap();
         let data = result::<EncodeResult>(&res).get().unwrap().bytes();
         sizes.push(data.len());
         let whole = called(|call| c.decode(list, root(&t), data, 64, u32::MAX, call).map(drop)).unwrap();
@@ -390,7 +394,7 @@ fn cbor() {
             assert_eq!((d.off(), d.tail().bytes()), (off, &mem[64..]));
         }
         let mut written = Vec::new();
-        let res = called(|call| c.encode_to(list, root(&t), &mem, off, form, &mut written, call).map(drop)).unwrap();
+        let res = called(|call| c.encode_to(list, root(&t), &mem, off, options, &mut written, call).map(drop)).unwrap();
         result::<EncodeToResult>(&res).get().unwrap();
         assert_eq!(written, data);
     }

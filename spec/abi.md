@@ -278,11 +278,11 @@ or passes `max`, the call fails with `too_large` (`json.md` Errors, `cbor.md` Er
 holds at most `max` bytes of its input at once, or 2^16 if that is more. The pointer of its error is
 empty.
 
-`encode` returns the JSON or the CBOR, and `encodeTo` writes it to a sink. Those of `cbor` take the
-`form`, `map` or `array` (`cbor.md` Forms), and its `decode` and `decodeFrom` take both forms. If
-the value is not valid, an encode fails with the code of the layout error and an empty pointer. An
-error message is at most 2^16 bytes. A longer message, which can quote an argument, is cut at a
-character boundary.
+`encode` returns the JSON or the CBOR, and `encodeTo` writes it to a sink. Those of `cbor` take a
+`cborEncodeOptions`, with the `form`, `map` or `array` (`cbor.md` Forms). Its `decode` and
+`decodeFrom` take both forms. If the value is not valid, an encode fails with the code of the layout
+error and an empty pointer. An error message is at most 2^16 bytes. A longer message, which can quote
+an argument, is cut at a character boundary.
 
 A result and its record take less than 2^28 bytes (Host checks). So what `encode` returns, a
 pointer, and each string of a violation that `check` writes are at most 2^28 - 64 bytes. A call that

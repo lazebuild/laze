@@ -4,7 +4,7 @@ mod common;
 mod counting;
 
 use counting::ALLOCS;
-use laze::cbor::{self, Form};
+use laze::cbor::{self, EncodeOptions, Form};
 use laze::json::{decode, decode_from, encode, encode_to};
 use common::hex;
 use common::tree::{self, Value};
@@ -66,7 +66,7 @@ fn warm_codec_allocates_nothing() {
                 let _ = encode(&mut work, to, v, &mut out);
                 for form in [Form::Map, Form::Array] {
                     out.clear();
-                    if cbor::encode(&mut work, to, v, form, &mut out).is_ok() {
+                    if EncodeOptions::new().form(form).encode(&mut work, to, v, &mut out).is_ok() {
                         again.clear();
                         cbor::decode_from(&mut work, to, &mut &out[..], &mut again).unwrap();
                         again.clear();

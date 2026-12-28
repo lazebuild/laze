@@ -139,17 +139,25 @@ languages. A string comes after its length and is copied whole, and a number is 
 It has the funcs that `laze::json` has:
 
 ```rust
-use laze::cbor::{self, Form};
+use laze::cbor;
 
 let mut data = Vec::new();
-cbor::encode(&mut work, TYPE_REPLY, arena.get(reply).0, Form::Array, &mut data)?;
+cbor::encode(&mut work, TYPE_REPLY, arena.get(reply).0, &mut data)?;
 let offset = cbor::decode(TYPE_REPLY, &data, &mut arena)?;
 ```
 
-You choose the form of each message, and a decoder takes both:
+This is the map form. It names each field, so other CBOR libraries can read it. When both sides have the schema,
+leave the names out with the array form, which is the smallest and the fastest:
 
-- `Form::Map` names each field, for a reader that may not have the schema. Other CBOR libraries can read it.
-- `Form::Array` leaves the names out, for two sides that have the schema. It is the smallest and the fastest.
+```rust
+use laze::cbor::{EncodeOptions, Form};
+
+const COMPACT: EncodeOptions = EncodeOptions::new().form(Form::Array);
+
+COMPACT.encode(&mut work, TYPE_REPLY, arena.get(reply).0, &mut data)?;
+```
+
+A decoder takes both forms.
 
 A small record is 39 bytes in the map form and 18 in the array form. On an Apple M2 it decodes in 98 and 65 ns
 ([benchmarks](https://github.com/lazebuild/laze/blob/main/docs/benchmarks.md)).

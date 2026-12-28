@@ -16,7 +16,7 @@ extern crate alloc;
 use alloc::{format, string::String, string::ToString, vec::Vec};
 use core::alloc::AllocError;
 use core::fmt::{Display, Write};
-use laze::cbor::{self, Form};
+use laze::cbor::{self, EncodeOptions, Form};
 use laze::link::{CallError, Refused, Sink, Source, Values};
 use laze::templates::{At, CompileError, Diagnostic, Error, Mode, Severity};
 use laze::values::{CheckError, Rules, Violation};
@@ -212,21 +212,21 @@ fn decode_json(ty: Type<'_>, text: &[u8], a: &mut Arena) -> Result<u32, Failure<
 #[derive(Clone, Copy)]
 enum Format {
     Json,
-    Cbor(Form),
+    Cbor(EncodeOptions),
 }
 
 impl Format {
     fn encode_to(self, work: &mut Arena, ty: Type<'_>, v: View<'_>, to: &mut dyn Sink) -> Result<(), json::Error> {
         match self {
             Format::Json => json::encode_to(work, ty, v, to),
-            Format::Cbor(form) => cbor::encode_to(work, ty, v, form, to),
+            Format::Cbor(options) => options.encode_to(work, ty, v, to),
         }
     }
 
     fn encode_pointer(self, work: &Arena, ty: Type<'_>, v: View<'_>, e: json::Error) -> Result<String, AllocError> {
         match self {
             Format::Json => json::encode_pointer(work, ty, v, e).map(|p| p.to_string()),
-            Format::Cbor(form) => cbor::encode_pointer(work, ty, v, form, e).map(|p| p.to_string()),
+            Format::Cbor(options) => options.encode_pointer(work, ty, v, e).map(|p| p.to_string()),
         }
     }
 
@@ -685,12 +685,12 @@ impl api::Json for Lib {
     }
 }
 
-impl From<api::Form> for Format {
-    fn from(form: api::Form) -> Format {
-        Format::Cbor(match form {
+impl From<api::CborEncodeOptions<'_>> for Format {
+    fn from(options: api::CborEncodeOptions<'_>) -> Format {
+        Format::Cbor(EncodeOptions::new().form(match options.form() {
             api::Form::Map => Form::Map,
             api::Form::Array => Form::Array,
-        })
+        }))
     }
 }
 
@@ -734,11 +734,11 @@ impl api::Cbor for Lib {
         type_: api::TypeRef<'_>,
         memory: &[u8],
         offset: u32,
-        form: api::Form,
+        options: api::CborEncodeOptions<'_>,
         out: &mut Arena,
         result: view::Ref<api::EncodeResult<'static>>,
     ) -> Result<(), CallError> {
-        encode_to_result(form.into(), schemas, type_, View { mem: memory, off: offset }, out, result)
+        encode_to_result(options.into(), schemas, type_, View { mem: memory, off: offset }, out, result)
     }
 
     fn encode_to(
@@ -747,11 +747,11 @@ impl api::Cbor for Lib {
         type_: api::TypeRef<'_>,
         memory: &[u8],
         offset: u32,
-        form: api::Form,
+        options: api::CborEncodeOptions<'_>,
         data: &mut dyn Sink,
         out: &mut Arena,
         result: view::Ref<api::EncodeToResult<'static>>,
     ) -> Result<(), CallError> {
-        encode_to_sink(form.into(), schemas, type_, View { mem: memory, off: offset }, data, out, result)
+        encode_to_sink(options.into(), schemas, type_, View { mem: memory, off: offset }, data, out, result)
     }
 }

@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use counting::ALLOCS;
-use laze::cbor::{self, Form};
+use laze::cbor::{self, EncodeOptions, Form};
 use laze::json;
 use laze::Type;
 use tree::Value;
@@ -20,10 +20,14 @@ use laze::view::{Arena, View};
 #[derive(Clone, Copy)]
 enum Codec {
     Json,
-    Cbor(Form),
+    Cbor(EncodeOptions),
 }
 
-const CODECS: [(&str, Codec); 3] = [("JSON", Codec::Json), ("CBOR map", Codec::Cbor(Form::Map)), ("CBOR array", Codec::Cbor(Form::Array))];
+const CODECS: [(&str, Codec); 3] = [
+    ("JSON", Codec::Json),
+    ("CBOR map", Codec::Cbor(EncodeOptions::new())),
+    ("CBOR array", Codec::Cbor(EncodeOptions::new().form(Form::Array))),
+];
 
 impl Codec {
     fn decode(self, ty: Type<'_>, data: &[u8], a: &mut Arena) -> u32 {
@@ -45,7 +49,7 @@ impl Codec {
     fn encode(self, work: &mut Arena, ty: Type<'_>, v: View<'_>, out: &mut Vec<u8>) {
         match self {
             Codec::Json => json::encode(work, ty, v, out).unwrap(),
-            Codec::Cbor(form) => cbor::encode(work, ty, v, form, out).unwrap(),
+            Codec::Cbor(options) => options.encode(work, ty, v, out).unwrap(),
         }
     }
 }

@@ -7,8 +7,8 @@ and the way names are found. This guide has only what is different.
 
 ## The two forms
 
-The caller of an encoder gives the form for each call, map or array. The API has no default, and a
-decoder has no option for it. Say in its documentation when to choose each:
+An encoder writes the map form by default, and its options choose the array form. A decoder has no
+option for it. Say in its documentation when to choose each:
 
 | Form | Choose it when | Small record of 4 fields | Decode, encode |
 | --- | --- | --- | --- |
@@ -16,6 +16,9 @@ decoder has no option for it. Say in its documentation when to choose each:
 | array | both sides have the schema | 18 bytes | 65 ns, 54 ns |
 
 The times are of Rust, from `benchmarks.md`.
+
+Give the options as an object or a struct, not as a param for each, so that a new option breaks no
+caller. In a library whose codec is an object that the caller keeps, they are its fields.
 
 ## Shared with the JSON codec
 

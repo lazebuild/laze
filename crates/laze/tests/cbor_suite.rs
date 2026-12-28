@@ -3,7 +3,7 @@ mod common;
 
 use common::tree::{self, Value};
 use common::{hex, hexs, str_of, Trickle};
-use laze::cbor::{self, Error, Form};
+use laze::cbor::{self, EncodeOptions, Error, Form};
 use laze::json;
 use laze::link::Refused;
 use laze::view::{Arena, View};
@@ -32,9 +32,10 @@ fn decode(t: Type<'_>, data: &[u8]) -> Result<(Arena, u32), Error> {
 /// Encodes the value to memory and to a sink. An error is its code and pointer.
 fn encode(t: Type<'_>, v: View<'_>, form: Form) -> Result<String, String> {
     let (mut work, mut out, mut to) = (Arena::new(), b"prefix".to_vec(), Vec::new());
-    let r = cbor::encode(&mut work, t, v, form, &mut out);
-    assert_eq!(cbor::encode_to(&mut work, t, v, form, &mut to), r, "to a sink");
-    let refused = cbor::encode_to(&mut work, t, v, form, &mut |_: &[u8]| Err(Refused));
+    let options = EncodeOptions::new().form(form);
+    let r = options.encode(&mut work, t, v, &mut out);
+    assert_eq!(options.encode_to(&mut work, t, v, &mut to), r, "to a sink");
+    let refused = options.encode_to(&mut work, t, v, &mut |_: &[u8]| Err(Refused));
     match r {
         Ok(()) => {
             assert_eq!(hexs(&to), hexs(&out[6..]), "to a sink");
@@ -43,7 +44,7 @@ fn encode(t: Type<'_>, v: View<'_>, form: Form) -> Result<String, String> {
         }
         Err(e) => {
             assert_eq!(out, b"prefix", "the output after {e}");
-            Err(format!("{} {}", e.code, cbor::encode_pointer(&work, t, v, form, e).unwrap()))
+            Err(format!("{} {}", e.code, options.encode_pointer(&work, t, v, e).unwrap()))
         }
     }
 }

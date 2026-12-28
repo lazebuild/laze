@@ -10,7 +10,7 @@ use core::ffi::c_void;
 use core::{ptr, slice};
 use alloc::sync::Arc;
 
-use laze::cbor::{self, Form};
+use laze::cbor::{self, EncodeOptions, Form};
 use laze::formats::meta;
 use laze::link::{CallError, Refused, Sink, Source, Values};
 use laze::templates::{CompileError, Diagnostic, Error, Mode, Severity};
@@ -502,7 +502,7 @@ unsafe fn encode(
     let mut out = Vec::new();
     let r = format.encode(unsafe { &mut *work }, ty, v, |work| match format {
         Format::Json => json::encode(work, ty, v, &mut out),
-        Format::Cbor(form) => cbor::encode(work, ty, v, form, &mut out),
+        Format::Cbor(options) => options.encode(work, ty, v, &mut out),
     });
     end(r, e, |()| unsafe { to.write(LazeBytes::give(out)) }, codec_failed)
 }
@@ -582,16 +582,27 @@ pub unsafe extern "C" fn laze_encode_to(
 pub const LAZE_CBOR_MAP: u32 = 0;
 pub const LAZE_CBOR_ARRAY: u32 = 1;
 
-/// The format of the CBOR form `form` of `laze.h`, or None with the error in `*e`.
-fn cbor_format(form: u32, e: *mut LazeError) -> Option<Format> {
-    match form {
-        LAZE_CBOR_MAP => Some(Format::Cbor(Form::Map)),
-        LAZE_CBOR_ARRAY => Some(Format::Cbor(Form::Array)),
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct LazeCborEncodeOptions {
+    pub form: u32,
+}
+
+/// CBOR with the options at `options`, or the default ones if it is null. None if they are not
+/// options, with the error in `*e`.
+///
+/// # Safety
+/// `options` is null or points at options.
+unsafe fn cbor_format(options: *const LazeCborEncodeOptions, e: *mut LazeError) -> Option<Format> {
+    let form = match unsafe { options.as_ref() }.map_or(LAZE_CBOR_MAP, |o| o.form) {
+        LAZE_CBOR_MAP => Form::Map,
+        LAZE_CBOR_ARRAY => Form::Array,
         f => {
             call_failed(e, CallError::Failed(format!("a form of 0 or 1, not {f}").into()));
-            None
+            return None;
         }
-    }
+    };
+    Some(Format::Cbor(EncodeOptions::new().form(form)))
 }
 
 #[unsafe(no_mangle)]
@@ -628,12 +639,12 @@ pub unsafe extern "C" fn laze_cbor_encode(
     t: LazeTypeRef,
     memory: LazeBytes,
     offset: u32,
-    form: u32,
+    options: *const LazeCborEncodeOptions,
     work: *mut LazeArena,
     data: *mut LazeBytes,
     e: *mut LazeError,
 ) -> bool {
-    let Some(format) = cbor_format(form, e) else {
+    let Some(format) = (unsafe { cbor_format(options, e) }) else {
         return false;
     };
     unsafe { encode(format, s, t, View { mem: memory.get(), off: offset }, work, data, e) }
@@ -645,13 +656,13 @@ pub unsafe extern "C" fn laze_cbor_encode_to(
     t: LazeTypeRef,
     memory: LazeBytes,
     offset: u32,
-    form: u32,
+    options: *const LazeCborEncodeOptions,
     work: *mut LazeArena,
     write: LazeWrite,
     ctx: *mut c_void,
     e: *mut LazeError,
 ) -> bool {
-    let Some(format) = cbor_format(form, e) else {
+    let Some(format) = (unsafe { cbor_format(options, e) }) else {
         return false;
     };
     unsafe { encode_to(format, s, t, View { mem: memory.get(), off: offset }, work, Write(write, ctx), e) }

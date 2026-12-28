@@ -3,13 +3,12 @@
 //! - [`decode`] reads a message in memory, and [`decode_from`] reads it from a [`Source`].
 //! - [`encode`] appends a message to a `Vec<u8>`, and [`encode_to`] writes it to a [`Sink`].
 //!
-//! The caller of an encode chooses the [`Form`]. In [`Form::Map`] a record is a map with the name of
-//! each field, for a reader that may not have the schema. In [`Form::Array`] it is an array of the
-//! fields in order, which is smaller and faster, for a reader that has the schema. A decode takes
-//! both.
+//! A record is a map with the name of each field, for a reader that may not have the schema. With
+//! [`EncodeOptions`] it can be an array of the fields in order, which is smaller and faster, for a
+//! reader that has the schema. A decode takes both.
 //!
 //! ```
-//! use laze::cbor::{self, Form};
+//! use laze::cbor::{self, EncodeOptions, Form};
 //! use laze::formats::meta::{SchemaRef, TYPE_SCHEMA};
 //! use laze::json;
 //! use laze::view::{Arena, View};
@@ -27,11 +26,12 @@
 //! let pen = View { mem: values.as_bytes(), off };
 //!
 //! let mut map = Vec::new();
-//! cbor::encode(&mut work, item, pen, Form::Map, &mut map)?;
+//! cbor::encode(&mut work, item, pen, &mut map)?;
 //! assert_eq!(map, b"\xa3\x62id\x07\x64name\x63pen\x66active\xf5");
 //!
+//! const COMPACT: EncodeOptions = EncodeOptions::new().form(Form::Array);
 //! let mut array = Vec::new();
-//! cbor::encode(&mut work, item, pen, Form::Array, &mut array)?;
+//! COMPACT.encode(&mut work, item, pen, &mut array)?;
 //! assert_eq!(array, b"\x83\x07\x63pen\xf5");
 //!
 //! let mut again = Arena::new();
@@ -71,15 +71,62 @@ use read::*;
 // Some of the funcs here and in `read` are large and called from many places, so they are inlined
 // for speed only outside Wasm, whose modules are built to be small.
 
-/// How an encode writes a value (`spec/cbor.md` Forms). A message says which it is in, so a decode
+/// How a message holds a value (`spec/cbor.md` Forms). A message says which it is in, so a decode
 /// takes both.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Form {
     /// Records are maps, and cases and flags are names. A reader needs no schema.
+    #[default]
     Map,
     /// Records are arrays, and cases and flags are numbers. It is smaller and faster than
     /// [`Form::Map`], and a reader must have the schema.
     Array,
+}
+
+/// The options of an encode. [`encode`], [`encode_to`] and [`encode_pointer`] use the default ones.
+///
+/// ```
+/// use laze::cbor::{EncodeOptions, Form};
+///
+/// const COMPACT: EncodeOptions = EncodeOptions::new().form(Form::Array);
+/// ```
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EncodeOptions {
+    form: Form,
+}
+
+impl EncodeOptions {
+    /// The default options, whose form is [`Form::Map`].
+    pub const fn new() -> EncodeOptions {
+        EncodeOptions { form: Form::Map }
+    }
+
+    /// Sets the form of the message.
+    pub const fn form(mut self, form: Form) -> EncodeOptions {
+        self.form = form;
+        self
+    }
+
+    /// Encodes as [`encode`] does, with these options.
+    pub fn encode<A: Allocator>(self, work: &mut Arena, ty: Type<'_>, v: View<'_>, data: &mut Vec<u8, A>) -> Result<(), Error> {
+        append(work, data, |out| self.emit(ty, v, out))
+    }
+
+    /// Encodes as [`encode_to`] does, with these options.
+    pub fn encode_to(self, work: &mut Arena, ty: Type<'_>, v: View<'_>, data: &mut dyn Sink) -> Result<(), Error> {
+        write_pieces(work, data, |out| self.emit(ty, v, out))
+    }
+
+    /// The pointer that [`encode_pointer`] gives, for an error of an encode with these options.
+    pub fn encode_pointer(self, work: &Arena, ty: Type<'_>, v: View<'_>, e: Error) -> Result<impl fmt::Display + use<>, AllocError> {
+        let data = written_before(e.offset, work.heap(), |out| self.emit(ty, v, out))?;
+        Ok(fmt::from_fn(move |f| write!(f, "{}", decode_pointer(&data, e))))
+    }
+
+    fn emit(self, ty: Type<'_>, v: View<'_>, out: &mut impl Output) -> Result<(), Error> {
+        let (value, root) = Value::new(ty, v.mem);
+        Emit { v: value, form: self.form, out, frames: &mut Frames::new() }.run(root, v.off)
+    }
 }
 
 /// Decodes the CBOR `data` as a value of `ty` in `arena`, and returns the offset of the value. On
@@ -122,8 +169,8 @@ fn decode_input<I: Input>(ty: Type<'_>, input: I, arena: &mut Arena) -> Result<u
     })
 }
 
-/// Appends the valid value of `ty` at `v` to `data` as CBOR in the form `form`. On failure `data`
-/// stays as it was.
+/// Appends the valid value of `ty` at `v` to `data` as CBOR, in [`Form::Map`]. On failure `data`
+/// stays as it was. [`EncodeOptions::encode`] takes another form.
 ///
 /// A value that no message decodes to, such as one of a trusted type, fails with
 /// [`Code::Unrepresentable`].
@@ -131,8 +178,8 @@ fn decode_input<I: Input>(ty: Type<'_>, input: I, arena: &mut Arena) -> Result<u
 /// It uses `work` only for a list of entries whose keys are not in ascending order, to look for a
 /// repeated key. That takes 4 bytes for each entry, and fails with [`Code::TooLarge`] if `work` has
 /// no room. An encode also fails with [`Code::Refused`] if the allocator of `data` refuses.
-pub fn encode<A: Allocator>(work: &mut Arena, ty: Type<'_>, v: View<'_>, form: Form, data: &mut Vec<u8, A>) -> Result<(), Error> {
-    append(work, data, |out| emit(ty, v, form, out))
+pub fn encode<A: Allocator>(work: &mut Arena, ty: Type<'_>, v: View<'_>, data: &mut Vec<u8, A>) -> Result<(), Error> {
+    EncodeOptions::new().encode(work, ty, v, data)
 }
 
 /// Writes the valid value of `ty` at `v` to `data`, with the result that [`encode`] has. It writes
@@ -140,23 +187,17 @@ pub fn encode<A: Allocator>(work: &mut Arena, ty: Type<'_>, v: View<'_>, form: F
 ///
 /// Fails with [`Code::Refused`] if `data` refuses a write, and with [`Code::TooLarge`] if `work`
 /// has no room for 4 KiB and for what [`encode`] needs.
-pub fn encode_to(work: &mut Arena, ty: Type<'_>, v: View<'_>, form: Form, data: &mut dyn Sink) -> Result<(), Error> {
-    write_pieces(work, data, |out| emit(ty, v, form, out))
+pub fn encode_to(work: &mut Arena, ty: Type<'_>, v: View<'_>, data: &mut dyn Sink) -> Result<(), Error> {
+    EncodeOptions::new().encode_to(work, ty, v, data)
 }
 
-/// The RFC 6901 pointer of `e`, where [`encode`] or [`encode_to`] returned `e` for this value and
-/// form. `e` is not [`Code::Refused`].
+/// The RFC 6901 pointer of `e`, where [`encode`] or [`encode_to`] returned `e` for this value. `e` is
+/// not [`Code::Refused`].
 ///
 /// This encodes the value again up to the error, into a new buffer on the heap of `work`. Fails if
 /// the heap refuses.
-pub fn encode_pointer(work: &Arena, ty: Type<'_>, v: View<'_>, form: Form, e: Error) -> Result<impl fmt::Display + use<>, AllocError> {
-    let data = written_before(e.offset, work.heap(), |out| emit(ty, v, form, out))?;
-    Ok(fmt::from_fn(move |f| write!(f, "{}", decode_pointer(&data, e))))
-}
-
-fn emit(ty: Type<'_>, v: View<'_>, form: Form, out: &mut impl Output) -> Result<(), Error> {
-    let (value, root) = Value::new(ty, v.mem);
-    Emit { v: value, form, out, frames: &mut Frames::new() }.run(root, v.off)
+pub fn encode_pointer(work: &Arena, ty: Type<'_>, v: View<'_>, e: Error) -> Result<impl fmt::Display + use<>, AllocError> {
+    EncodeOptions::new().encode_pointer(work, ty, v, e)
 }
 
 /// The RFC 6901 pointer of `e`, where [`decode`] or [`decode_from`] returned `e` for `data`.
@@ -1392,7 +1433,7 @@ impl<'a, O: Output> Emit<'_, 'a, O> {
 
 #[cfg(all(test, feature = "compile"))]
 mod tests {
-    use super::{decode, decode_from, decode_pointer, encode, encode_pointer, encode_to, Code, Error, Form};
+    use super::{decode, decode_from, decode_pointer, encode, encode_pointer, encode_to, Code, EncodeOptions, Error, Form};
     use crate::codec::input::WINDOW;
     use crate::link::{Refused, Source};
     use crate::schemas::leak_link;
@@ -1428,7 +1469,7 @@ mod tests {
     fn message(t: Type<'_>, text: &str, form: Form) -> Vec<u8> {
         let (mut a, mut out) = (Arena::new(), Vec::new());
         let off = json::decode(t, text.as_bytes(), &mut a).unwrap();
-        encode(&mut Arena::new(), t, View { mem: a.as_bytes(), off }, form, &mut out).unwrap();
+        EncodeOptions::new().form(form).encode(&mut Arena::new(), t, View { mem: a.as_bytes(), off }, &mut out).unwrap();
         out
     }
 
@@ -1546,9 +1587,9 @@ mod tests {
         let off = json::decode(pairs, br#"{"b":1,"a":2}"#, &mut a).unwrap();
         let mem: Vec<u8> = a.as_bytes().iter().map(|&b| if matches!(b, b'a' | b'b') { 0xff } else { b }).collect();
         let v = View { mem: &mem, off };
-        let e = encode(&mut Arena::new(), pairs, v, Form::Map, &mut Vec::new()).unwrap_err();
+        let e = encode(&mut Arena::new(), pairs, v, &mut Vec::new()).unwrap_err();
         assert_eq!(e.code, Code::DuplicateKey);
-        assert_eq!(encode_pointer(&Arena::new(), pairs, v, Form::Map, e).unwrap().to_string(), "/\u{fffd}");
+        assert_eq!(encode_pointer(&Arena::new(), pairs, v, e).unwrap().to_string(), "/\u{fffd}");
     }
 
     #[test]
@@ -1558,7 +1599,7 @@ mod tests {
         let mut a = Arena::new();
         let off = json::decode(pairs, format!("{{{text}}}").as_bytes(), &mut a).unwrap();
         let v = View { mem: a.as_bytes(), off };
-        let encode_to = |max: u32, sink: &mut dyn crate::link::Sink| encode_to(&mut Arena::with_max(RESERVED + max), pairs, v, Form::Map, sink);
+        let encode_to = |max: u32, sink: &mut dyn crate::link::Sink| encode_to(&mut Arena::with_max(RESERVED + max), pairs, v, sink);
         let mut out = Vec::new();
         assert_eq!(encode_to(4095, &mut out), Err(Error::new(Code::TooLarge, 0)));
         assert_eq!(encode_to(4096 + 3999, &mut out), Err(Error::new(Code::TooLarge, 3)), "no room to look for a repeated key");

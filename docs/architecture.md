@@ -261,10 +261,10 @@ length of its message.
 ### JSON and CBOR
 
 `json` and `cbor` have the same funcs over the same types, names and options. JSON is for a reader that
-takes text. CBOR is smaller and faster to read and to write, in one of two forms that the caller of an
-encoder gives (`spec/cbor.md` Forms). The map form names each field, for a reader that may not have the
-schema. The array form has no names, for two sides that have the schema, and is the smallest and the
-fastest. A decoder takes both. `benchmarks.md` has the sizes and times.
+takes text. CBOR is smaller and faster to read and to write, in one of two forms (`spec/cbor.md` Forms).
+The map form is the default. It names each field, for a reader that may not have the schema. The array
+form, which an encoder's options choose, has no names, for two sides that have the schema, and is the
+smallest and the fastest. A decoder takes both. `benchmarks.md` has the sizes and times.
 
 ## Templates and generation
 
@@ -427,7 +427,7 @@ wasmtime host.
 | `templates` | `compile(..., mode, sources, diagnostics)`: a set's program. `generate`: one package's code, to a sink |
 | `values` | `validate`, and `check`, to a sink of violations |
 | `json` | `decode` of bytes and `decodeFrom` a source, `encode` to bytes and `encodeTo` a sink |
-| `cbor` | the same, and an encode takes the form |
+| `cbor` | the same, and an encode takes its options |
 
 A func that names a type takes the schemas it needs as a param, and a `typeRef`: a place in the list
 and the index of a type's node in its layout. No instance holds schemas, and each call keeps nothing after it

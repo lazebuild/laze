@@ -156,10 +156,11 @@ fn cbor() {
         let (a, work) = (laze_arena_new(u32::MAX), laze_arena_new(u32::MAX));
         let (mut at, mut e, mut data) = (0, no_error(), UNSET);
         assert!(laze_decode(s, t, b(BOOK), a, &mut at, &mut e));
-        for form in [LAZE_CBOR_MAP, LAZE_CBOR_ARRAY] {
-            assert!(laze_cbor_encode(s, t, laze_arena_bytes(a), at, form, work, &mut data, &mut e));
+        let mut messages = Vec::new();
+        for options in [ptr::null(), &LazeCborEncodeOptions { form: LAZE_CBOR_MAP }, &LazeCborEncodeOptions { form: LAZE_CBOR_ARRAY }] {
+            assert!(laze_cbor_encode(s, t, laze_arena_bytes(a), at, options, work, &mut data, &mut e));
             let mut out = Vec::<u8>::new();
-            assert!(laze_cbor_encode_to(s, t, laze_arena_bytes(a), at, form, work, append, ptr::addr_of_mut!(out).cast(), &mut e));
+            assert!(laze_cbor_encode_to(s, t, laze_arena_bytes(a), at, options, work, append, ptr::addr_of_mut!(out).cast(), &mut e));
             assert_eq!(out, get(data));
             laze_free(data);
 
@@ -172,10 +173,13 @@ fn cbor() {
             assert!(laze_cbor_decode_from(s, t, bytewise, ptr::addr_of_mut!(rest).cast(), work, copy, &mut to, &mut e));
             assert_eq!((to, get(laze_arena_bytes(copy))), (at, get(laze_arena_bytes(a))));
             laze_arena_free(copy);
+            messages.push(out);
         }
-        assert!(!laze_cbor_encode(s, t, laze_arena_bytes(a), at, 2, work, &mut data, &mut e));
+        assert_eq!(messages[0], messages[1]);
+        assert!(messages[2].len() < messages[1].len());
+        assert!(!laze_cbor_encode(s, t, laze_arena_bytes(a), at, &LazeCborEncodeOptions { form: 2 }, work, &mut data, &mut e));
         assert_eq!(failed(&mut e), ("call_failed".into(), 0, String::new(), "a form of 0 or 1, not 2".into()));
-        assert!(!laze_cbor_encode_to(s, t, laze_arena_bytes(a), at, LAZE_CBOR_MAP, work, refuse, ptr::null_mut(), &mut e));
+        assert!(!laze_cbor_encode_to(s, t, laze_arena_bytes(a), at, ptr::null(), work, refuse, ptr::null_mut(), &mut e));
         assert_eq!(failed(&mut e).0, "refused");
         assert!(!laze_cbor_decode(s, t, b(b"\xa2\x64path\x60\x61x\x01"), a, &mut at, &mut e));
         assert_eq!(failed(&mut e), ("unknown_key".into(), 9, "/x".into(), String::new()));
@@ -428,6 +432,7 @@ fn header() {
         LazeInterfaceRef = "laze_interface_ref" { schema, index }
         LazeLimits = "laze_limits" { steps, bytes, output, depth }
         LazeSpent = "laze_spent" { steps, bytes }
+        LazeCborEncodeOptions = "laze_cbor_encode_options" { form }
         LazeArg = "laze_arg" { kind, offset, bits, bytes, write, put, read, ctx }
         LazeCall = "laze_call" { out, limits, bits, spent, message }
         LazeImplementation = "laze_implementation" { schemas, schema, interface, height, call, ctx }

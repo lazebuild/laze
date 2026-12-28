@@ -75,7 +75,7 @@ version or the program version, so it is a breaking change. The test `built_in_h
 | `laze:html` | `spec/html.json` | `sha256:ccbce519c7736f5585a91f9e9b142f484cedf06ac863fc4a34ab9c3bdd4d1a6c` |
 | `laze:guest` | `spec/info.json` | `sha256:57653a94b22b66fb6f89708e6287cd2bd73b2809db4428574e8e6c788fb6d08c` |
 | `laze:generator` | `crates/laze-cli/src/generator.json` | `sha256:920528d722bde91d23691014af6ec0b676a01cee31ce116a5518497dac393ae5` |
-| `laze:lib` | `crates/laze-lib/lib.json` | `sha256:cd18b7233c7c6fc423e897d7955a8d54b1fd0850708bb0add81bdaca5d8c49ad` |
+| `laze:lib` | `crates/laze-lib/lib.json` | `sha256:d5f72fb0d17d5bf879ff86a66818a4fb03672249ab8fb9eee72dac21b8ece9c0` |
 
 | Version | Value |
 | --- | --- |

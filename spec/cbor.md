@@ -11,7 +11,8 @@ the number that follows.
 
 ## Forms
 
-A value is written in one of two forms, which the caller of an encoder chooses.
+A value is written in one of two forms. An encoder writes the map form, unless its caller chooses the array
+form.
 
 | Form | A record is | Choose it when |
 | --- | --- | --- |
