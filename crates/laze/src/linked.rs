@@ -532,13 +532,6 @@ impl<'a> Type<'a> {
         (t.node().kind() == NodeKind::Trusted).then(|| (t.linked().package(), t.linked().schema.declarations().entries().get(t.index).key().as_str()))
     }
 
-    /// Whether both types have the same layout hash, with references followed.
-    #[cfg(feature = "compile")]
-    pub(crate) fn same(self, other: Type<'_>) -> bool {
-        let (a, b) = (self.deref(), other.deref());
-        a.linked().layout.hashes().get(a.index).bytes() == b.linked().layout.hashes().get(b.index).bytes()
-    }
-
     /// The type that this reference names. None for a data node.
     pub fn base(self) -> Option<Type<'a>> {
         let t = target(&self.schemas, self.ty(), self.layout_node().base()?);

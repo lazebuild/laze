@@ -70,7 +70,7 @@ impl Mode {
             Mode::Text => sink(n).is_some_and(|t| t.node().kind() == Kind::U8),
             Mode::Html => {
                 sink(n).is_some_and(|t| TrustedKind::of(t) == Some(TrustedKind::Html))
-                    && sink(n + 1).is_some_and(|t| t.same(crate::html::TYPE_REPORT))
+                    && sink(n + 1).is_some_and(|t| t == crate::html::TYPE_REPORT)
             }
         };
         (ends && member.type_().get().is_none()).then_some(n)
