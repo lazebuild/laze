@@ -89,10 +89,10 @@
     ? n.substring(0, size(n) - 1)
     : n) + sfx }}{% end %}
 {# An import's alias as a Rust name: r# before a keyword, "_" after a name the module uses
-   otherwise (self, super, crate, a primitive type, view, link). #}
-{% define ralias(a: string) %}{{ a in ["self", "super", "crate", "bool", "char", "str", "u8", "u16",
-    "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64", "i128", "isize", "f32", "f64", "view",
-    "link"]
+   otherwise (self, super, crate, core, rustfmt, a primitive type, view, link). #}
+{% define ralias(a: string) %}{{ a in ["self", "super", "crate", "core", "rustfmt", "bool", "char",
+    "str", "u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64", "i128", "isize",
+    "f32", "f64", "view", "link"]
     ? a + "_"
     : a in ["as", "async", "await", "break", "const", "continue", "dyn", "else", "enum", "extern",
         "false", "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod", "move", "mut",

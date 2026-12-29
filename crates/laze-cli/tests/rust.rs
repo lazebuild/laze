@@ -216,25 +216,34 @@ fn deep_types() {
 
 #[test]
 fn reserved_names() {
-    let doc = br#"{"$schema":"laze:schema","$package":"example:case","$use":{"view":"x:view"},
-        "arena":{"$type":"record","a":"view.some"},"error":{"$type":"record","a":"u8"},"ok":"error"}"#;
-    let docs = [(
-        "x:view".to_string(),
-        br#"{"$schema":"laze:schema","$package":"x:view","some":{"$type":"flags","flags":["a"]}}"#
-            .to_vec(),
-    )];
-    let links = [("x:view".to_string(), "crate::view".to_string())];
+    let doc = br#"{"$schema":"laze:schema","$package":"example:case","$use":{"view":"x:view","core":"x:core","rustfmt":"x:rustfmt"},
+        "arena":{"$type":"record","a":"view.some","b":"core.some"},"error":{"$type":"record","a":"u8"},"ok":"error","sync":"error","n":"error",
+        "t":{"$type":"interface","f":{"$type":"func"}}}"#;
+    let docs = ["x:view", "x:core", "x:rustfmt"].map(|name| {
+        let doc = format!(r#"{{"$schema":"laze:schema","$package":"{name}","some":{{"$type":"flags","flags":["a"]}}}}"#);
+        (name.to_string(), doc.into_bytes())
+    });
+    let links = ["view", "core", "rustfmt"].map(|name| (format!("x:{name}"), format!("crate::{name}")));
     let out = common::generate(doc, &docs, &links, &templates(), &[]).unwrap_or_else(|e| panic!("{e}"));
     for want in [
+        "use crate::core as core_;",
+        "use crate::rustfmt as rustfmt_;",
         "use crate::view as view_;",
         "pub struct Arena, ArenaMut:",
         "pub fn a(self) -> view_::Some_<'a> {",
         "pub struct Error, ErrorMut:",
         "pub type Ok_<'a> = Error<'a>;",
         "pub type OkRef = view::Ref<Ok_<'static>>;",
+        "pub type Sync_<'a> = Error<'a>;",
+        "pub type N_<'a> = Error<'a>;",
+        "pub trait T_: Sync {",
+        "pub struct TClient<'a> {",
     ] {
         assert!(out.main.contains(want), "{want}: {}", out.main);
     }
+    let doc = br#"{"$schema":"laze:schema","$package":"example:case","t":"string"}"#;
+    let out = generate(doc, &templates()).unwrap_or_else(|e| panic!("{e}"));
+    assert!(out.main.contains("pub type T_<'a> = view::Str<'a>;"), "{}", out.main);
 }
 
 #[test]
@@ -261,9 +270,9 @@ fn clippy_allows() {
         (r#"{"$type":"record","len":"u8"}"#, [vec!["len_without_is_empty"], vec![]]),
         (r#"{"$type":"record","news":"u8","isto":"u8"}"#, [vec![], vec![]]),
     ] {
-        let doc = format!(r#"{{"$schema":"laze:schema","$package":"example:case","t":{decl}}}"#);
+        let doc = format!(r#"{{"$schema":"laze:schema","$package":"example:case","x":{decl}}}"#);
         let out = generate(doc.as_bytes(), &templates()).unwrap_or_else(|e| panic!("{decl}: {e}"));
-        let got = ["T", "TMut"].map(|t| {
+        let got = ["X", "XMut"].map(|t| {
             let (before, _) = out.main.split_once(&format!("impl<'a> {t}<'a> {{")).unwrap();
             let allows = before.rsplit("\n\n").next().unwrap().lines();
             allows.map(|l| l.strip_prefix("#[allow(clippy::").unwrap().trim_end_matches(")]")).collect::<Vec<_>>()

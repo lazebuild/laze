@@ -21,15 +21,17 @@
         "typeof", "unsized", "virtual", "yield"]
     ? w + "_"
     : w }}{% end %}
-{# A type name: CamelCase, "_" between words that would run digits together, and "_" after Self and
-   the names of the prelude that a glob import of the module would hide. #}
+{# A type name: CamelCase, "_" between words that would run digits together, and "_" after Self,
+   the names of the prelude that a glob import of the module would hide, and Sync, T and N, which
+   the module uses. #}
 {% define camel(s: string) %}{% let ws = words(s).split("_") %}{% for i, w in ws %}{{ i > 0
     && isdigit(ws[i - 1].substring(size(ws[i - 1]) - 1)) != ""
     && isdigit(w.charAt(0)) != ""
     ? "_"
     : "" }}{{ w.charAt(0).upperAscii() + w.substring(1) }}{% end %}{% end %}
 {% define tname(s: string) %}{{ reserved(camel(s)) }}{% end %}
-{% define reserved(c: string) %}{{ c in ["Self", "Option", "Result", "Ok", "Err", "Some", "None"]
+{% define reserved(c: string) %}{{ c in ["Self", "Option", "Result", "Ok", "Err", "Some", "None",
+    "Sync", "T", "N"]
     ? c + "_"
     : c }}{% end %}
 {# s with each character that changes the direction of text written as its escape, \u{..}. rustc
