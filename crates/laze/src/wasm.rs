@@ -17,7 +17,7 @@ use core::str;
 
 use crate::formats::layout::NodeKind;
 use crate::link::{mismatch, Arg, ArgKind, CallError};
-use crate::view::{Arena, Code, Elem, Error, List, Str, ValidateError, Validator, View};
+use crate::view::{Arena, Elem, List, Str, ValidateError, Validator, View};
 use crate::{Interface, Type, RESERVED};
 
 #[cfg(feature = "guest")]
@@ -170,18 +170,18 @@ pub fn validate_contained(ty: Type<'_>, work: &mut Arena, v: View<'_>) -> Result
 /// `u8`, or the arena of a contained value.
 ///
 /// A value is validated first, with `work` as the work arena. A value that is not contained is
-/// copied into `copy`, which is emptied first. So is a value whose pointers share memory, which
-/// write views can build. The copy holds each shared place once per pointer.
+/// copied into `copy`, which is emptied first.
 ///
-/// Fails with [`CallError::Arena`] if the bytes are [`MAX_LEN`] or more, or if `work` or `copy` has
-/// no room.
+/// Fails with [`CallError::Failed`] if the value is not valid. A value whose pointers share memory,
+/// which write views can build, is not. Fails with [`CallError::Arena`] if the bytes are
+/// [`MAX_LEN`] or more, or if `work` or `copy` has no room.
 pub fn lower<'a>(ty: Type<'_>, arg: &'a Arg<'_>, work: &mut Arena, copy: &'a mut Arena) -> Result<&'a [u8], CallError> {
     let bytes = match *arg {
         Arg::Text(t) if ty.arg_kind() == ArgKind::Text => t.as_bytes(),
         Arg::Bytes(b) if ty.arg_kind() == ArgKind::Bytes => b,
         Arg::Value(v) if ty.arg_kind() == ArgKind::Value => match validate_contained(ty, work, v) {
             Ok(true) => v.mem,
-            Ok(false) | Err(ValidateError::Invalid(Error { code: Code::Overlap, .. })) => {
+            Ok(false) => {
                 copy.clear();
                 ty.copy(v, copy).map_err(|_| CallError::Arena)?;
                 copy.as_bytes()

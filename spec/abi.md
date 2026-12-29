@@ -84,9 +84,9 @@ The bytes need no alignment, and their length bounds every read. `customer` is
 
 A sender finds whether a value is contained in the same pass that validates it. It sends the arena
 of a contained value as it is. It makes a typed copy of any other value in an empty arena, and that
-copy is contained. A value that shares a region (`layout.md` Writing) fails validation with
-`overlap`. The sender copies it too, and the copy shares nothing. So a receiver never gets bytes
-that the sender replaced, or another value of the sender's arena.
+copy is contained. So a receiver never gets bytes that the sender replaced, or another value of the
+sender's arena. An argument or a result that shares a region (`layout.md` Writing) is not valid, so
+the call fails with `overlap`.
 
 ## Module
 
