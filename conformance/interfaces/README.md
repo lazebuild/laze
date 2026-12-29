@@ -21,4 +21,5 @@ of the line, two imports, each code, and heights 15 and 16.
 
 ## Runner
 
-Rust runs it in `crates/laze/tests/interface_suite.rs`.
+Rust runs it in `crates/laze/tests/interface_suite.rs`. `laze::link::bind` runs `bind.json`, except
+the height of 16, which only `laze::templates::Instance::new` refuses.

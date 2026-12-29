@@ -1,4 +1,4 @@
-use crate::link::{bind, Arg, ArgKind, BindError, Call, CallError, Implementation, Limit, Need, Refused, Sink, Values};
+use crate::link::{bind, Arg, ArgKind, BindCode, BindError, Call, CallError, Implementation, Limit, Need, Refused, Sink, Values, MAX_HEIGHT};
 use crate::machine::{self, host::{global, Answer, Gives}, read, Bound, Bundles, Exit, LoadError, Machine, Run, Slot, Start, Stop, VERSION};
 use crate::formats::program::{Escaper, Opcode, Program};
 use crate::formats::layout::NodeKind as Kind;
@@ -225,7 +225,8 @@ impl<'b> Set<'b> {
 /// Why [`Instance::new`] failed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum InstanceError {
-    /// The implementations do not match the interfaces that the set imports.
+    /// The implementations do not match the interfaces that the set imports, or one is too high for
+    /// an instance above it.
     Bind(BindError),
     /// A value member could not be read, or its value is not valid. Holds the name of the member,
     /// such as `site.name`, and the error.
@@ -273,6 +274,10 @@ impl<'s> Instance<'s> {
         let hosts: Vec<(u32, usize)> = p.hosts().iter().map(|h| (h.import(), push(&mut members[h.import() as usize], h.member()))).collect();
         let needs: Vec<Need> = (0..p.imports().len()).map(|k| Need { interface: set.import(k), members: &members[k as usize] }).collect();
         let bound = bind(&needs, implementations).map_err(InstanceError::Bind)?;
+        if let Some(k) = bound.iter().position(|b| b.implementation.height() >= MAX_HEIGHT) {
+            let i = needs[k].interface;
+            return Err(InstanceError::Bind(BindError { code: BindCode::InstanceHeight, package: i.package().into(), interface: i.name().into(), member: None }));
+        }
         let height = 1 + bound.iter().map(|b| b.implementation.height()).max().unwrap_or(0);
         let callees = hosts
             .iter()

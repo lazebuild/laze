@@ -4,9 +4,12 @@ mod common;
 use std::path::Path;
 
 use common::loader::{leak, package_of};
+use common::sets;
 use common::tree::{self, Value};
 use laze::link::{bind, Arg, Call, CallError, Implementation, Need};
+use laze::templates::Instance;
 use laze::view::{Arena, Elem, List, Str, View};
+use laze::wasm::info::{InfoClient, INTERFACE_INFO};
 use laze::{Interface, Package};
 
 fn suite(name: &str) -> (std::path::PathBuf, Value) {
@@ -127,9 +130,25 @@ fn bind_suite() {
                 let member = want.get("member").and_then(Value::as_str);
                 assert_eq!(got, (str_of(want, "code"), str_of(want, "package"), str_of(want, "interface"), member), "{name}");
             }
+            // `instance_height` tests the height, which is of an instance and not of a binding.
+            (Ok(_), Some(want)) if str_of(want, "code") == "instance_height" => {}
             (got, _) => panic!("{name}: got {:?}", got.map(|b| b.len())),
         }
     }
+}
+
+#[test]
+fn instance_height() {
+    let case = r#"{"$schema": "laze:schema", "$package": "example:case", "t": "u8"}"#;
+    let l = sets::package(case, r#""h": {"$type": "interface", "f": {"$type": "func", "result": "u32"}}"#, &["h"], &sets::main_of("string"));
+    let set = sets::set(l, &[("main.tmpl", "{% define main %}{{ h.f() }}{% end %}")]).unwrap();
+    let interface = l.interface("h").unwrap();
+    for (height, want) in [(0, Ok(1)), (15, Ok(16)), (16, Err("instance_height: example:set h".to_string())), (u32::MAX, Err("instance_height: example:set h".to_string()))] {
+        let got = Instance::new(set, &[&Stub { interface, height }]).map(|i| i.export("page").unwrap().height()).map_err(|e| e.to_string());
+        assert_eq!(got, want, "above an implementation of height {height}");
+    }
+    let highest = Stub { interface: INTERFACE_INFO, height: 16 };
+    assert!(InfoClient::new(&highest).is_ok(), "a client is not an instance");
 }
 
 const CATALOG: &str = r#"{"$schema": "laze:schema", "$package": "example:catalog", "$use": {"html": "laze:html"},
