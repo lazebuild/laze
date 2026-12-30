@@ -1,10 +1,10 @@
 {
- "schema": "{\"$schema\":\"laze:schema\",\"$package\":\"example:abi\",\"point\":{\"$type\":\"record\",\"x\":\"s32\",\"on\":\"bool\"},\"ports\":{\"$type\":\"interface\",\"say\":{\"$type\":\"func\",\"params\":{\"text\":\"string\",\"to\":{\"$type\":\"sink\",\"of\":\"u8\"}}},\"copy\":{\"$type\":\"func\",\"params\":{\"from\":{\"$type\":\"source\",\"of\":\"u8\"},\"to\":{\"$type\":\"sink\",\"of\":\"u8\"}},\"result\":\"u32\"},\"points\":{\"$type\":\"func\",\"params\":{\"to\":{\"$type\":\"sink\",\"of\":\"point\"}}},\"relay\":{\"$type\":\"func\",\"params\":{\"text\":\"string\",\"to\":{\"$type\":\"sink\",\"of\":\"u8\"}}},\"seven\":{\"$type\":\"func\",\"result\":\"u32\"}}}",
+ "schema": "{\"$schema\":\"laze:schema\",\"$package\":\"example:abi\",\"point\":{\"$type\":\"record\",\"x\":\"s32\",\"on\":\"bool\"},\"ports\":{\"$type\":\"interface\",\"say\":{\"$type\":\"func\",\"params\":{\"text\":\"string\",\"to\":{\"$type\":\"sink\",\"of\":\"u8\"}}},\"copy\":{\"$type\":\"func\",\"params\":{\"from\":{\"$type\":\"source\",\"of\":\"u8\"},\"to\":{\"$type\":\"sink\",\"of\":\"u8\"}},\"result\":\"u32\"},\"points\":{\"$type\":\"func\",\"params\":{\"to\":{\"$type\":\"sink\",\"of\":\"point\"},\"also\":{\"$type\":\"sink\",\"of\":\"point\"}}},\"relay\":{\"$type\":\"func\",\"params\":{\"text\":\"string\",\"to\":{\"$type\":\"sink\",\"of\":\"u8\"}}},\"seven\":{\"$type\":\"func\",\"result\":\"u32\"}}}",
  "interface": "ports",
  "cases": [
   {
    "name": "a sink takes each write",
-   "wat": "(module\n  (import \"wasi_snapshot_preview1\" \"fd_write\" (func $fd_write (param i32 i32 i32 i32) (result i32)))\n  (import \"wasi_snapshot_preview1\" \"fd_read\" (func $fd_read (param i32 i32 i32 i32) (result i32)))\n  (import \"example:abi/ports\" \"say\" (func $say (param i32 i32 i32)))\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/ports#say\") (param $p i32) (param $n i32) (param $to i32)\n    (i32.store (i32.const 16) (local.get $p))\n    (i32.store (i32.const 20) (local.get $n))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24))))\n  (func (export \"example:abi/ports#copy\") (param $from i32) (param $to i32) (result i32)\n    (local $total i32) (local $n i32)\n    (i32.store (i32.const 16) (i32.const 64))\n    (block $done\n      (loop $more\n        (i32.store (i32.const 20) (i32.const 4))\n        (br_if $done (call $fd_read (local.get $from) (i32.const 16) (i32.const 1) (i32.const 24)))\n        (local.set $n (i32.load (i32.const 24)))\n        (br_if $done (i32.eqz (local.get $n)))\n        (i32.store (i32.const 20) (local.get $n))\n        (br_if $done (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 28)))\n        (local.set $total (i32.add (local.get $total) (local.get $n)))\n        (br $more)))\n    (local.get $total))\n  (func (export \"example:abi/ports#points\") (param $to i32)\n    (i32.store (i32.const 16) (i32.const 256))\n    (i32.store (i32.const 20) (i32.const 10))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24)))\n    (i32.store (i32.const 16) (i32.const 266))\n    (i32.store (i32.const 20) (i32.const 22))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24))))\n  (data (i32.const 256) \"\\10\\00\\00\\00\\00\\00\\00\\00\\01\\00\\00\\00\\01\\00\\00\\00\")\n  (data (i32.const 272) \"\\10\\00\\00\\00\\00\\00\\00\\00\\fe\\ff\\ff\\ff\\00\\00\\00\\00\")\n  (func (export \"example:abi/ports#relay\") (param $p i32) (param $n i32) (param $to i32)\n    (call $say (local.get $p) (local.get $n) (local.get $to)))\n  (func (export \"example:abi/ports#seven\") (result i32) (i32.const 7))\n)",
+   "wat": "(module\n  (import \"wasi_snapshot_preview1\" \"fd_write\" (func $fd_write (param i32 i32 i32 i32) (result i32)))\n  (import \"wasi_snapshot_preview1\" \"fd_read\" (func $fd_read (param i32 i32 i32 i32) (result i32)))\n  (import \"example:abi/ports\" \"say\" (func $say (param i32 i32 i32)))\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/ports#say\") (param $p i32) (param $n i32) (param $to i32)\n    (i32.store (i32.const 16) (local.get $p))\n    (i32.store (i32.const 20) (local.get $n))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24))))\n  (func (export \"example:abi/ports#copy\") (param $from i32) (param $to i32) (result i32)\n    (local $total i32) (local $n i32)\n    (i32.store (i32.const 16) (i32.const 64))\n    (block $done\n      (loop $more\n        (i32.store (i32.const 20) (i32.const 4))\n        (br_if $done (call $fd_read (local.get $from) (i32.const 16) (i32.const 1) (i32.const 24)))\n        (local.set $n (i32.load (i32.const 24)))\n        (br_if $done (i32.eqz (local.get $n)))\n        (i32.store (i32.const 20) (local.get $n))\n        (br_if $done (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 28)))\n        (local.set $total (i32.add (local.get $total) (local.get $n)))\n        (br $more)))\n    (local.get $total))\n  (func (export \"example:abi/ports#points\") (param $to i32) (param $also i32)\n    (i32.store (i32.const 16) (i32.const 256))\n    (i32.store (i32.const 20) (i32.const 10))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24)))\n    (i32.store (i32.const 16) (i32.const 266))\n    (i32.store (i32.const 20) (i32.const 22))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24))))\n  (data (i32.const 256) \"\\10\\00\\00\\00\\00\\00\\00\\00\\01\\00\\00\\00\\01\\00\\00\\00\")\n  (data (i32.const 272) \"\\10\\00\\00\\00\\00\\00\\00\\00\\fe\\ff\\ff\\ff\\00\\00\\00\\00\")\n  (func (export \"example:abi/ports#relay\") (param $p i32) (param $n i32) (param $to i32)\n    (call $say (local.get $p) (local.get $n) (local.get $to)))\n  (func (export \"example:abi/ports#seven\") (result i32) (i32.const 7))\n)",
    "info": [
     {
      "name": "example:abi/ports#say",
@@ -55,7 +55,7 @@
   },
   {
    "name": "a source gives its pieces, and the guest reads one in parts",
-   "wat": "(module\n  (import \"wasi_snapshot_preview1\" \"fd_write\" (func $fd_write (param i32 i32 i32 i32) (result i32)))\n  (import \"wasi_snapshot_preview1\" \"fd_read\" (func $fd_read (param i32 i32 i32 i32) (result i32)))\n  (import \"example:abi/ports\" \"say\" (func $say (param i32 i32 i32)))\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/ports#say\") (param $p i32) (param $n i32) (param $to i32)\n    (i32.store (i32.const 16) (local.get $p))\n    (i32.store (i32.const 20) (local.get $n))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24))))\n  (func (export \"example:abi/ports#copy\") (param $from i32) (param $to i32) (result i32)\n    (local $total i32) (local $n i32)\n    (i32.store (i32.const 16) (i32.const 64))\n    (block $done\n      (loop $more\n        (i32.store (i32.const 20) (i32.const 4))\n        (br_if $done (call $fd_read (local.get $from) (i32.const 16) (i32.const 1) (i32.const 24)))\n        (local.set $n (i32.load (i32.const 24)))\n        (br_if $done (i32.eqz (local.get $n)))\n        (i32.store (i32.const 20) (local.get $n))\n        (br_if $done (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 28)))\n        (local.set $total (i32.add (local.get $total) (local.get $n)))\n        (br $more)))\n    (local.get $total))\n  (func (export \"example:abi/ports#points\") (param $to i32)\n    (i32.store (i32.const 16) (i32.const 256))\n    (i32.store (i32.const 20) (i32.const 10))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24)))\n    (i32.store (i32.const 16) (i32.const 266))\n    (i32.store (i32.const 20) (i32.const 22))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24))))\n  (data (i32.const 256) \"\\10\\00\\00\\00\\00\\00\\00\\00\\01\\00\\00\\00\\01\\00\\00\\00\")\n  (data (i32.const 272) \"\\10\\00\\00\\00\\00\\00\\00\\00\\fe\\ff\\ff\\ff\\00\\00\\00\\00\")\n  (func (export \"example:abi/ports#relay\") (param $p i32) (param $n i32) (param $to i32)\n    (call $say (local.get $p) (local.get $n) (local.get $to)))\n  (func (export \"example:abi/ports#seven\") (result i32) (i32.const 7))\n)",
+   "wat": "(module\n  (import \"wasi_snapshot_preview1\" \"fd_write\" (func $fd_write (param i32 i32 i32 i32) (result i32)))\n  (import \"wasi_snapshot_preview1\" \"fd_read\" (func $fd_read (param i32 i32 i32 i32) (result i32)))\n  (import \"example:abi/ports\" \"say\" (func $say (param i32 i32 i32)))\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/ports#say\") (param $p i32) (param $n i32) (param $to i32)\n    (i32.store (i32.const 16) (local.get $p))\n    (i32.store (i32.const 20) (local.get $n))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24))))\n  (func (export \"example:abi/ports#copy\") (param $from i32) (param $to i32) (result i32)\n    (local $total i32) (local $n i32)\n    (i32.store (i32.const 16) (i32.const 64))\n    (block $done\n      (loop $more\n        (i32.store (i32.const 20) (i32.const 4))\n        (br_if $done (call $fd_read (local.get $from) (i32.const 16) (i32.const 1) (i32.const 24)))\n        (local.set $n (i32.load (i32.const 24)))\n        (br_if $done (i32.eqz (local.get $n)))\n        (i32.store (i32.const 20) (local.get $n))\n        (br_if $done (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 28)))\n        (local.set $total (i32.add (local.get $total) (local.get $n)))\n        (br $more)))\n    (local.get $total))\n  (func (export \"example:abi/ports#points\") (param $to i32) (param $also i32)\n    (i32.store (i32.const 16) (i32.const 256))\n    (i32.store (i32.const 20) (i32.const 10))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24)))\n    (i32.store (i32.const 16) (i32.const 266))\n    (i32.store (i32.const 20) (i32.const 22))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24))))\n  (data (i32.const 256) \"\\10\\00\\00\\00\\00\\00\\00\\00\\01\\00\\00\\00\\01\\00\\00\\00\")\n  (data (i32.const 272) \"\\10\\00\\00\\00\\00\\00\\00\\00\\fe\\ff\\ff\\ff\\00\\00\\00\\00\")\n  (func (export \"example:abi/ports#relay\") (param $p i32) (param $n i32) (param $to i32)\n    (call $say (local.get $p) (local.get $n) (local.get $to)))\n  (func (export \"example:abi/ports#seven\") (result i32) (i32.const 7))\n)",
    "info": [
     {
      "name": "example:abi/ports#say",
@@ -113,7 +113,7 @@
   },
   {
    "name": "a sink of values takes each whole value, however the writes split it",
-   "wat": "(module\n  (import \"wasi_snapshot_preview1\" \"fd_write\" (func $fd_write (param i32 i32 i32 i32) (result i32)))\n  (import \"wasi_snapshot_preview1\" \"fd_read\" (func $fd_read (param i32 i32 i32 i32) (result i32)))\n  (import \"example:abi/ports\" \"say\" (func $say (param i32 i32 i32)))\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/ports#say\") (param $p i32) (param $n i32) (param $to i32)\n    (i32.store (i32.const 16) (local.get $p))\n    (i32.store (i32.const 20) (local.get $n))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24))))\n  (func (export \"example:abi/ports#copy\") (param $from i32) (param $to i32) (result i32)\n    (local $total i32) (local $n i32)\n    (i32.store (i32.const 16) (i32.const 64))\n    (block $done\n      (loop $more\n        (i32.store (i32.const 20) (i32.const 4))\n        (br_if $done (call $fd_read (local.get $from) (i32.const 16) (i32.const 1) (i32.const 24)))\n        (local.set $n (i32.load (i32.const 24)))\n        (br_if $done (i32.eqz (local.get $n)))\n        (i32.store (i32.const 20) (local.get $n))\n        (br_if $done (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 28)))\n        (local.set $total (i32.add (local.get $total) (local.get $n)))\n        (br $more)))\n    (local.get $total))\n  (func (export \"example:abi/ports#points\") (param $to i32)\n    (i32.store (i32.const 16) (i32.const 256))\n    (i32.store (i32.const 20) (i32.const 10))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24)))\n    (i32.store (i32.const 16) (i32.const 266))\n    (i32.store (i32.const 20) (i32.const 22))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24))))\n  (data (i32.const 256) \"\\10\\00\\00\\00\\00\\00\\00\\00\\01\\00\\00\\00\\01\\00\\00\\00\")\n  (data (i32.const 272) \"\\10\\00\\00\\00\\00\\00\\00\\00\\fe\\ff\\ff\\ff\\00\\00\\00\\00\")\n  (func (export \"example:abi/ports#relay\") (param $p i32) (param $n i32) (param $to i32)\n    (call $say (local.get $p) (local.get $n) (local.get $to)))\n  (func (export \"example:abi/ports#seven\") (result i32) (i32.const 7))\n)",
+   "wat": "(module\n  (import \"wasi_snapshot_preview1\" \"fd_write\" (func $fd_write (param i32 i32 i32 i32) (result i32)))\n  (import \"wasi_snapshot_preview1\" \"fd_read\" (func $fd_read (param i32 i32 i32 i32) (result i32)))\n  (import \"example:abi/ports\" \"say\" (func $say (param i32 i32 i32)))\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/ports#say\") (param $p i32) (param $n i32) (param $to i32)\n    (i32.store (i32.const 16) (local.get $p))\n    (i32.store (i32.const 20) (local.get $n))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24))))\n  (func (export \"example:abi/ports#copy\") (param $from i32) (param $to i32) (result i32)\n    (local $total i32) (local $n i32)\n    (i32.store (i32.const 16) (i32.const 64))\n    (block $done\n      (loop $more\n        (i32.store (i32.const 20) (i32.const 4))\n        (br_if $done (call $fd_read (local.get $from) (i32.const 16) (i32.const 1) (i32.const 24)))\n        (local.set $n (i32.load (i32.const 24)))\n        (br_if $done (i32.eqz (local.get $n)))\n        (i32.store (i32.const 20) (local.get $n))\n        (br_if $done (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 28)))\n        (local.set $total (i32.add (local.get $total) (local.get $n)))\n        (br $more)))\n    (local.get $total))\n  (func (export \"example:abi/ports#points\") (param $to i32) (param $also i32)\n    (i32.store (i32.const 16) (i32.const 256))\n    (i32.store (i32.const 20) (i32.const 10))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24)))\n    (i32.store (i32.const 16) (i32.const 266))\n    (i32.store (i32.const 20) (i32.const 22))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24))))\n  (data (i32.const 256) \"\\10\\00\\00\\00\\00\\00\\00\\00\\01\\00\\00\\00\\01\\00\\00\\00\")\n  (data (i32.const 272) \"\\10\\00\\00\\00\\00\\00\\00\\00\\fe\\ff\\ff\\ff\\00\\00\\00\\00\")\n  (func (export \"example:abi/ports#relay\") (param $p i32) (param $n i32) (param $to i32)\n    (call $say (local.get $p) (local.get $n) (local.get $to)))\n  (func (export \"example:abi/ports#seven\") (result i32) (i32.const 7))\n)",
    "info": [
     {
      "name": "example:abi/ports#say",
@@ -153,11 +153,73 @@
      "args": [
       {
        "values": true
+      },
+      {
+       "values": true
       }
      ],
      "written": [
       [
        "{\"x\":1,\"on\":true}",
+       "{\"x\":-2,\"on\":false}"
+      ],
+      []
+     ]
+    }
+   ]
+  },
+  {
+   "name": "two sinks of values take the values that are written to each, in whatever order the parts come",
+   "wat": "(module\n  (import \"wasi_snapshot_preview1\" \"fd_write\" (func $fd_write (param i32 i32 i32 i32) (result i32)))\n  (import \"wasi_snapshot_preview1\" \"fd_read\" (func $fd_read (param i32 i32 i32 i32) (result i32)))\n  (import \"example:abi/ports\" \"say\" (func $say (param i32 i32 i32)))\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/ports#say\") (param $p i32) (param $n i32) (param $to i32)\n    (i32.store (i32.const 16) (local.get $p))\n    (i32.store (i32.const 20) (local.get $n))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24))))\n  (func (export \"example:abi/ports#copy\") (param $from i32) (param $to i32) (result i32)\n    (local $total i32) (local $n i32)\n    (i32.store (i32.const 16) (i32.const 64))\n    (block $done\n      (loop $more\n        (i32.store (i32.const 20) (i32.const 4))\n        (br_if $done (call $fd_read (local.get $from) (i32.const 16) (i32.const 1) (i32.const 24)))\n        (local.set $n (i32.load (i32.const 24)))\n        (br_if $done (i32.eqz (local.get $n)))\n        (i32.store (i32.const 20) (local.get $n))\n        (br_if $done (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 28)))\n        (local.set $total (i32.add (local.get $total) (local.get $n)))\n        (br $more)))\n    (local.get $total))\n  (func (export \"example:abi/ports#points\") (param $to i32) (param $also i32)\n    (i32.store (i32.const 16) (i32.const 256))\n    (i32.store (i32.const 20) (i32.const 10))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24)))\n    (i32.store (i32.const 16) (i32.const 272))\n    (i32.store (i32.const 20) (i32.const 12))\n    (drop (call $fd_write (local.get $also) (i32.const 16) (i32.const 1) (i32.const 24)))\n    (i32.store (i32.const 16) (i32.const 266))\n    (i32.store (i32.const 20) (i32.const 6))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24)))\n    (i32.store (i32.const 16) (i32.const 284))\n    (i32.store (i32.const 20) (i32.const 4))\n    (drop (call $fd_write (local.get $also) (i32.const 16) (i32.const 1) (i32.const 24))))\n  (data (i32.const 256) \"\\10\\00\\00\\00\\00\\00\\00\\00\\01\\00\\00\\00\\01\\00\\00\\00\")\n  (data (i32.const 272) \"\\10\\00\\00\\00\\00\\00\\00\\00\\fe\\ff\\ff\\ff\\00\\00\\00\\00\")\n  (func (export \"example:abi/ports#relay\") (param $p i32) (param $n i32) (param $to i32)\n    (call $say (local.get $p) (local.get $n) (local.get $to)))\n  (func (export \"example:abi/ports#seven\") (result i32) (i32.const 7))\n)",
+   "info": [
+    {
+     "name": "example:abi/ports#say",
+     "import": false,
+     "hash": "say"
+    },
+    {
+     "name": "example:abi/ports#copy",
+     "import": false,
+     "hash": "copy"
+    },
+    {
+     "name": "example:abi/ports#points",
+     "import": false,
+     "hash": "points"
+    },
+    {
+     "name": "example:abi/ports#relay",
+     "import": false,
+     "hash": "relay"
+    },
+    {
+     "name": "example:abi/ports#seven",
+     "import": false,
+     "hash": "seven"
+    },
+    {
+     "name": "example:abi/ports#say",
+     "import": true,
+     "hash": "say"
+    }
+   ],
+   "host": true,
+   "calls": [
+    {
+     "member": "points",
+     "args": [
+      {
+       "values": true
+      },
+      {
+       "values": true
+      }
+     ],
+     "written": [
+      [
+       "{\"x\":1,\"on\":true}"
+      ],
+      [
        "{\"x\":-2,\"on\":false}"
       ]
      ]
@@ -166,7 +228,7 @@
   },
   {
    "name": "a refused write fails the call, and the next call runs",
-   "wat": "(module\n  (import \"wasi_snapshot_preview1\" \"fd_write\" (func $fd_write (param i32 i32 i32 i32) (result i32)))\n  (import \"wasi_snapshot_preview1\" \"fd_read\" (func $fd_read (param i32 i32 i32 i32) (result i32)))\n  (import \"example:abi/ports\" \"say\" (func $say (param i32 i32 i32)))\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/ports#say\") (param $p i32) (param $n i32) (param $to i32)\n    (i32.store (i32.const 16) (local.get $p))\n    (i32.store (i32.const 20) (local.get $n))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24))))\n  (func (export \"example:abi/ports#copy\") (param $from i32) (param $to i32) (result i32)\n    (local $total i32) (local $n i32)\n    (i32.store (i32.const 16) (i32.const 64))\n    (block $done\n      (loop $more\n        (i32.store (i32.const 20) (i32.const 4))\n        (br_if $done (call $fd_read (local.get $from) (i32.const 16) (i32.const 1) (i32.const 24)))\n        (local.set $n (i32.load (i32.const 24)))\n        (br_if $done (i32.eqz (local.get $n)))\n        (i32.store (i32.const 20) (local.get $n))\n        (br_if $done (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 28)))\n        (local.set $total (i32.add (local.get $total) (local.get $n)))\n        (br $more)))\n    (local.get $total))\n  (func (export \"example:abi/ports#points\") (param $to i32)\n    (i32.store (i32.const 16) (i32.const 256))\n    (i32.store (i32.const 20) (i32.const 10))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24)))\n    (i32.store (i32.const 16) (i32.const 266))\n    (i32.store (i32.const 20) (i32.const 22))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24))))\n  (data (i32.const 256) \"\\10\\00\\00\\00\\00\\00\\00\\00\\01\\00\\00\\00\\01\\00\\00\\00\")\n  (data (i32.const 272) \"\\10\\00\\00\\00\\00\\00\\00\\00\\fe\\ff\\ff\\ff\\00\\00\\00\\00\")\n  (func (export \"example:abi/ports#relay\") (param $p i32) (param $n i32) (param $to i32)\n    (call $say (local.get $p) (local.get $n) (local.get $to)))\n  (func (export \"example:abi/ports#seven\") (result i32) (i32.const 7))\n)",
+   "wat": "(module\n  (import \"wasi_snapshot_preview1\" \"fd_write\" (func $fd_write (param i32 i32 i32 i32) (result i32)))\n  (import \"wasi_snapshot_preview1\" \"fd_read\" (func $fd_read (param i32 i32 i32 i32) (result i32)))\n  (import \"example:abi/ports\" \"say\" (func $say (param i32 i32 i32)))\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/ports#say\") (param $p i32) (param $n i32) (param $to i32)\n    (i32.store (i32.const 16) (local.get $p))\n    (i32.store (i32.const 20) (local.get $n))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24))))\n  (func (export \"example:abi/ports#copy\") (param $from i32) (param $to i32) (result i32)\n    (local $total i32) (local $n i32)\n    (i32.store (i32.const 16) (i32.const 64))\n    (block $done\n      (loop $more\n        (i32.store (i32.const 20) (i32.const 4))\n        (br_if $done (call $fd_read (local.get $from) (i32.const 16) (i32.const 1) (i32.const 24)))\n        (local.set $n (i32.load (i32.const 24)))\n        (br_if $done (i32.eqz (local.get $n)))\n        (i32.store (i32.const 20) (local.get $n))\n        (br_if $done (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 28)))\n        (local.set $total (i32.add (local.get $total) (local.get $n)))\n        (br $more)))\n    (local.get $total))\n  (func (export \"example:abi/ports#points\") (param $to i32) (param $also i32)\n    (i32.store (i32.const 16) (i32.const 256))\n    (i32.store (i32.const 20) (i32.const 10))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24)))\n    (i32.store (i32.const 16) (i32.const 266))\n    (i32.store (i32.const 20) (i32.const 22))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24))))\n  (data (i32.const 256) \"\\10\\00\\00\\00\\00\\00\\00\\00\\01\\00\\00\\00\\01\\00\\00\\00\")\n  (data (i32.const 272) \"\\10\\00\\00\\00\\00\\00\\00\\00\\fe\\ff\\ff\\ff\\00\\00\\00\\00\")\n  (func (export \"example:abi/ports#relay\") (param $p i32) (param $n i32) (param $to i32)\n    (call $say (local.get $p) (local.get $n) (local.get $to)))\n  (func (export \"example:abi/ports#seven\") (result i32) (i32.const 7))\n)",
    "info": [
     {
      "name": "example:abi/ports#say",
@@ -245,7 +307,7 @@
   },
   {
    "name": "a guest passes its sink to an import",
-   "wat": "(module\n  (import \"wasi_snapshot_preview1\" \"fd_write\" (func $fd_write (param i32 i32 i32 i32) (result i32)))\n  (import \"wasi_snapshot_preview1\" \"fd_read\" (func $fd_read (param i32 i32 i32 i32) (result i32)))\n  (import \"example:abi/ports\" \"say\" (func $say (param i32 i32 i32)))\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/ports#say\") (param $p i32) (param $n i32) (param $to i32)\n    (i32.store (i32.const 16) (local.get $p))\n    (i32.store (i32.const 20) (local.get $n))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24))))\n  (func (export \"example:abi/ports#copy\") (param $from i32) (param $to i32) (result i32)\n    (local $total i32) (local $n i32)\n    (i32.store (i32.const 16) (i32.const 64))\n    (block $done\n      (loop $more\n        (i32.store (i32.const 20) (i32.const 4))\n        (br_if $done (call $fd_read (local.get $from) (i32.const 16) (i32.const 1) (i32.const 24)))\n        (local.set $n (i32.load (i32.const 24)))\n        (br_if $done (i32.eqz (local.get $n)))\n        (i32.store (i32.const 20) (local.get $n))\n        (br_if $done (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 28)))\n        (local.set $total (i32.add (local.get $total) (local.get $n)))\n        (br $more)))\n    (local.get $total))\n  (func (export \"example:abi/ports#points\") (param $to i32)\n    (i32.store (i32.const 16) (i32.const 256))\n    (i32.store (i32.const 20) (i32.const 10))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24)))\n    (i32.store (i32.const 16) (i32.const 266))\n    (i32.store (i32.const 20) (i32.const 22))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24))))\n  (data (i32.const 256) \"\\10\\00\\00\\00\\00\\00\\00\\00\\01\\00\\00\\00\\01\\00\\00\\00\")\n  (data (i32.const 272) \"\\10\\00\\00\\00\\00\\00\\00\\00\\fe\\ff\\ff\\ff\\00\\00\\00\\00\")\n  (func (export \"example:abi/ports#relay\") (param $p i32) (param $n i32) (param $to i32)\n    (call $say (local.get $p) (local.get $n) (local.get $to)))\n  (func (export \"example:abi/ports#seven\") (result i32) (i32.const 7))\n)",
+   "wat": "(module\n  (import \"wasi_snapshot_preview1\" \"fd_write\" (func $fd_write (param i32 i32 i32 i32) (result i32)))\n  (import \"wasi_snapshot_preview1\" \"fd_read\" (func $fd_read (param i32 i32 i32 i32) (result i32)))\n  (import \"example:abi/ports\" \"say\" (func $say (param i32 i32 i32)))\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/ports#say\") (param $p i32) (param $n i32) (param $to i32)\n    (i32.store (i32.const 16) (local.get $p))\n    (i32.store (i32.const 20) (local.get $n))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24))))\n  (func (export \"example:abi/ports#copy\") (param $from i32) (param $to i32) (result i32)\n    (local $total i32) (local $n i32)\n    (i32.store (i32.const 16) (i32.const 64))\n    (block $done\n      (loop $more\n        (i32.store (i32.const 20) (i32.const 4))\n        (br_if $done (call $fd_read (local.get $from) (i32.const 16) (i32.const 1) (i32.const 24)))\n        (local.set $n (i32.load (i32.const 24)))\n        (br_if $done (i32.eqz (local.get $n)))\n        (i32.store (i32.const 20) (local.get $n))\n        (br_if $done (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 28)))\n        (local.set $total (i32.add (local.get $total) (local.get $n)))\n        (br $more)))\n    (local.get $total))\n  (func (export \"example:abi/ports#points\") (param $to i32) (param $also i32)\n    (i32.store (i32.const 16) (i32.const 256))\n    (i32.store (i32.const 20) (i32.const 10))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24)))\n    (i32.store (i32.const 16) (i32.const 266))\n    (i32.store (i32.const 20) (i32.const 22))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24))))\n  (data (i32.const 256) \"\\10\\00\\00\\00\\00\\00\\00\\00\\01\\00\\00\\00\\01\\00\\00\\00\")\n  (data (i32.const 272) \"\\10\\00\\00\\00\\00\\00\\00\\00\\fe\\ff\\ff\\ff\\00\\00\\00\\00\")\n  (func (export \"example:abi/ports#relay\") (param $p i32) (param $n i32) (param $to i32)\n    (call $say (local.get $p) (local.get $n) (local.get $to)))\n  (func (export \"example:abi/ports#seven\") (result i32) (i32.const 7))\n)",
    "info": [
     {
      "name": "example:abi/ports#say",
@@ -306,7 +368,7 @@
   },
   {
    "name": "an fd that the call did not open, or of the other kind, gives EBADF",
-   "wat": "(module\n  (import \"wasi_snapshot_preview1\" \"fd_write\" (func $fd_write (param i32 i32 i32 i32) (result i32)))\n  (import \"wasi_snapshot_preview1\" \"fd_read\" (func $fd_read (param i32 i32 i32 i32) (result i32)))\n  (import \"example:abi/ports\" \"say\" (func $say (param i32 i32 i32)))\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/ports#say\") (param $p i32) (param $n i32) (param $to i32)\n    (i32.store (i32.const 16) (local.get $p))\n    (i32.store (i32.const 20) (local.get $n))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24))))\n  (func (export \"example:abi/ports#copy\") (param $from i32) (param $to i32) (result i32)\n    (i32.store (i32.const 16) (i32.const 64))\n    (i32.store (i32.const 20) (i32.const 1))\n    (i32.add\n      (i32.mul (call $fd_write (i32.add (local.get $to) (i32.const 1)) (i32.const 16) (i32.const 1) (i32.const 24)) (i32.const 100))\n      (call $fd_read (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24))))\n  (func (export \"example:abi/ports#points\") (param $to i32)\n    (i32.store (i32.const 16) (i32.const 256))\n    (i32.store (i32.const 20) (i32.const 10))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24)))\n    (i32.store (i32.const 16) (i32.const 266))\n    (i32.store (i32.const 20) (i32.const 22))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24))))\n  (data (i32.const 256) \"\\10\\00\\00\\00\\00\\00\\00\\00\\01\\00\\00\\00\\01\\00\\00\\00\")\n  (data (i32.const 272) \"\\10\\00\\00\\00\\00\\00\\00\\00\\fe\\ff\\ff\\ff\\00\\00\\00\\00\")\n  (func (export \"example:abi/ports#relay\") (param $p i32) (param $n i32) (param $to i32)\n    (call $say (local.get $p) (local.get $n) (local.get $to)))\n  (func (export \"example:abi/ports#seven\") (result i32) (i32.const 7))\n)",
+   "wat": "(module\n  (import \"wasi_snapshot_preview1\" \"fd_write\" (func $fd_write (param i32 i32 i32 i32) (result i32)))\n  (import \"wasi_snapshot_preview1\" \"fd_read\" (func $fd_read (param i32 i32 i32 i32) (result i32)))\n  (import \"example:abi/ports\" \"say\" (func $say (param i32 i32 i32)))\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/ports#say\") (param $p i32) (param $n i32) (param $to i32)\n    (i32.store (i32.const 16) (local.get $p))\n    (i32.store (i32.const 20) (local.get $n))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24))))\n  (func (export \"example:abi/ports#copy\") (param $from i32) (param $to i32) (result i32)\n    (i32.store (i32.const 16) (i32.const 64))\n    (i32.store (i32.const 20) (i32.const 1))\n    (i32.add\n      (i32.mul (call $fd_write (i32.add (local.get $to) (i32.const 1)) (i32.const 16) (i32.const 1) (i32.const 24)) (i32.const 100))\n      (call $fd_read (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24))))\n  (func (export \"example:abi/ports#points\") (param $to i32) (param $also i32)\n    (i32.store (i32.const 16) (i32.const 256))\n    (i32.store (i32.const 20) (i32.const 10))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24)))\n    (i32.store (i32.const 16) (i32.const 266))\n    (i32.store (i32.const 20) (i32.const 22))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24))))\n  (data (i32.const 256) \"\\10\\00\\00\\00\\00\\00\\00\\00\\01\\00\\00\\00\\01\\00\\00\\00\")\n  (data (i32.const 272) \"\\10\\00\\00\\00\\00\\00\\00\\00\\fe\\ff\\ff\\ff\\00\\00\\00\\00\")\n  (func (export \"example:abi/ports#relay\") (param $p i32) (param $n i32) (param $to i32)\n    (call $say (local.get $p) (local.get $n) (local.get $to)))\n  (func (export \"example:abi/ports#seven\") (result i32) (i32.const 7))\n)",
    "info": [
     {
      "name": "example:abi/ports#say",
@@ -360,7 +422,7 @@
   },
   {
    "name": "the guest's own fds go to the runtime's WASI",
-   "wat": "(module\n  (import \"wasi_snapshot_preview1\" \"fd_write\" (func $fd_write (param i32 i32 i32 i32) (result i32)))\n  (import \"wasi_snapshot_preview1\" \"fd_read\" (func $fd_read (param i32 i32 i32 i32) (result i32)))\n  (import \"example:abi/ports\" \"say\" (func $say (param i32 i32 i32)))\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/ports#say\") (param $p i32) (param $n i32) (param $to i32)\n    (i32.store (i32.const 16) (local.get $p))\n    (i32.store (i32.const 20) (local.get $n))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24))))\n  (func (export \"example:abi/ports#copy\") (param $from i32) (param $to i32) (result i32)\n    (i32.store (i32.const 16) (i32.const 64))\n    (i32.store (i32.const 20) (i32.const 0))\n    (call $fd_write (i32.const 2) (i32.const 16) (i32.const 1) (i32.const 24)))\n  (func (export \"example:abi/ports#points\") (param $to i32)\n    (i32.store (i32.const 16) (i32.const 256))\n    (i32.store (i32.const 20) (i32.const 10))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24)))\n    (i32.store (i32.const 16) (i32.const 266))\n    (i32.store (i32.const 20) (i32.const 22))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24))))\n  (data (i32.const 256) \"\\10\\00\\00\\00\\00\\00\\00\\00\\01\\00\\00\\00\\01\\00\\00\\00\")\n  (data (i32.const 272) \"\\10\\00\\00\\00\\00\\00\\00\\00\\fe\\ff\\ff\\ff\\00\\00\\00\\00\")\n  (func (export \"example:abi/ports#relay\") (param $p i32) (param $n i32) (param $to i32)\n    (call $say (local.get $p) (local.get $n) (local.get $to)))\n  (func (export \"example:abi/ports#seven\") (result i32) (i32.const 7))\n)",
+   "wat": "(module\n  (import \"wasi_snapshot_preview1\" \"fd_write\" (func $fd_write (param i32 i32 i32 i32) (result i32)))\n  (import \"wasi_snapshot_preview1\" \"fd_read\" (func $fd_read (param i32 i32 i32 i32) (result i32)))\n  (import \"example:abi/ports\" \"say\" (func $say (param i32 i32 i32)))\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/ports#say\") (param $p i32) (param $n i32) (param $to i32)\n    (i32.store (i32.const 16) (local.get $p))\n    (i32.store (i32.const 20) (local.get $n))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24))))\n  (func (export \"example:abi/ports#copy\") (param $from i32) (param $to i32) (result i32)\n    (i32.store (i32.const 16) (i32.const 64))\n    (i32.store (i32.const 20) (i32.const 0))\n    (call $fd_write (i32.const 2) (i32.const 16) (i32.const 1) (i32.const 24)))\n  (func (export \"example:abi/ports#points\") (param $to i32) (param $also i32)\n    (i32.store (i32.const 16) (i32.const 256))\n    (i32.store (i32.const 20) (i32.const 10))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24)))\n    (i32.store (i32.const 16) (i32.const 266))\n    (i32.store (i32.const 20) (i32.const 22))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24))))\n  (data (i32.const 256) \"\\10\\00\\00\\00\\00\\00\\00\\00\\01\\00\\00\\00\\01\\00\\00\\00\")\n  (data (i32.const 272) \"\\10\\00\\00\\00\\00\\00\\00\\00\\fe\\ff\\ff\\ff\\00\\00\\00\\00\")\n  (func (export \"example:abi/ports#relay\") (param $p i32) (param $n i32) (param $to i32)\n    (call $say (local.get $p) (local.get $n) (local.get $to)))\n  (func (export \"example:abi/ports#seven\") (result i32) (i32.const 7))\n)",
    "info": [
     {
      "name": "example:abi/ports#say",
@@ -414,7 +476,7 @@
   },
   {
    "name": "a value that is not valid breaks the instance",
-   "wat": "(module\n  (import \"wasi_snapshot_preview1\" \"fd_write\" (func $fd_write (param i32 i32 i32 i32) (result i32)))\n  (import \"wasi_snapshot_preview1\" \"fd_read\" (func $fd_read (param i32 i32 i32 i32) (result i32)))\n  (import \"example:abi/ports\" \"say\" (func $say (param i32 i32 i32)))\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/ports#say\") (param $p i32) (param $n i32) (param $to i32)\n    (i32.store (i32.const 16) (local.get $p))\n    (i32.store (i32.const 20) (local.get $n))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24))))\n  (func (export \"example:abi/ports#copy\") (param $from i32) (param $to i32) (result i32)\n    (local $total i32) (local $n i32)\n    (i32.store (i32.const 16) (i32.const 64))\n    (block $done\n      (loop $more\n        (i32.store (i32.const 20) (i32.const 4))\n        (br_if $done (call $fd_read (local.get $from) (i32.const 16) (i32.const 1) (i32.const 24)))\n        (local.set $n (i32.load (i32.const 24)))\n        (br_if $done (i32.eqz (local.get $n)))\n        (i32.store (i32.const 20) (local.get $n))\n        (br_if $done (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 28)))\n        (local.set $total (i32.add (local.get $total) (local.get $n)))\n        (br $more)))\n    (local.get $total))\n  (func (export \"example:abi/ports#points\") (param $to i32)\n    (i32.store (i32.const 16) (i32.const 256))\n    (i32.store (i32.const 20) (i32.const 10))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24)))\n    (i32.store (i32.const 16) (i32.const 266))\n    (i32.store (i32.const 20) (i32.const 22))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24))))\n  (data (i32.const 256) \"\\10\\00\\00\\00\\00\\00\\00\\00\\01\\00\\00\\00\\01\\00\\00\\00\")\n  (data (i32.const 272) \"\\10\\00\\00\\00\\00\\00\\00\\00\\fe\\ff\\ff\\ff\\02\\00\\00\\00\")\n  (func (export \"example:abi/ports#relay\") (param $p i32) (param $n i32) (param $to i32)\n    (call $say (local.get $p) (local.get $n) (local.get $to)))\n  (func (export \"example:abi/ports#seven\") (result i32) (i32.const 7))\n)",
+   "wat": "(module\n  (import \"wasi_snapshot_preview1\" \"fd_write\" (func $fd_write (param i32 i32 i32 i32) (result i32)))\n  (import \"wasi_snapshot_preview1\" \"fd_read\" (func $fd_read (param i32 i32 i32 i32) (result i32)))\n  (import \"example:abi/ports\" \"say\" (func $say (param i32 i32 i32)))\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/ports#say\") (param $p i32) (param $n i32) (param $to i32)\n    (i32.store (i32.const 16) (local.get $p))\n    (i32.store (i32.const 20) (local.get $n))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24))))\n  (func (export \"example:abi/ports#copy\") (param $from i32) (param $to i32) (result i32)\n    (local $total i32) (local $n i32)\n    (i32.store (i32.const 16) (i32.const 64))\n    (block $done\n      (loop $more\n        (i32.store (i32.const 20) (i32.const 4))\n        (br_if $done (call $fd_read (local.get $from) (i32.const 16) (i32.const 1) (i32.const 24)))\n        (local.set $n (i32.load (i32.const 24)))\n        (br_if $done (i32.eqz (local.get $n)))\n        (i32.store (i32.const 20) (local.get $n))\n        (br_if $done (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 28)))\n        (local.set $total (i32.add (local.get $total) (local.get $n)))\n        (br $more)))\n    (local.get $total))\n  (func (export \"example:abi/ports#points\") (param $to i32) (param $also i32)\n    (i32.store (i32.const 16) (i32.const 256))\n    (i32.store (i32.const 20) (i32.const 10))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24)))\n    (i32.store (i32.const 16) (i32.const 266))\n    (i32.store (i32.const 20) (i32.const 22))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24))))\n  (data (i32.const 256) \"\\10\\00\\00\\00\\00\\00\\00\\00\\01\\00\\00\\00\\01\\00\\00\\00\")\n  (data (i32.const 272) \"\\10\\00\\00\\00\\00\\00\\00\\00\\fe\\ff\\ff\\ff\\02\\00\\00\\00\")\n  (func (export \"example:abi/ports#relay\") (param $p i32) (param $n i32) (param $to i32)\n    (call $say (local.get $p) (local.get $n) (local.get $to)))\n  (func (export \"example:abi/ports#seven\") (result i32) (i32.const 7))\n)",
    "info": [
     {
      "name": "example:abi/ports#say",
@@ -454,6 +516,9 @@
      "args": [
       {
        "values": true
+      },
+      {
+       "values": true
       }
      ],
      "error": "call_failed: a value that is not valid: bad_bool at offset 12"
@@ -467,6 +532,420 @@
       }
      ],
      "error": "call_failed: the instance is broken: a value that is not valid: bad_bool at offset 12"
+    }
+   ]
+  },
+  {
+   "name": "a value whose length is less than the reserved bytes breaks the instance",
+   "wat": "(module\n  (import \"wasi_snapshot_preview1\" \"fd_write\" (func $fd_write (param i32 i32 i32 i32) (result i32)))\n  (import \"wasi_snapshot_preview1\" \"fd_read\" (func $fd_read (param i32 i32 i32 i32) (result i32)))\n  (import \"example:abi/ports\" \"say\" (func $say (param i32 i32 i32)))\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/ports#say\") (param $p i32) (param $n i32) (param $to i32)\n    (i32.store (i32.const 16) (local.get $p))\n    (i32.store (i32.const 20) (local.get $n))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24))))\n  (func (export \"example:abi/ports#copy\") (param $from i32) (param $to i32) (result i32)\n    (local $total i32) (local $n i32)\n    (i32.store (i32.const 16) (i32.const 64))\n    (block $done\n      (loop $more\n        (i32.store (i32.const 20) (i32.const 4))\n        (br_if $done (call $fd_read (local.get $from) (i32.const 16) (i32.const 1) (i32.const 24)))\n        (local.set $n (i32.load (i32.const 24)))\n        (br_if $done (i32.eqz (local.get $n)))\n        (i32.store (i32.const 20) (local.get $n))\n        (br_if $done (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 28)))\n        (local.set $total (i32.add (local.get $total) (local.get $n)))\n        (br $more)))\n    (local.get $total))\n  (func (export \"example:abi/ports#points\") (param $to i32) (param $also i32)\n    (i32.store (i32.const 16) (i32.const 256))\n    (i32.store (i32.const 20) (i32.const 10))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24)))\n    (i32.store (i32.const 16) (i32.const 266))\n    (i32.store (i32.const 20) (i32.const 22))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24))))\n  (data (i32.const 256) \"\\04\\00\\00\\00\\00\\00\\00\\00\\01\\00\\00\\00\\01\\00\\00\\00\")\n  (data (i32.const 272) \"\\10\\00\\00\\00\\00\\00\\00\\00\\fe\\ff\\ff\\ff\\00\\00\\00\\00\")\n  (func (export \"example:abi/ports#relay\") (param $p i32) (param $n i32) (param $to i32)\n    (call $say (local.get $p) (local.get $n) (local.get $to)))\n  (func (export \"example:abi/ports#seven\") (result i32) (i32.const 7))\n)",
+   "info": [
+    {
+     "name": "example:abi/ports#say",
+     "import": false,
+     "hash": "say"
+    },
+    {
+     "name": "example:abi/ports#copy",
+     "import": false,
+     "hash": "copy"
+    },
+    {
+     "name": "example:abi/ports#points",
+     "import": false,
+     "hash": "points"
+    },
+    {
+     "name": "example:abi/ports#relay",
+     "import": false,
+     "hash": "relay"
+    },
+    {
+     "name": "example:abi/ports#seven",
+     "import": false,
+     "hash": "seven"
+    },
+    {
+     "name": "example:abi/ports#say",
+     "import": true,
+     "hash": "say"
+    }
+   ],
+   "host": true,
+   "calls": [
+    {
+     "member": "points",
+     "args": [
+      {
+       "values": true
+      },
+      {
+       "values": true
+      }
+     ],
+     "error": "call_failed: a value of 4 bytes",
+     "written": [
+      [],
+      []
+     ]
+    },
+    {
+     "member": "seven",
+     "error": "call_failed: the instance is broken: a value of 4 bytes"
+    }
+   ]
+  },
+  {
+   "name": "a value whose length is 2^28 breaks the instance",
+   "wat": "(module\n  (import \"wasi_snapshot_preview1\" \"fd_write\" (func $fd_write (param i32 i32 i32 i32) (result i32)))\n  (import \"wasi_snapshot_preview1\" \"fd_read\" (func $fd_read (param i32 i32 i32 i32) (result i32)))\n  (import \"example:abi/ports\" \"say\" (func $say (param i32 i32 i32)))\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/ports#say\") (param $p i32) (param $n i32) (param $to i32)\n    (i32.store (i32.const 16) (local.get $p))\n    (i32.store (i32.const 20) (local.get $n))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24))))\n  (func (export \"example:abi/ports#copy\") (param $from i32) (param $to i32) (result i32)\n    (local $total i32) (local $n i32)\n    (i32.store (i32.const 16) (i32.const 64))\n    (block $done\n      (loop $more\n        (i32.store (i32.const 20) (i32.const 4))\n        (br_if $done (call $fd_read (local.get $from) (i32.const 16) (i32.const 1) (i32.const 24)))\n        (local.set $n (i32.load (i32.const 24)))\n        (br_if $done (i32.eqz (local.get $n)))\n        (i32.store (i32.const 20) (local.get $n))\n        (br_if $done (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 28)))\n        (local.set $total (i32.add (local.get $total) (local.get $n)))\n        (br $more)))\n    (local.get $total))\n  (func (export \"example:abi/ports#points\") (param $to i32) (param $also i32)\n    (i32.store (i32.const 16) (i32.const 256))\n    (i32.store (i32.const 20) (i32.const 10))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24)))\n    (i32.store (i32.const 16) (i32.const 266))\n    (i32.store (i32.const 20) (i32.const 22))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24))))\n  (data (i32.const 256) \"\\00\\00\\00\\10\\00\\00\\00\\00\\01\\00\\00\\00\\01\\00\\00\\00\")\n  (data (i32.const 272) \"\\10\\00\\00\\00\\00\\00\\00\\00\\fe\\ff\\ff\\ff\\00\\00\\00\\00\")\n  (func (export \"example:abi/ports#relay\") (param $p i32) (param $n i32) (param $to i32)\n    (call $say (local.get $p) (local.get $n) (local.get $to)))\n  (func (export \"example:abi/ports#seven\") (result i32) (i32.const 7))\n)",
+   "info": [
+    {
+     "name": "example:abi/ports#say",
+     "import": false,
+     "hash": "say"
+    },
+    {
+     "name": "example:abi/ports#copy",
+     "import": false,
+     "hash": "copy"
+    },
+    {
+     "name": "example:abi/ports#points",
+     "import": false,
+     "hash": "points"
+    },
+    {
+     "name": "example:abi/ports#relay",
+     "import": false,
+     "hash": "relay"
+    },
+    {
+     "name": "example:abi/ports#seven",
+     "import": false,
+     "hash": "seven"
+    },
+    {
+     "name": "example:abi/ports#say",
+     "import": true,
+     "hash": "say"
+    }
+   ],
+   "host": true,
+   "calls": [
+    {
+     "member": "points",
+     "args": [
+      {
+       "values": true
+      },
+      {
+       "values": true
+      }
+     ],
+     "error": "call_failed: a value of 268435456 bytes",
+     "written": [
+      [],
+      []
+     ]
+    },
+    {
+     "member": "seven",
+     "error": "call_failed: the instance is broken: a value of 268435456 bytes"
+    }
+   ]
+  },
+  {
+   "name": "a call that ends inside a value breaks the instance",
+   "wat": "(module\n  (import \"wasi_snapshot_preview1\" \"fd_write\" (func $fd_write (param i32 i32 i32 i32) (result i32)))\n  (import \"wasi_snapshot_preview1\" \"fd_read\" (func $fd_read (param i32 i32 i32 i32) (result i32)))\n  (import \"example:abi/ports\" \"say\" (func $say (param i32 i32 i32)))\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/ports#say\") (param $p i32) (param $n i32) (param $to i32)\n    (i32.store (i32.const 16) (local.get $p))\n    (i32.store (i32.const 20) (local.get $n))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24))))\n  (func (export \"example:abi/ports#copy\") (param $from i32) (param $to i32) (result i32)\n    (local $total i32) (local $n i32)\n    (i32.store (i32.const 16) (i32.const 64))\n    (block $done\n      (loop $more\n        (i32.store (i32.const 20) (i32.const 4))\n        (br_if $done (call $fd_read (local.get $from) (i32.const 16) (i32.const 1) (i32.const 24)))\n        (local.set $n (i32.load (i32.const 24)))\n        (br_if $done (i32.eqz (local.get $n)))\n        (i32.store (i32.const 20) (local.get $n))\n        (br_if $done (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 28)))\n        (local.set $total (i32.add (local.get $total) (local.get $n)))\n        (br $more)))\n    (local.get $total))\n  (func (export \"example:abi/ports#points\") (param $to i32) (param $also i32)\n    (i32.store (i32.const 16) (i32.const 256))\n    (i32.store (i32.const 20) (i32.const 10))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24)))\n    (i32.store (i32.const 16) (i32.const 266))\n    (i32.store (i32.const 20) (i32.const 8))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24))))\n  (data (i32.const 256) \"\\10\\00\\00\\00\\00\\00\\00\\00\\01\\00\\00\\00\\01\\00\\00\\00\")\n  (data (i32.const 272) \"\\10\\00\\00\\00\\00\\00\\00\\00\\fe\\ff\\ff\\ff\\00\\00\\00\\00\")\n  (func (export \"example:abi/ports#relay\") (param $p i32) (param $n i32) (param $to i32)\n    (call $say (local.get $p) (local.get $n) (local.get $to)))\n  (func (export \"example:abi/ports#seven\") (result i32) (i32.const 7))\n)",
+   "info": [
+    {
+     "name": "example:abi/ports#say",
+     "import": false,
+     "hash": "say"
+    },
+    {
+     "name": "example:abi/ports#copy",
+     "import": false,
+     "hash": "copy"
+    },
+    {
+     "name": "example:abi/ports#points",
+     "import": false,
+     "hash": "points"
+    },
+    {
+     "name": "example:abi/ports#relay",
+     "import": false,
+     "hash": "relay"
+    },
+    {
+     "name": "example:abi/ports#seven",
+     "import": false,
+     "hash": "seven"
+    },
+    {
+     "name": "example:abi/ports#say",
+     "import": true,
+     "hash": "say"
+    }
+   ],
+   "host": true,
+   "calls": [
+    {
+     "member": "points",
+     "args": [
+      {
+       "values": true
+      },
+      {
+       "values": true
+      }
+     ],
+     "error": "call_failed: a sink of values ends inside a value",
+     "written": [
+      [
+       "{\"x\":1,\"on\":true}"
+      ],
+      []
+     ]
+    },
+    {
+     "member": "seven",
+     "error": "call_failed: the instance is broken: a sink of values ends inside a value"
+    }
+   ]
+  },
+  {
+   "name": "a write of more bytes than the guest's memory has gives an errno, and writes nothing",
+   "host": true,
+   "wat": "(module\n  (import \"wasi_snapshot_preview1\" \"fd_write\" (func $fd_write (param i32 i32 i32 i32) (result i32)))\n  (import \"wasi_snapshot_preview1\" \"fd_read\" (func $fd_read (param i32 i32 i32 i32) (result i32)))\n  (import \"example:abi/ports\" \"say\" (func $say (param i32 i32 i32)))\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/ports#say\") (param $p i32) (param $n i32) (param $to i32)\n    (i32.store (i32.const 16) (local.get $p))\n    (i32.store (i32.const 20) (local.get $n))\n    (block $wrote\n      (br_if $wrote (i32.eqz (call $fd_write (local.get $to) (i32.const 32) (i32.const 2) (i32.const 24))))\n      (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24)))))\n  (func (export \"example:abi/ports#copy\") (param $from i32) (param $to i32) (result i32)\n    (local $total i32) (local $n i32)\n    (i32.store (i32.const 16) (i32.const 64))\n    (block $done\n      (loop $more\n        (i32.store (i32.const 20) (i32.const 4))\n        (br_if $done (call $fd_read (local.get $from) (i32.const 16) (i32.const 1) (i32.const 24)))\n        (local.set $n (i32.load (i32.const 24)))\n        (br_if $done (i32.eqz (local.get $n)))\n        (i32.store (i32.const 20) (local.get $n))\n        (br_if $done (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 28)))\n        (local.set $total (i32.add (local.get $total) (local.get $n)))\n        (br $more)))\n    (local.get $total))\n  (func (export \"example:abi/ports#points\") (param $to i32) (param $also i32)\n    (i32.store (i32.const 16) (i32.const 256))\n    (i32.store (i32.const 20) (i32.const 10))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24)))\n    (i32.store (i32.const 16) (i32.const 266))\n    (i32.store (i32.const 20) (i32.const 22))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24))))\n  (data (i32.const 256) \"\\10\\00\\00\\00\\00\\00\\00\\00\\01\\00\\00\\00\\01\\00\\00\\00\")\n  (data (i32.const 272) \"\\10\\00\\00\\00\\00\\00\\00\\00\\fe\\ff\\ff\\ff\\00\\00\\00\\00\")\n  (func (export \"example:abi/ports#relay\") (param $p i32) (param $n i32) (param $to i32)\n    (call $say (local.get $p) (local.get $n) (local.get $to)))\n  (func (export \"example:abi/ports#seven\") (result i32) (i32.const 7))\n  (data (i32.const 32) \"\\00\\00\\00\\00\\40\\9c\\00\\00\\00\\00\\00\\00\\40\\9c\\00\\00\")\n)",
+   "info": [
+    {
+     "name": "example:abi/ports#say",
+     "import": false,
+     "hash": "say"
+    },
+    {
+     "name": "example:abi/ports#copy",
+     "import": false,
+     "hash": "copy"
+    },
+    {
+     "name": "example:abi/ports#points",
+     "import": false,
+     "hash": "points"
+    },
+    {
+     "name": "example:abi/ports#relay",
+     "import": false,
+     "hash": "relay"
+    },
+    {
+     "name": "example:abi/ports#seven",
+     "import": false,
+     "hash": "seven"
+    },
+    {
+     "name": "example:abi/ports#say",
+     "import": true,
+     "hash": "say"
+    }
+   ],
+   "calls": [
+    {
+     "member": "say",
+     "args": [
+      "hi",
+      {
+       "sink": true
+      }
+     ],
+     "written": [
+      "hi"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "an fd that the call did not open fails the import that it is passed to, and the guest stays usable",
+   "host": true,
+   "wat": "(module\n  (import \"wasi_snapshot_preview1\" \"fd_write\" (func $fd_write (param i32 i32 i32 i32) (result i32)))\n  (import \"wasi_snapshot_preview1\" \"fd_read\" (func $fd_read (param i32 i32 i32 i32) (result i32)))\n  (import \"example:abi/ports\" \"say\" (func $say (param i32 i32 i32)))\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/ports#say\") (param $p i32) (param $n i32) (param $to i32)\n    (i32.store (i32.const 16) (local.get $p))\n    (i32.store (i32.const 20) (local.get $n))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24))))\n  (func (export \"example:abi/ports#copy\") (param $from i32) (param $to i32) (result i32)\n    (local $total i32) (local $n i32)\n    (i32.store (i32.const 16) (i32.const 64))\n    (block $done\n      (loop $more\n        (i32.store (i32.const 20) (i32.const 4))\n        (br_if $done (call $fd_read (local.get $from) (i32.const 16) (i32.const 1) (i32.const 24)))\n        (local.set $n (i32.load (i32.const 24)))\n        (br_if $done (i32.eqz (local.get $n)))\n        (i32.store (i32.const 20) (local.get $n))\n        (br_if $done (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 28)))\n        (local.set $total (i32.add (local.get $total) (local.get $n)))\n        (br $more)))\n    (local.get $total))\n  (func (export \"example:abi/ports#points\") (param $to i32) (param $also i32)\n    (i32.store (i32.const 16) (i32.const 256))\n    (i32.store (i32.const 20) (i32.const 10))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24)))\n    (i32.store (i32.const 16) (i32.const 266))\n    (i32.store (i32.const 20) (i32.const 22))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24))))\n  (data (i32.const 256) \"\\10\\00\\00\\00\\00\\00\\00\\00\\01\\00\\00\\00\\01\\00\\00\\00\")\n  (data (i32.const 272) \"\\10\\00\\00\\00\\00\\00\\00\\00\\fe\\ff\\ff\\ff\\00\\00\\00\\00\")\n  (func (export \"example:abi/ports#relay\") (param $p i32) (param $n i32) (param $to i32)\n    (call $say (local.get $p) (local.get $n) (i32.add (local.get $to) (i32.gt_u (local.get $n) (i32.const 2)))))\n  (func (export \"example:abi/ports#seven\") (result i32) (i32.const 7))\n)",
+   "info": [
+    {
+     "name": "example:abi/ports#say",
+     "import": false,
+     "hash": "say"
+    },
+    {
+     "name": "example:abi/ports#copy",
+     "import": false,
+     "hash": "copy"
+    },
+    {
+     "name": "example:abi/ports#points",
+     "import": false,
+     "hash": "points"
+    },
+    {
+     "name": "example:abi/ports#relay",
+     "import": false,
+     "hash": "relay"
+    },
+    {
+     "name": "example:abi/ports#seven",
+     "import": false,
+     "hash": "seven"
+    },
+    {
+     "name": "example:abi/ports#say",
+     "import": true,
+     "hash": "say"
+    }
+   ],
+   "calls": [
+    {
+     "member": "relay",
+     "args": [
+      "abc",
+      {
+       "sink": true
+      }
+     ],
+     "error": "call_failed: an fd that the host did not open for the call",
+     "written": [
+      ""
+     ]
+    },
+    {
+     "member": "relay",
+     "args": [
+      "hi",
+      {
+       "sink": true
+      }
+     ],
+     "written": [
+      "hi"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a sink of values inside a value fails the import that it is passed to, and the guest stays usable",
+   "wat": "(module\n  (import \"wasi_snapshot_preview1\" \"fd_write\" (func $fd_write (param i32 i32 i32 i32) (result i32)))\n  (import \"wasi_snapshot_preview1\" \"fd_read\" (func $fd_read (param i32 i32 i32 i32) (result i32)))\n  (import \"example:abi/ports\" \"say\" (func $say (param i32 i32 i32)))\n  (import \"example:abi/ports\" \"points\" (func $points (param i32 i32)))\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/ports#say\") (param $p i32) (param $n i32) (param $to i32)\n    (i32.store (i32.const 16) (local.get $p))\n    (i32.store (i32.const 20) (local.get $n))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24))))\n  (func (export \"example:abi/ports#copy\") (param $from i32) (param $to i32) (result i32)\n    (local $total i32) (local $n i32)\n    (i32.store (i32.const 16) (i32.const 64))\n    (block $done\n      (loop $more\n        (i32.store (i32.const 20) (i32.const 4))\n        (br_if $done (call $fd_read (local.get $from) (i32.const 16) (i32.const 1) (i32.const 24)))\n        (local.set $n (i32.load (i32.const 24)))\n        (br_if $done (i32.eqz (local.get $n)))\n        (i32.store (i32.const 20) (local.get $n))\n        (br_if $done (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 28)))\n        (local.set $total (i32.add (local.get $total) (local.get $n)))\n        (br $more)))\n    (local.get $total))\n  (func (export \"example:abi/ports#points\") (param $to i32) (param $also i32)\n    (i32.store (i32.const 16) (i32.const 256))\n    (i32.store (i32.const 20) (i32.const 10))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24)))\n    (call $points (local.get $to) (local.get $also))\n    (i32.store (i32.const 16) (i32.const 266))\n    (i32.store (i32.const 20) (i32.const 22))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24))))\n  (data (i32.const 256) \"\\10\\00\\00\\00\\00\\00\\00\\00\\01\\00\\00\\00\\01\\00\\00\\00\")\n  (data (i32.const 272) \"\\10\\00\\00\\00\\00\\00\\00\\00\\fe\\ff\\ff\\ff\\00\\00\\00\\00\")\n  (func (export \"example:abi/ports#relay\") (param $p i32) (param $n i32) (param $to i32)\n    (call $say (local.get $p) (local.get $n) (local.get $to)))\n  (func (export \"example:abi/ports#seven\") (result i32) (i32.const 7))\n)",
+   "info": [
+    {
+     "name": "example:abi/ports#say",
+     "import": false,
+     "hash": "say"
+    },
+    {
+     "name": "example:abi/ports#copy",
+     "import": false,
+     "hash": "copy"
+    },
+    {
+     "name": "example:abi/ports#points",
+     "import": false,
+     "hash": "points"
+    },
+    {
+     "name": "example:abi/ports#relay",
+     "import": false,
+     "hash": "relay"
+    },
+    {
+     "name": "example:abi/ports#seven",
+     "import": false,
+     "hash": "seven"
+    },
+    {
+     "name": "example:abi/ports#say",
+     "import": true,
+     "hash": "say"
+    },
+    {
+     "name": "example:abi/ports#points",
+     "import": true,
+     "hash": "points"
+    }
+   ],
+   "host": true,
+   "calls": [
+    {
+     "member": "points",
+     "args": [
+      {
+       "values": true
+      },
+      {
+       "values": true
+      }
+     ],
+     "error": "call_failed: a sink of values passed inside a value",
+     "written": [
+      [],
+      []
+     ]
+    },
+    {
+     "member": "seven",
+     "result": "7"
+    }
+   ]
+  },
+  {
+   "name": "after an import that fails, the host runs no import and gives each write EIO, and the guest stays usable",
+   "wat": "(module\n  (import \"wasi_snapshot_preview1\" \"fd_write\" (func $fd_write (param i32 i32 i32 i32) (result i32)))\n  (import \"wasi_snapshot_preview1\" \"fd_read\" (func $fd_read (param i32 i32 i32 i32) (result i32)))\n  (import \"example:abi/ports\" \"say\" (func $say (param i32 i32 i32)))\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/ports#say\") (param $p i32) (param $n i32) (param $to i32)\n    (i32.store (i32.const 16) (local.get $p))\n    (i32.store (i32.const 20) (local.get $n))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24))))\n  (func (export \"example:abi/ports#copy\") (param $from i32) (param $to i32) (result i32)\n    (local $total i32) (local $n i32)\n    (i32.store (i32.const 16) (i32.const 64))\n    (block $done\n      (loop $more\n        (i32.store (i32.const 20) (i32.const 4))\n        (br_if $done (call $fd_read (local.get $from) (i32.const 16) (i32.const 1) (i32.const 24)))\n        (local.set $n (i32.load (i32.const 24)))\n        (br_if $done (i32.eqz (local.get $n)))\n        (i32.store (i32.const 20) (local.get $n))\n        (br_if $done (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 28)))\n        (local.set $total (i32.add (local.get $total) (local.get $n)))\n        (br $more)))\n    (local.get $total))\n  (func (export \"example:abi/ports#points\") (param $to i32) (param $also i32)\n    (i32.store (i32.const 16) (i32.const 256))\n    (i32.store (i32.const 20) (i32.const 10))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24)))\n    (i32.store (i32.const 16) (i32.const 266))\n    (i32.store (i32.const 20) (i32.const 22))\n    (drop (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24))))\n  (data (i32.const 256) \"\\10\\00\\00\\00\\00\\00\\00\\00\\01\\00\\00\\00\\01\\00\\00\\00\")\n  (data (i32.const 272) \"\\10\\00\\00\\00\\00\\00\\00\\00\\fe\\ff\\ff\\ff\\00\\00\\00\\00\")\n  (func (export \"example:abi/ports#relay\") (param $p i32) (param $n i32) (param $to i32)\n    (call $say (local.get $p) (local.get $n) (i32.add (local.get $to) (i32.const 1)))\n    (call $say (local.get $p) (local.get $n) (local.get $to))\n    (i32.store (i32.const 16) (local.get $p))\n    (i32.store (i32.const 20) (local.get $n))\n    (i32.store (i32.const 40) (call $fd_write (local.get $to) (i32.const 16) (i32.const 1) (i32.const 24))))\n  (func (export \"example:abi/ports#seven\") (result i32) (i32.load (i32.const 40)))\n)",
+   "info": [
+    {
+     "name": "example:abi/ports#say",
+     "import": false,
+     "hash": "say"
+    },
+    {
+     "name": "example:abi/ports#copy",
+     "import": false,
+     "hash": "copy"
+    },
+    {
+     "name": "example:abi/ports#points",
+     "import": false,
+     "hash": "points"
+    },
+    {
+     "name": "example:abi/ports#relay",
+     "import": false,
+     "hash": "relay"
+    },
+    {
+     "name": "example:abi/ports#seven",
+     "import": false,
+     "hash": "seven"
+    },
+    {
+     "name": "example:abi/ports#say",
+     "import": true,
+     "hash": "say"
+    }
+   ],
+   "host": true,
+   "calls": [
+    {
+     "member": "relay",
+     "args": [
+      "abc",
+      {
+       "sink": true
+      }
+     ],
+     "error": "call_failed: an fd that the host did not open for the call",
+     "written": [
+      ""
+     ]
+    },
+    {
+     "member": "seven",
+     "result": "29"
     }
    ]
   }

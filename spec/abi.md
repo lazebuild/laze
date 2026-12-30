@@ -102,10 +102,11 @@ A guest is a core module for `wasm32-wasip1`, with 32-bit pointers. It is a reac
   `getOrder` is `get-order`.
 - A func's export name is its module name, `#` and its field name. An import has the module name as
   its module and the field name as its field.
-- `cabi_realloc(0, 0, 1, n)` returns a buffer of `n` bytes. `cabi_realloc(ptr, len, 1, 0)` frees the
-  region of `len` bytes at `ptr`, a buffer or a result that the guest holds for the host (Call). A
-  Rust guest traps on any other arguments, on a region that it does not hold, and on a request for a
-  buffer when it already holds 64 buffers and results.
+- `cabi_realloc(0, 0, 1, n)` returns the address of a buffer of `n` bytes, or 0 if the guest can't
+  give one, for want of memory or of an entry to note it in. `cabi_realloc(ptr, len, 1, 0)` frees
+  the region of `len` bytes at `ptr`, a buffer or a result that the guest holds for the host (Call).
+  No region is at 0, not even an empty one. A guest traps on any other arguments, and on a region
+  that it does not hold.
 
 ### Link check
 
@@ -150,18 +151,21 @@ may copy a value into the guest's memory once, such as a list of schemas, and pa
 - A func has at most 8 arguments in memory.
 - The guest does not move or reuse a region that it holds until the host frees it. The pair is
   valid until then too.
+- The host frees the regions of a call before its next call. A guest may take back the bytes of a
+  region only when each region that it gave later is free too. So a host takes a buffer that it
+  keeps for many calls before those calls, and frees the last one first.
 - Any call into the guest can grow its memory. The host gets the memory again after each call.
 - A call of an import is the same with the sides exchanged. The guest sends a copy of each value.
   The host reads each argument in the guest's memory, checks it and runs the implementation. Then
   the host copies a result in memory into a buffer from the guest's `cabi_realloc`, with a value at
   byte 8, and writes the pair at the address that the guest passed. The buffer is the guest's, and
-  the host does not free it.
+  the host does not free it. If the guest has no room for it, the import fails with `too_large`.
 - The host runs each import in the arena of the export's call (`interface.md` Arenas). Steps do not
   cross: a guest counts those of its own arena, and the host bounds the guest's work with its
   runtime, such as by fuel.
 - Calls on one instance run one at a time. Instances form an acyclic graph (`interface.md` Data
   model), so only host code can lead a call back to the same instance. That call does not wait. It
-  fails with `busy`. An import that the guest calls from its `cabi_realloc` fails with `busy` too.
+  fails with `busy`. So does an import that the guest calls from its `cabi_realloc`.
 
 ### Host checks
 
@@ -182,17 +186,22 @@ writes a sink with `fd_write` of `wasi_snapshot_preview1`, and reads a source wi
 guest uses the file API of its language. The fds of a call are `2^30`, `2^30 + 1` and on, in the
 order of the params, above any fd of the runtime's own WASI. They are open until the export returns.
 
-- `fd_write` writes every byte, or returns an errno and writes none. `fd_read` returns at least one
-  byte, or none at the end of the source. Neither returns `EAGAIN`.
+- `fd_write` writes every byte, or returns an errno. `fd_read` returns at least one byte, or none at
+  the end of the source. Neither returns `EAGAIN`.
 - Both return `EBADF` (8) for an fd that the call did not open, or that is of the other kind.
+- `fd_write` returns `EINVAL` (28) and writes nothing if its buffers add up to more bytes than the
+  guest's memory has. This bounds a write whose buffers lie over each other.
 - To write to a sink of values, the guest writes each as an argument (Values), one after another.
   Bytes 0 to 3 of each hold its length, a `u32`, and bytes 4 to 7 are 0. The length lets the host
   find where a value ends, so a write may hold part of a value or several values. The host sets the
-  length bytes to 0, validates the value as it validates a result, and passes it to the caller. A
-  value that is not valid, or a call that ends inside a value, breaks the ABI.
-- A guest may pass an fd of the export in progress to an import, as one `i32`. The host serves the
-  import's writes and reads with the caller's sink or source. If the guest passes any other fd, the
-  call fails with `call_failed` and `an fd that the host did not open for the call`.
+  length bytes to 0, checks the value and passes it to the caller. Three things break the ABI, with
+  `call_failed`: a value that is not valid, a length below 8 or of 2^28 or more
+  (`a value of <len> bytes`), and a call that ends inside a value
+  (`a sink of values ends inside a value`).
+- A guest may pass an fd of the export in progress to an import, as one `i32`. The import then has
+  the caller's sink or source itself. Any other fd fails the import with `call_failed` and
+  `an fd that the host did not open for the call`. So does a sink of values that the guest has
+  written part of a value to, with `a sink of values passed inside a value`.
 
 The host serves `fd_write` and `fd_read` for its own fds, and passes every other fd to the runtime's
 WASI. In some runtimes, a func that replaces a WASI func cannot call the original. There the host
@@ -210,20 +219,26 @@ A caller stops a call by refusing a write or a read (`interface.md` Sinks and so
 | 2 | guest | Returns from the export. A Rust guest gives 0, or the pair of an empty result. |
 | 3 | host | Does not read the result, and frees it if it is in memory. The call fails `refused`, and the instance stays usable. |
 
-A guest treats an import that wrote no pair as refused. A guest may go on after a refusal, because
-the host discards whatever it returns.
+An import that fails stops the call in the same way, from step 1 on. The call then fails with the
+error of the import, such as `cost_limit`, in place of `refused`. An argument that fails a check
+(Host checks) fails the import too.
+
+A guest treats an import that wrote no pair as refused. It may go on, because the host discards
+whatever it returns.
 
 ## Errors
 
 | When | Result |
 | --- | --- |
-| an argument is not valid | an error before the call |
+| an argument of the export is not a value of its type | `call_failed`, before the guest runs. The instance stays usable. |
 | a func is missing or does not match | an error when the module is instantiated, or when the host takes an interface that it exports |
-| the guest traps, breaks the ABI, or gives a result that fails a check | an error of the call. The instance is broken, and every later call fails `call_failed` with `the instance is broken: ` and the first error. |
-| the host's arena for the result has no room | `too_large`. The instance stays usable. |
-| the guest's arena for the result has no room | the guest traps |
+| the guest traps, breaks the ABI, or gives a result or a buffer that fails a check | an error of the call. The instance is broken, and every later call fails `call_failed` with `the instance is broken: ` and the first error. |
+| the host's arena has no room for the call or its result | `too_large`. The instance stays usable. |
+| the guest has no buffer for an argument | `too_large`. The instance stays usable. |
+| the guest has no room for what its func does | the guest traps |
 | an implementation fails in the guest | the guest traps |
 | the caller refuses a write or a read | `refused`. The instance stays usable. |
+| an import fails, also for a bad argument or in `cabi_realloc` | the error of the import (Refused). The instance stays usable. |
 
 A domain error is part of the result type: `result<order, error>`.
 

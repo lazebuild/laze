@@ -324,6 +324,93 @@
    ]
   },
   {
+   "name": "a guest without room for an argument, which stays usable",
+   "wat": "(module\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param $old i32) (param $size i32) (param $align i32) (param $new i32) (result i32)\n    (i32.mul (i32.const 1024) (i32.eqz (i32.gt_u (local.get $new) (i32.const 8)))))\n  (func (export \"example:abi/probe#echo\") (param $p i32) (param $n i32) (result i32)\n    (i32.store (i32.const 16) (local.get $p))\n    (i32.store (i32.const 20) (local.get $n))\n    (i32.const 16))\n  (func (export \"example:abi/probe#point\") (result i32) (i32.const 32))\n  (data (i32.const 32) \"\\40\\00\\00\\00\\10\\00\\00\\00\")\n  (data (i32.const 72) \"\\ff\\ff\\ff\\ff\\01\")\n)",
+   "info": [
+    {
+     "name": "example:abi/probe#echo",
+     "import": false,
+     "hash": "echo"
+    },
+    {
+     "name": "example:abi/probe#point",
+     "import": false,
+     "hash": "point"
+    }
+   ],
+   "calls": [
+    {
+     "member": "echo",
+     "args": [
+      "8 bytes!"
+     ],
+     "result": "\"8 bytes!\""
+    },
+    {
+     "member": "echo",
+     "args": [
+      "nine byte"
+     ],
+     "error": "too_large"
+    },
+    {
+     "member": "echo",
+     "args": [
+      "hi"
+     ],
+     "result": "\"hi\""
+    },
+    {
+     "member": "point",
+     "result": "{\"x\":-1,\"on\":true}"
+    }
+   ]
+  },
+  {
+   "name": "a guest without room for the result of an import, which stays usable",
+   "wat": "(module\n  (import \"example:abi/probe\" \"echo\" (func $echo (param i32 i32 i32)))\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param $old i32) (param $size i32) (param $align i32) (param $new i32) (result i32)\n    (i32.mul (i32.const 1024) (i32.eqz (i32.gt_u (local.get $new) (i32.const 8)))))\n  (func (export \"example:abi/probe#echo\") (param $p i32) (param $n i32) (result i32)\n    (call $echo (i32.const 256) (i32.mul (local.get $n) (i32.const 2)) (i32.const 16))\n    (i32.const 16))\n  (func (export \"example:abi/probe#point\") (result i32) (i32.const 32))\n  (data (i32.const 32) \"\\40\\00\\00\\00\\10\\00\\00\\00\")\n  (data (i32.const 72) \"\\ff\\ff\\ff\\ff\\01\")\n  (data (i32.const 256) \"ten bytes!\")\n)",
+   "info": [
+    {
+     "name": "example:abi/probe#echo",
+     "import": false,
+     "hash": "echo"
+    },
+    {
+     "name": "example:abi/probe#point",
+     "import": false,
+     "hash": "point"
+    }
+   ],
+   "host": true,
+   "calls": [
+    {
+     "member": "echo",
+     "args": [
+      "four"
+     ],
+     "result": "\"ten byte\""
+    },
+    {
+     "member": "echo",
+     "args": [
+      "fives"
+     ],
+     "error": "too_large"
+    },
+    {
+     "member": "point",
+     "result": "{\"x\":-1,\"on\":true}"
+    },
+    {
+     "member": "echo",
+     "args": [
+      "four"
+     ],
+     "result": "\"ten byte\""
+    }
+   ]
+  },
+  {
    "name": "a result shorter than its record",
    "wat": "(module\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/probe#echo\") (param $p i32) (param $n i32) (result i32)\n    (i32.store (i32.const 16) (local.get $p))\n    (i32.store (i32.const 20) (local.get $n))\n    (i32.const 16))\n  (func (export \"example:abi/probe#point\") (result i32) (i32.const 32))\n  (data (i32.const 32) \"\\40\\00\\00\\00\\0c\\00\\00\\00\")\n  (data (i32.const 72) \"\\ff\\ff\\ff\\ff\\01\")\n)",
    "info": [
@@ -364,6 +451,225 @@
     {
      "member": "point",
      "error": "call_failed: the result is not valid: out_of_bounds at offset 8"
+    }
+   ]
+  },
+  {
+   "name": "an empty argument has a buffer",
+   "wat": "(module\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/probe#echo\") (param $p i32) (param $n i32) (result i32)\n    (i32.store (i32.const 16) (local.get $p))\n    (i32.store (i32.const 20) (local.get $n))\n    (i32.const 16))\n  (func (export \"example:abi/probe#point\") (result i32) (i32.const 32))\n  (data (i32.const 32) \"\\40\\00\\00\\00\\10\\00\\00\\00\")\n  (data (i32.const 72) \"\\ff\\ff\\ff\\ff\\01\")\n)",
+   "info": [
+    {
+     "name": "example:abi/probe#echo",
+     "import": false,
+     "hash": "echo"
+    },
+    {
+     "name": "example:abi/probe#point",
+     "import": false,
+     "hash": "point"
+    }
+   ],
+   "calls": [
+    {
+     "member": "echo",
+     "args": [
+      ""
+     ],
+     "result": "\"\""
+    }
+   ]
+  },
+  {
+   "name": "a guest that gives no buffer for an empty argument, which stays usable",
+   "wat": "(module\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param $old i32) (param $size i32) (param $align i32) (param $new i32) (result i32)\n    (i32.mul (i32.const 1024) (i32.eqz (i32.eqz (local.get $new)))))\n  (func (export \"example:abi/probe#echo\") (param $p i32) (param $n i32) (result i32)\n    (i32.store (i32.const 16) (local.get $p))\n    (i32.store (i32.const 20) (local.get $n))\n    (i32.const 16))\n  (func (export \"example:abi/probe#point\") (result i32) (i32.const 32))\n  (data (i32.const 32) \"\\40\\00\\00\\00\\10\\00\\00\\00\")\n  (data (i32.const 72) \"\\ff\\ff\\ff\\ff\\01\")\n)",
+   "info": [
+    {
+     "name": "example:abi/probe#echo",
+     "import": false,
+     "hash": "echo"
+    },
+    {
+     "name": "example:abi/probe#point",
+     "import": false,
+     "hash": "point"
+    }
+   ],
+   "calls": [
+    {
+     "member": "echo",
+     "args": [
+      ""
+     ],
+     "error": "too_large"
+    },
+    {
+     "member": "echo",
+     "args": [
+      "hi"
+     ],
+     "result": "\"hi\""
+    }
+   ]
+  },
+  {
+   "name": "an import called from cabi_realloc fails with busy, and the guest stays usable",
+   "host": true,
+   "wat": "(module\n  (import \"example:abi/probe\" \"echo\" (func $echo (param i32 i32 i32)))\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param $old i32) (param $size i32) (param $align i32) (param $new i32) (result i32)\n    (block $two\n      (br_if $two (i32.eqz (i32.gt_u (local.get $new) (i32.const 2))))\n      (call $echo (i32.const 1024) (i32.const 0) (i32.const 24)))\n    (i32.const 1024))\n  (func (export \"example:abi/probe#echo\") (param $p i32) (param $n i32) (result i32)\n    (i32.store (i32.const 16) (local.get $p))\n    (i32.store (i32.const 20) (local.get $n))\n    (i32.const 16))\n  (func (export \"example:abi/probe#point\") (result i32) (i32.const 32))\n  (data (i32.const 32) \"\\40\\00\\00\\00\\10\\00\\00\\00\")\n  (data (i32.const 72) \"\\ff\\ff\\ff\\ff\\01\")\n)",
+   "info": [
+    {
+     "name": "example:abi/probe#echo",
+     "import": false,
+     "hash": "echo"
+    },
+    {
+     "name": "example:abi/probe#point",
+     "import": false,
+     "hash": "point"
+    },
+    {
+     "name": "example:abi/probe#echo",
+     "import": true,
+     "hash": "echo"
+    }
+   ],
+   "calls": [
+    {
+     "member": "echo",
+     "args": [
+      "abc"
+     ],
+     "error": "busy"
+    },
+    {
+     "member": "echo",
+     "args": [
+      "hi"
+     ],
+     "result": "\"hi\""
+    }
+   ]
+  },
+  {
+   "name": "an argument of an import past the end of memory fails the import, and the guest stays usable",
+   "host": true,
+   "wat": "(module\n  (import \"example:abi/probe\" \"echo\" (func $echo (param i32 i32 i32)))\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/probe#echo\") (param $p i32) (param $n i32) (result i32)\n    (block $two\n      (br_if $two (i32.eqz (i32.gt_u (local.get $n) (i32.const 2))))\n      (local.set $p (i32.const 0xfffffff0)))\n    (call $echo (local.get $p) (local.get $n) (i32.const 16))\n    (i32.const 16))\n  (func (export \"example:abi/probe#point\") (result i32) (i32.const 32))\n  (data (i32.const 32) \"\\40\\00\\00\\00\\10\\00\\00\\00\")\n  (data (i32.const 72) \"\\ff\\ff\\ff\\ff\\01\")\n)",
+   "info": [
+    {
+     "name": "example:abi/probe#echo",
+     "import": false,
+     "hash": "echo"
+    },
+    {
+     "name": "example:abi/probe#point",
+     "import": false,
+     "hash": "point"
+    },
+    {
+     "name": "example:abi/probe#echo",
+     "import": true,
+     "hash": "echo"
+    }
+   ],
+   "calls": [
+    {
+     "member": "echo",
+     "args": [
+      "abc"
+     ],
+     "error": "call_failed: a region at 4294967280 past the end of memory"
+    },
+    {
+     "member": "echo",
+     "args": [
+      "hi"
+     ],
+     "result": "\"hi\""
+    }
+   ]
+  },
+  {
+   "name": "an argument of an import that is not UTF-8 fails the import, and the guest stays usable",
+   "host": true,
+   "wat": "(module\n  (import \"example:abi/probe\" \"echo\" (func $echo (param i32 i32 i32)))\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/probe#echo\") (param $p i32) (param $n i32) (result i32)\n    (block $two\n      (br_if $two (i32.eqz (i32.gt_u (local.get $n) (i32.const 2))))\n      (local.set $p (i32.const 80)))\n    (call $echo (local.get $p) (local.get $n) (i32.const 16))\n    (i32.const 16))\n  (func (export \"example:abi/probe#point\") (result i32) (i32.const 32))\n  (data (i32.const 32) \"\\40\\00\\00\\00\\10\\00\\00\\00\")\n  (data (i32.const 72) \"\\ff\\ff\\ff\\ff\\01\")\n  (data (i32.const 80) \"ab\\ff\")\n)",
+   "info": [
+    {
+     "name": "example:abi/probe#echo",
+     "import": false,
+     "hash": "echo"
+    },
+    {
+     "name": "example:abi/probe#point",
+     "import": false,
+     "hash": "point"
+    },
+    {
+     "name": "example:abi/probe#echo",
+     "import": true,
+     "hash": "echo"
+    }
+   ],
+   "calls": [
+    {
+     "member": "echo",
+     "args": [
+      "abc"
+     ],
+     "error": "call_failed: probe.echo's argument text: bad_utf8 at offset 0"
+    },
+    {
+     "member": "echo",
+     "args": [
+      "hi"
+     ],
+     "result": "\"hi\""
+    }
+   ]
+  },
+  {
+   "name": "a value that is not valid as an argument of an import fails the import, and the guest stays usable",
+   "interface": "pairs",
+   "host": true,
+   "wat": "(module\n  (import \"example:abi/pairs\" \"same\" (func $same (param i32 i32 i32)))\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/pairs#first\") (param i32 i32 i32 i32) (result i32) (unreachable))\n  (func (export \"example:abi/pairs#same\") (param $p i32) (param $n i32) (result i32)\n    (block $full\n      (br_if $full (i32.gt_u (local.get $n) (i32.const 16)))\n      (local.set $p (i32.const 64))\n      (local.set $n (i32.const 24)))\n    (call $same (local.get $p) (local.get $n) (i32.const 16))\n    (i32.const 16))\n  (data (i32.const 64) \"\\00\\00\\00\\00\\00\\00\\00\\00\\10\\00\\00\\00\\01\\00\\00\\00\\01\\00\\00\\00\\02\\00\\00\\00\")\n)",
+   "info": [
+    {
+     "name": "example:abi/pairs#first",
+     "import": false,
+     "hash": "first"
+    },
+    {
+     "name": "example:abi/pairs#same",
+     "import": false,
+     "hash": "same"
+    },
+    {
+     "name": "example:abi/pairs#same",
+     "import": true,
+     "hash": "same"
+    }
+   ],
+   "calls": [
+    {
+     "member": "same",
+     "args": [
+      {
+       "value": []
+      }
+     ],
+     "error": "call_failed: pairs.same's argument ps: bad_bool at offset 20"
+    },
+    {
+     "member": "same",
+     "args": [
+      {
+       "value": [
+        {
+         "x": 1,
+         "on": true
+        }
+       ]
+      }
+     ],
+     "result": "[{\"x\":1,\"on\":true}]"
     }
    ]
   },
@@ -446,6 +752,47 @@
       }
      ],
      "error": "call_failed: the result is not valid: out_of_bounds at offset 8"
+    }
+   ]
+  },
+  {
+   "name": "a guest with no entry for a second buffer, which frees the first and stays usable",
+   "interface": "pairs",
+   "wat": "(module\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param $old i32) (param $size i32) (param $align i32) (param $new i32) (result i32)\n    (local $at i32)\n    (block $done\n      (block $alloc\n        (br_if $alloc (i32.eqz (local.get $old)))\n        (i32.store (i32.const 24) (i32.const 0))\n        (br $done))\n      (local.set $at (i32.mul (i32.const 1024) (i32.eqz (i32.load (i32.const 24)))))\n      (i32.store (i32.const 24) (i32.const 1)))\n    (local.get $at))\n  (func (export \"example:abi/pairs#first\") (param i32 i32 i32 i32) (result i32) (unreachable))\n  (func (export \"example:abi/pairs#same\") (param $p i32) (param $n i32) (result i32)\n    (i32.store (i32.const 16) (local.get $p))\n    (i32.store (i32.const 20) (local.get $n))\n    (i32.const 16))\n)",
+   "info": [
+    {
+     "name": "example:abi/pairs#first",
+     "import": false,
+     "hash": "first"
+    },
+    {
+     "name": "example:abi/pairs#same",
+     "import": false,
+     "hash": "same"
+    }
+   ],
+   "calls": [
+    {
+     "member": "first",
+     "args": [
+      "a",
+      "b"
+     ],
+     "error": "too_large"
+    },
+    {
+     "member": "same",
+     "args": [
+      {
+       "value": [
+        {
+         "x": 1,
+         "on": true
+        }
+       ]
+      }
+     ],
+     "result": "[{\"x\":1,\"on\":true}]"
     }
    ]
   }
