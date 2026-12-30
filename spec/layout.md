@@ -40,7 +40,7 @@ the region, and a write through one is seen through the other. Sharing is a prop
 | an arena | allowed, within one arena. A pointer never leads to another arena. |
 | canonical bytes | none. A copy allocates a region for each pointer, so it un-shares the value. |
 | validation | fails `overlap` at the second pointer to a shared byte (Validation) |
-| a call | the value is copied first (`abi.md` Contained value) |
+| an argument or a result of a wasm call | fails `overlap` (`abi.md` Contained value) |
 
 ### Building
 

@@ -302,9 +302,9 @@ Reasons:
   error is in the caller's hands.
 - **Sharing.** A handle may be set in two fields, and they then share what it points to. A write
   through one is seen through the other. This is how a value is built in memory, and it costs
-  nothing. Validation still fails a value that shares with `overlap`, so canonical bytes and the
-  values that cross a call never share. `wasm::lower` copies a value that shares, which un-shares
-  it, and a host's result in a template render must not share.
+  nothing. Validation still fails a value that shares with `overlap`, so an argument or a result
+  of a call must not share. A copy gives each field bytes of its own, so canonical bytes never
+  share.
 
 A handle (`Ref`, `StrRef`, `ListRef`, `MapRef`) is the offset of what was allocated, and the
 arena that allocated it. Setting a field to a handle of another arena is a programmer error, and it

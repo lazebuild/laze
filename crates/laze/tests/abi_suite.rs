@@ -44,6 +44,22 @@ fn contained_suite() {
 }
 
 #[test]
+fn shared_text_does_not_cross() {
+    let doc = r#"{"$schema":"laze:schema","$package":"example:case","texts":{"$type":"record","a":"string","b":"string","c":"string"}}"#;
+    let l = common::loader::link(doc.as_bytes());
+    // `a` and `b` are the byte at 32. `c` is a byte after it: text, not UTF-8, or past the arena.
+    for (c, byte) in [(33u32, b'c'), (33, 0xff), (1 << 31, b'c')] {
+        let words = [0, 0, 32, 1, 32, 1, c, 1];
+        let mut mem: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+        mem.extend([b'a', byte]);
+        let arg = laze::link::Arg::Value(View { mem: &mem, off: RESERVED });
+        let (mut work, mut copy) = (Arena::new(), Arena::new());
+        let got = wasm::lower(l.get("texts").unwrap(), &arg, &mut work, &mut copy).map_err(|e| e.to_string());
+        assert_eq!(got, Err("call_failed: an argument is not valid: overlap at offset 32".into()), "c is {byte:#x} at {c}");
+    }
+}
+
+#[test]
 fn signatures_suite() {
     let doc = suite("signatures.json");
     let l = common::link_case(&doc).unwrap();
