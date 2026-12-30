@@ -12,5 +12,5 @@ wasmtime = "43"
 wasmtime-wasi = "43"
 
 [dev-dependencies]
-laze = { workspace = true, features = ["compile"] }
+laze = { workspace = true, features = ["compile", "guest"] }
 laze-lib = { path = "../../../crates/laze-lib" }
