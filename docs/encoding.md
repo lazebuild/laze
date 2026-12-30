@@ -293,5 +293,5 @@ without following pointers recursively:
 The codes and offsets are in [`spec/layout.md`, Validation](../spec/layout.md#validation).
 
 ```go
-if err := laze.Validate(a, it.VALUE()); err != nil { … }
+if err := laze.Validate(a, it); err != nil { … }
 ```

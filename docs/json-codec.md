@@ -829,9 +829,10 @@ let text = a.alloc_text(|a, text| json::encode(a, library::TYPE_SHELF, shelf, te
 ### Go (1.27+)
 
 ```go
-func Unmarshal(a *laze.Arena, t laze.Type, r io.Reader) (laze.Value, error)
-func Marshal(w io.Writer, a *laze.Arena, v laze.Value) error
-func MarshalHTML(w io.Writer, a *laze.Arena, v laze.Value) error
+func Decode(a *laze.Arena, t laze.Type, r io.Reader) (laze.Value, error)
+func Unmarshal[T laze.Generated[T]](a *laze.Arena, r io.Reader) (T, error)
+func Marshal[T laze.Typed[T]](w io.Writer, a *laze.Arena, v T) error
+func MarshalHTML[T laze.Typed[T]](w io.Writer, a *laze.Arena, v T) error
 
 type Error struct {
 	Code   string
@@ -842,11 +843,13 @@ func Pointer(text []byte, off int) string
 ```
 
 ```go
-v, err := lazejson.Unmarshal(a, library.TypeShelf, r) // v.Type is library.TypeShelf
-shelf := library.Shelf{VIEW: v.View}
-err = lazejson.Marshal(w, a, shelf.VALUE())
-text, err := a.NewText(func(w io.Writer) error { return lazejson.Marshal(w, a, shelf.VALUE()) })
+shelf, err := lazejson.Unmarshal[library.Shelf](a, r)
+err = lazejson.Marshal(w, a, shelf)
+text, err := a.NewText(func(w io.Writer) error { return lazejson.Marshal(w, a, shelf) })
 ```
+
+`Decode` takes any type and returns a `laze.Value`. `Unmarshal` is `Decode` for a generated struct,
+option or fixed list, which it returns.
 
 There is no codec object, since the arena has all that a call works with. A type reached through
 links has its target's JSON mapping, so `library.TypeBook`, declared as `"api.book"`, is written as
