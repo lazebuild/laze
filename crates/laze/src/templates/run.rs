@@ -755,8 +755,8 @@ impl Members<'_, '_> {
     }
 }
 
-/// The output sink of a func that a hole calls. It writes to the output of the render, within the
-/// bytes that are left.
+/// The output sink of a func that a hole calls. It writes to the output of the render, at most
+/// [`CHUNK`] bytes at once, within the bytes that are left.
 struct Through<'s> {
     sink: &'s mut dyn Sink,
     left: u64,
@@ -771,7 +771,9 @@ impl Sink for Through<'_> {
             self.over = true;
             return Err(Refused);
         }
-        self.sink.write(bytes).inspect_err(|_| self.refused = true)?;
+        for piece in bytes.chunks(CHUNK) {
+            self.sink.write(piece).inspect_err(|_| self.refused = true)?;
+        }
         self.left -= n;
         Ok(())
     }

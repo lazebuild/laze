@@ -1,5 +1,6 @@
 use laze::Budget;
-use laze::link::{Arg, Implementation};
+use laze::link::{Arg, Implementation, Refused};
+use laze::templates::{CHUNK, Instance};
 use laze::view::{Arena, Elem, List, Str, View};
 
 #[allow(dead_code)]
@@ -18,6 +19,29 @@ const SCHEMA: &str = r#"{"$schema":"laze:schema","$package":"example:case",
 "aOption":{"$type":"option","of":"string"},
 "boxed":{"$type":"option","of":{"$type":"box","of":"book"}}
 }"#;
+
+#[test]
+fn a_callee_writes_in_pieces() {
+    let decls = r#""h":{"$type":"interface","write":{"$type":"func","params":{"out":{"$type":"sink","of":"u8"}}}}"#;
+    let l = sets::package(SCHEMA, decls, &["h"], &main_with(&[], "string"));
+    let host = Host {
+        interface: l.interface("h").unwrap(),
+        answer: Box::new(|_, args, _| {
+            let [out] = laze::link::args::<1>(args)?;
+            out.sink()?.write(&[b'x'; 2 * CHUNK + 1])?;
+            Ok(0)
+        }),
+    };
+    let set = sets::set(l, &[("main.tmpl", "{% define main %}{{ h.write() }}{% end %}")]).unwrap();
+    let instance = Instance::new(set, &[&host]).unwrap();
+    let mut pieces = Vec::new();
+    let mut out = |bytes: &[u8]| -> Result<(), Refused> {
+        pieces.push(bytes.len());
+        Ok(())
+    };
+    sets::render_to(&instance.export("page").unwrap(), 0, &[], Budget::Untrusted, &mut Arena::new(), &mut out, &mut Vec::new()).unwrap();
+    assert_eq!(pieces, [CHUNK, CHUNK, 1]);
+}
 
 #[test]
 fn arguments_read_from_memory() {
