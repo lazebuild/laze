@@ -16,8 +16,8 @@ directly.
 There are two operations on them:
 
 ```
-instantiate(unit, implementations) -> instance
-instance.export(interface)         -> implementation
+instantiate(arena, unit, implementations) -> instance
+instance.export(interface)                -> implementation
 ```
 
 The implementation that `export` returns is an input of `instantiate`. So host code, template sets
@@ -39,22 +39,19 @@ For each import of the unit, in order:
    instantiation fails with `missing_func`. If the hashes differ, it fails with `incompatible_func`.
 3. Keep the index of each member in the implementation's interface. A call then uses the index, not
    the name.
-4. Read each value member that the unit uses once, validate the value, and copy it into an arena
-   that the instance owns. If the read fails or the value is not valid, instantiation fails. A
-   template set reads its values here. A wasm guest calls the member at this point, as a func
-   without params (`abi.md`).
+4. Make an empty arena over the free bytes of the given one, with its steps and its depth (Arenas).
+   The given arena has no room meanwhile. Call each value member that the unit uses there, once. If a
+   call fails, instantiation fails. A unit that uses none runs no code, so it instantiates at any depth.
+5. Copy the values to memory of the instance. Then the empty arena ends, and code that kept it finds
+   no room there. So an instance leaves nothing in the given arena, and does not depend on it.
 
 If no import uses an implementation, instantiation fails with `unused_interface`. Each error names
 the package and the interface. The two errors of step 2 also name the member.
 
-The **height** of host code is 0. The height of an instance is 1 more than the greatest height of
-its implementations. If it would be more than 16, instantiation fails with `instance_height`. The
-limit bounds how deep calls between units nest.
-
 ## Calling a member
 
-One operation runs a member of any implementation: `call(member, args, call)`. It takes the member's
-index in the interface, one argument for each param, and what the call may use.
+One operation runs a member of any implementation: `call(arena, member, args)`. It takes an arena
+(Arenas), the member's index in the interface, and one argument for each param.
 
 | Argument | For | Holds |
 | --- | --- | --- |
@@ -66,31 +63,85 @@ index in the interface, one argument for each param, and what the call may use.
 | values | a `sink` of any other type | where the func writes values, one at a time |
 | source | a `source` | where the func reads bytes, in pieces |
 
-| A call has | |
-| --- | --- |
-| out | an empty arena. The implementation may use its free space while it runs. |
-| limits | the steps, bytes, output and depth that a template set may spend (`template.md` Limits). The default is the limits for untrusted values. A template set gives a call that it makes the steps and bytes it has left. |
-| spent | the steps and bytes that a template set spent, which it sets, also in a call that fails |
+A call returns 64 bits. A scalar result is those bits, as for a scalar argument. A result of any
+other type is a value that the implementation adds to the arena, and the bits say where it is. That
+includes a `string`, a trusted type and a `list` of `u8`. A func without a result returns 0. A
+caller reads a value member with a call without arguments.
 
-A scalar result is 64 bits, as for a scalar argument. A result of any other type is a value at the
-first offset of the `out` arena after its reserved bytes (`layout.md` Arena). That includes a
-`string`, a trusted type and a `list` of `u8`. A func without a result returns none. A caller reads
-a value member with a call without arguments.
+A pointer never leads to another arena. So a result may point at what is in the arena of the call,
+and a func copies what it keeps of an argument in any other. In a wasm guest, every argument is in
+an arena of its own.
 
 - The implementation validates each argument in memory that it reads. The caller validates a result
   that came from a wasm module, and trusts a result from host code or a template set.
-- A call never changes its limits. A template set pays for the arguments that it passes
-  (`program.md` Host calls). When it calls another template set, it also pays for what that set
-  spent, even if the call fails. What host code and wasm do is not counted.
 - A caller that receives a `bool`, a `char` or an enum checks that the bits are a value of the type.
 
 | Error | When |
 | --- | --- |
 | `call_failed` | The implementation failed, with a message for a person. |
-| `too_large` | The out arena has no room for the result. |
+| `too_large` | The arena has no room for the call or its result, or calls nest too deep. |
 | `busy` | The implementation is in another call and does not wait for it. A wasm instance runs one call at a time (`abi.md` Call). |
 | `refused` | The caller refused a write or a read (Sinks and sources). |
-| `cost_limit`, `memory_limit` | The call went past its steps or its bytes. |
+| `cost_limit` | The arena has too few steps left. |
+
+## Arenas
+
+An arena is a block of memory of a fixed size, the steps it was made with, and five numbers. It is
+all the memory that an operation takes. It never grows, and the block never moves.
+
+The arena has the steps because memory alone does not bound a request: a small rule or template can
+loop for a very long time in a few bytes. All that a request runs shares the one count, such as a
+render that calls host code that renders again, and code that is called can't add to it.
+
+| Number | Is |
+| --- | --- |
+| `base` | the end of the values that the code that runs can't drop |
+| `len` | the end of the values. A new value goes here. |
+| `end` | the start of the working state, which fills the rest of the block. The bytes from `len` to `end` are free. |
+| `steps` | the work that is left, in steps (`program.md` Cost) |
+| `depth` | how many calls the code that runs is in |
+
+An empty arena has `base` and `len` 8, because bytes 0 to 7 hold no value (`layout.md` Arena). Its
+`end` is the size of the block, and its `depth` is 0.
+
+Code gives back what it no longer needs in two ways. A truncate sets `len` back to an earlier
+length, or to `base` if that is higher. A length above `len` is a programmer error. A reset
+truncates to `base`, and sets `end` back to where it was when the code started. Outside a call, it
+also gives back the steps that the arena was made with. In a call it gives none, so the code never
+has more steps than its caller has left.
+
+An operation is a decode, a validation, a copy, a check, an encode, a render, a call or an
+instantiate. It takes one arena:
+
+- It adds its result at `len`. The values that it reads may be in the same arena or in another.
+- It works at the end, and sets `end` back when it returns or fails.
+- If it fails, it truncates to the `len` that it started at. It does not give steps back.
+- If it needs more bytes than are free, it fails with `too_large`. It may succeed in a larger arena.
+- If it needs more steps than are left, it fails with `cost_limit`. Only a check and a render take
+  steps.
+
+An operation may call code: a func, a sink, a source, the code that writes a text (Texts), or the
+code that takes the violations of a check. Each is a call in the same arena:
+
+- A call has a `base` of its own, which starts at `len`. The block ends at `end` for it, and `depth`
+  is 1 more. When the code returns, its caller goes on with its own three.
+- Code can drop only what it added itself. What a sink or a source adds belongs to the code that
+  supplied it. So after a sink adds, `base` is `len` for every call from the one that it was given
+  to up to the one that wrote. The code that supplied it keeps its `base`, so it can drop what it
+  added.
+- What a call added stays if it succeeds. If it fails, the caller's truncate drops it, and what the
+  caller's own sinks added. What a sink from further out added stays, because it raised the caller's
+  `base` too.
+- Calls nest at most 32 deep, and one more fails with `too_large` before its code runs. The call
+  that a program makes counts too. A write or a read runs one call deeper than the code that makes
+  it, through however many calls the sink or the source was passed, so code that is 32 calls deep
+  can't write. This bounds the stack of the thread, which the block does not. An arena that the code
+  makes itself counts from 0, so such code bounds its own depth.
+
+Every implementation counts the same steps, so a run that takes too many stops at the same place on
+each. The bytes that an operation needs differ, and an implementation documents its own. For
+requests from untrusted senders, 2^20 steps and 2^6 more for each byte of the block keep the work
+linear in the largest request that fits.
 
 ## Sinks and sources
 

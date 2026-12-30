@@ -104,22 +104,6 @@
         "interface": "shop",
         "member": "get"
       }
-    },
-    {
-      "name": "an implementation of height 15",
-      "imports": [{ "schema": 0, "interface": "shop", "members": ["get"] }],
-      "given": [{ "schema": 0, "interface": "shop", "height": 15 }],
-      "bound": [[0]]
-    },
-    {
-      "name": "an implementation of height 16",
-      "imports": [{ "schema": 0, "interface": "shop", "members": ["get"] }],
-      "given": [{ "schema": 0, "interface": "shop", "height": 16 }],
-      "error": {
-        "code": "instance_height",
-        "package": "example:shop@1.0.0",
-        "interface": "shop"
-      }
     }
   ]
 }
