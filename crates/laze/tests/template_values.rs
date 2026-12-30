@@ -5,7 +5,7 @@ use laze::view::{Arena, Elem, List, Str, View};
 #[allow(dead_code)]
 mod common;
 
-use common::given::Host;
+use common::given::{give, Host};
 use common::sets::{self, main_with};
 
 const SCHEMA: &str = r#"{"$schema":"laze:schema","$package":"example:case",
@@ -97,4 +97,41 @@ fn arguments_of_a_call() {
     let hosts: [&dyn Implementation; 1] = [&host];
     let out = sets::run(l, &[("main.tmpl", src)], &hosts, &[Arg::Value(View { mem, off })], Budget::Untrusted);
     assert_eq!(out.unwrap().0, "yes");
+}
+
+#[test]
+fn objects_in_arguments() {
+    let decls = r#""at":{"$type":"record","x":"u8"},
+        "ats":{"$type":"list","of":{"$type":"record","x":"u8"}},
+        "h":{"$type":"interface","at":"at","ats":"ats",
+            "some":{"$type":"func","params":{"p":{"$type":"option","of":"at"}},"result":"string"},
+            "many":{"$type":"func","params":{"ps":"ats"},"result":"string"}}"#;
+    let l = sets::package(SCHEMA, decls, &["h"], &main_with(&[], "string"));
+    let interface = l.interface("h").unwrap();
+    let host = Host {
+        interface,
+        answer: Box::new(move |name, args, call| {
+            let i = interface.member(name).unwrap();
+            let m = interface.members().get(i);
+            let json = match args {
+                [] if name == "at" => r#"{"x":7}"#.to_string(),
+                [] => r#"[{"x":8},{"x":9}]"#.to_string(),
+                [Arg::Value(v)] => {
+                    let mut text = Vec::new();
+                    laze::json::encode(&mut Arena::new(), interface.at(m.params().get(0).type_()), *v, &mut text).unwrap();
+                    format!("{:?}", String::from_utf8(text).unwrap())
+                }
+                _ => panic!("the arguments of {name}"),
+            };
+            give(interface.at(m.type_().get().unwrap()), &json, call)
+        }),
+    };
+    for (src, want) in [
+        ("h.some(optional.of(h.at))", r#"{"x":7}"#),
+        ("h.many([h.ats[1]])", r#"[{"x":9}]"#),
+        ("h.many(h.ats + [h.ats[0]])", r#"[{"x":8},{"x":9},{"x":8}]"#),
+    ] {
+        let out = sets::run(l, &[("main.tmpl", &format!("{{% define main %}}{{{{ {src} }}}}{{% end %}}"))], &[&host], &[], Budget::Untrusted);
+        assert_eq!(out.map(|o| o.0).as_deref(), Ok(want), "{src}");
+    }
 }

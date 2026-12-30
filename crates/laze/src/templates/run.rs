@@ -868,7 +868,7 @@ fn pending<'v>(v: ValueRef<'v>, t: Type<'_>, written: &mut Arena) -> Result<Pend
         }
         ArgKind::Value => {
             let in_place = match v {
-                ValueRef::Object(o) if same(o.ty(), d) => Some(o.view()),
+                ValueRef::Object(o) if o.ty().deref() == d => Some(o.view()),
                 ValueRef::List(l) => l.value_of(d),
                 ValueRef::Map(m) => m.value_of(d),
                 _ => None,
@@ -879,11 +879,6 @@ fn pending<'v>(v: ValueRef<'v>, t: Type<'_>, written: &mut Arena) -> Result<Pend
             }
         }
     })
-}
-
-fn same(a: Type<'_>, b: Type<'_>) -> bool {
-    let (a, b) = (a.deref(), b.deref());
-    a.linked().layout.hashes().get(a.index).bytes() == b.linked().layout.hashes().get(b.index).bytes()
 }
 
 fn scalar_bits(v: ValueRef<'_>, t: Type<'_>) -> Result<u64, (&'static str, String)> {
@@ -1018,7 +1013,7 @@ fn encode(v: ValueRef<'_>, t: Type<'_>, arena: &mut Arena) -> Result<u32, Bad> {
                     None => Some(at),
                 }
             }
-            (_, ValueRef::Object(o)) if same(o.ty(), d) => {
+            (_, ValueRef::Object(o)) if o.ty().deref() == d => {
                 place.copy(d, o.view())?;
                 None
             }
