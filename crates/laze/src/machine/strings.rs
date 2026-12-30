@@ -490,6 +490,6 @@ pub(crate) fn parse_float(s: &str) -> Option<f64> {
     if i != b.len() {
         return None;
     }
-    let d: f64 = nearest(s);
+    let d = nearest(s, false);
     d.is_finite().then_some(d)
 }

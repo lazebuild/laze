@@ -746,6 +746,10 @@ let off = json::decode(library::TYPE_SHELF, input, &mut arena)?;
 - The tokenizer is the library's own, over `&[u8]` with a `u32` position. A number token is
   ASCII, so `core::str::from_utf8` on it is cheap and safe, then `parse::<f64>()` or
   `parse::<f32>()`.
+- `parse` takes up to 12 µs for a number of over 19 digits near halfway between two floats, so
+  1 MiB of them took almost half a second. `json/float.rs` gives it only the first 18 digits, and
+  those plus one. If the two floats differ, the other digits decide which is nearer, in two integers
+  of 4096 bits on the stack.
 - The shortest digits of a float are the library's own (`json/float.rs`), a port of the method of
   Go's `internal/strconv`, which <https://research.swtch.com/fp> explains. The numbers that read back
   as the float are an interval, scaled by a power of ten to a width of 1 to 10. Its number that ends

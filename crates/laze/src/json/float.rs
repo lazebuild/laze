@@ -1,10 +1,163 @@
-//! The shortest digits of a float (`spec/json.md` Floats). This is a port of `shortFloat` and
-//! `uscale` of Go's `internal/strconv`, which <https://research.swtch.com/fp> explains.
+//! The float nearest to a text, and the shortest digits of a float (`spec/json.md` Floats).
 //!
-//! The numbers that read back as a float are an interval around it. The interval is scaled by a
-//! power of ten to a width of at least 1 and less than 10, so it holds a whole number, and at most
-//! one that ends in 0. The one that ends in 0 has the fewest digits. Without one, all have the same
-//! number of digits, and the nearest to the float is written.
+//! [`shortest`] is a port of `shortFloat` and `uscale` of Go's `internal/strconv`, which
+//! <https://research.swtch.com/fp> explains. The numbers that read back as a float are an interval
+//! around it. The interval is scaled by a power of ten to a width of at least 1 and less than 10,
+//! so it holds a whole number, and at most one that ends in 0. The one that ends in 0 has the
+//! fewest digits. Without one, all have the same number of digits, and the nearest to the float is
+//! written.
+
+use core::cmp::Ordering;
+
+/// The first digits that [`nearest`] reads of a number that it does not give to `parse` whole. One
+/// more unit of the last has at most 19 digits too.
+const LEAD: u32 = 18;
+
+/// The float nearest to `text`, an `f32` if `single`. The text is digits with an optional sign,
+/// point and exponent. A tie goes to the even float, and a number past the largest float is an
+/// infinity.
+///
+/// `parse` is fast for up to 19 digits, not counting the zeros before them. With more it takes up to
+/// 12 µs for a number near halfway between two floats, and in a text of 655,360 bytes or more it can
+/// misread the exponent. Of such a number this reads only the first digits, and the others decide
+/// which of two floats is nearer.
+pub(crate) fn nearest(text: &str, single: bool) -> f64 {
+    let b = text.as_bytes();
+    // Most numbers are too short for 20 digits, so there is no need to count.
+    if b.len() <= 19 {
+        return parse(text, single);
+    }
+    let end = b.iter().position(|&c| c | 0x20 == b'e').unwrap_or(b.len());
+    let mantissa = &b[..end];
+    let digits = mantissa.iter().filter(|&&c| c >= b'0').skip_while(|&&c| c == b'0').count();
+    if digits <= 19 && text.len() < 655_360 {
+        return parse(text, single);
+    }
+    // The magnitude is `lead × 10^exp`, or less than `10^exp` more if `more` is set.
+    let (mut lead, mut exp, mut n) = (0, 0i64, 0);
+    let (mut point, mut more) = (false, false);
+    for &c in mantissa {
+        point |= c == b'.';
+        if c < b'0' {
+            continue;
+        }
+        exp -= point as i64;
+        if n < LEAD {
+            lead = lead * 10 + (c - b'0') as u64;
+            n += (lead != 0) as u32;
+        } else {
+            exp += 1;
+            more |= c != b'0';
+        }
+    }
+    let power = b.get(end + 1..).unwrap_or_default();
+    let e = power.iter().filter(|&&c| c >= b'0').fold(0, |e, c| (e * 10 + (c - b'0') as i64).min(1 << 40));
+    exp += if power.first() == Some(&b'-') { -e } else { e };
+    let mut x = scaled_by_ten(lead, exp, single);
+    if more {
+        // The floats of both ends are the same, or one follows the other.
+        let next = scaled_by_ten(lead + 1, exp, single);
+        if x != next && past_half(mantissa, exp + LEAD as i64, x, single) {
+            x = next;
+        }
+    }
+    if b[0] == b'-' { -x } else { x }
+}
+
+fn parse(text: &str, single: bool) -> f64 {
+    if single { text.parse::<f32>().expect("a number") as f64 } else { text.parse().expect("a number") }
+}
+
+/// The float nearest to `m × 10^exp`, or an infinity past the largest. `m` has at most 19 digits.
+fn scaled_by_ten(mut m: u64, exp: i64, single: bool) -> f64 {
+    let mut text = *b"0000000000000000000e+0000";
+    for c in text[..19].iter_mut().rev() {
+        *c += (m % 10) as u8;
+        m /= 10;
+    }
+    if exp < 0 {
+        text[20] = b'-';
+    }
+    let mut e = exp.unsigned_abs().min(9999);
+    for c in text[21..].iter_mut().rev() {
+        *c += (e % 10) as u8;
+        e /= 10;
+    }
+    parse(str::from_utf8(&text).expect("ASCII"), single)
+}
+
+/// Whether a number rounds up from the float `x`, an `f32` if `single`, to the next: whether it is
+/// past halfway, or halfway and `x` is odd. The number is `0.d₁d₂d₃… × 10^exp` with the digits of
+/// `mantissa` from the first that is not 0.
+fn past_half(mantissa: &[u8], exp: i64, x: f64, single: bool) -> bool {
+    let (mut number, mut half) = (Natural::default(), Natural::default());
+    let mut digits = mantissa.iter().filter(|&&c| c != b'.').skip_while(|&&c| c <= b'0');
+    // `part` holds the digits after those in `number`, and `unit` is 10 to the power of their count.
+    let (mut part, mut unit, mut n) = (0, 1, 0);
+    for c in digits.by_ref().take(HALF_DIGITS) {
+        (part, unit, n) = (part * 10 + (c - b'0') as u64, unit * 10, n + 1);
+        if n % 19 == 0 {
+            number.mul_add(unit, part);
+            (part, unit) = (0, 1);
+        }
+    }
+    number.mul_add(unit, part);
+    let more = digits.any(|&c| c != b'0');
+    // `x` is `m × 2^q`.
+    let (bits, size, bias) = if single { ((x as f32).to_bits() as u64, 23, 150) } else { (x.to_bits(), 52, 1075) };
+    let (fraction, biased) = (bits & ((1 << size) - 1), (bits >> size) as i64);
+    let (m, q) = (fraction | ((biased != 0) as u64) << size, biased.max(1) - bias);
+    half.mul_add(0, 2 * m + 1);
+    // Each side takes the negative powers of the other, so both are whole numbers.
+    number.scale(10, exp - n);
+    half.scale(10, n - exp);
+    half.scale(2, q - 1);
+    number.scale(2, 1 - q);
+    match number.words.iter().rev().cmp(half.words.iter().rev()) {
+        Ordering::Less => false,
+        Ordering::Equal => more || m & 1 == 1,
+        Ordering::Greater => true,
+    }
+}
+
+/// More digits than a number halfway between two floats has, which is at most 768.
+const HALF_DIGITS: usize = 800;
+
+/// A natural number, in `len` words from the lowest and then zeros. 4096 bits hold `10^800` times
+/// the greatest power that [`past_half`] scales it by, `2^1075` or `10^324`.
+struct Natural {
+    words: [u64; 64],
+    len: usize,
+}
+
+impl Default for Natural {
+    fn default() -> Self {
+        Natural { words: [0; 64], len: 0 }
+    }
+}
+
+impl Natural {
+    /// Multiplies by `by`, and then adds `add`.
+    fn mul_add(&mut self, by: u64, mut add: u64) {
+        for w in &mut self.words[..self.len] {
+            (*w, add) = w.carrying_mul(by, add);
+        }
+        if add != 0 {
+            self.words[self.len] = add;
+            self.len += 1;
+        }
+    }
+
+    /// Multiplies by `base^n`, or by 1 if `n` is negative.
+    fn scale(&mut self, base: u64, n: i64) {
+        let mut n = n.max(0) as u32;
+        while n > 0 {
+            let k = n.min(u64::MAX.ilog(base));
+            self.mul_add(base.pow(k), 0);
+            n -= k;
+        }
+    }
+}
 
 /// The digits of a finite float without its sign, `0.d₁d₂d₃… × 10^point`.
 pub(crate) struct Decimal {
@@ -215,6 +368,75 @@ mod tests {
         let d = super::shortest(bits, single);
         let digits = str::from_utf8(&d.digits[..d.len]).unwrap();
         assert_eq!((digits, d.point), (&*want.0, want.1), "{bits:#x} {single}");
+    }
+
+    /// Checks [`super::nearest`] against `parse`, whose slow path is right for any text shorter than
+    /// 655,360 bytes.
+    fn check_nearest(text: &str) {
+        for text in [text, &format!("-{text}")] {
+            let (single, double) = (text.parse::<f32>().unwrap(), text.parse::<f64>().unwrap());
+            assert_eq!(super::nearest(text, true).to_bits(), (single as f64).to_bits(), "f32 {text}");
+            assert_eq!(super::nearest(text, false).to_bits(), double.to_bits(), "f64 {text}");
+        }
+    }
+
+    /// The digits from the first that is not 0, and the point, of the number halfway between two
+    /// floats.
+    fn halfway(x: f64, y: f64) -> (String, i32) {
+        // 319 digits, a point and 1080 digits hold any float.
+        let (x, y) = (format!("{x:01400.1080}"), format!("{y:01400.1080}"));
+        // Half of the sum is 5 times the sum, with the point a place further left.
+        let mut carry = 0;
+        let mut digits = Vec::new();
+        for (a, b) in x.bytes().zip(y.bytes()).rev().filter(|&(a, _)| a != b'.') {
+            carry += 5 * (a - b'0' + b - b'0');
+            digits.push(b'0' + carry % 10);
+            carry /= 10;
+        }
+        digits.reverse();
+        let digits = String::from_utf8(digits).unwrap();
+        let first = digits.find(|c| c != '0').unwrap();
+        (digits[first..].to_string(), 318 - first as i32)
+    }
+
+    #[test]
+    fn nearest_to_a_number_near_halfway() {
+        // The odd steps visit each exponent.
+        let doubles = (1..f64::MAX.to_bits()).step_by(0xf_3a5b_79c1_d357).map(|b| (f64::from_bits(b), f64::from_bits(b + 1)));
+        let singles = (1..f32::MAX.to_bits()).step_by(0x7f_1357).map(|b| (f32::from_bits(b) as f64, f32::from_bits(b + 1) as f64));
+        for (x, y) in doubles.chain(singles) {
+            let (digits, point) = halfway(x, y);
+            check_nearest(&format!("0.{digits}e{point}"));
+            check_nearest(&format!("0.{digits}1e{point}"));
+            for n in [18, 19, 20, 25, 40, 300] {
+                check_nearest(&format!("0.{}e{point}", &digits[..n]));
+            }
+        }
+    }
+
+    #[test]
+    fn nearest_at_the_bounds() {
+        // Halfway between the largest float and an infinity, 0 and the least float, and others near a
+        // bound of `f64` or `f32`.
+        for digits in [
+            "17976931348623158079372897140530341507993",
+            "34028235677973366163753939545814",
+            "24703282292062327208299",
+            "22250738585072014",
+            "70064923216240853546",
+            "117549435",
+            "9007199254740993",
+            "99999999999999999999999",
+            "6391797812843790512304",
+        ] {
+            for n in 1..=digits.len() {
+                let (first, rest) = digits[..n].split_at(1);
+                for power in ["", "e308", "E+308", "e38", "e-324", "e-308", "e-46", "e-45", "e-38", "e999", "e-999"] {
+                    check_nearest(&format!("{first}.{rest}{power}"));
+                    check_nearest(&format!("0.000{first}{rest}{power}"));
+                }
+            }
+        }
     }
 
     #[test]

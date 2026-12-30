@@ -9,11 +9,8 @@
 //! The codec keeps no state. Reuse the arenas, and neither a decode nor an encode allocates once
 //! they have grown. `docs/json-codec.md` describes the design.
 
-use alloc::string::String;
 use alloc::vec::Vec;
-use core::fmt::{self, Write as _};
-use core::num::ParseFloatError;
-use core::str::FromStr;
+use core::fmt;
 
 use crate::formats::layout::NodeKind as Kind;
 use crate::link::{Sink, Source};
@@ -24,7 +21,7 @@ mod base64;
 mod float;
 mod node;
 
-pub(crate) use float::{shortest, Decimal};
+pub(crate) use float::{nearest, shortest, Decimal};
 use node::Schemas;
 use crate::linked::{u32_at, Ty};
 use crate::node::LayoutNode;
@@ -1545,17 +1542,11 @@ impl<'m, I: Input> Run<'_, 'm, I> {
             Some(b'-' | b'0'..=b'9') => {
                 let (s, e, _) = self.number()?;
                 let text = core::str::from_utf8(&self.from(s)[..(e - s) as usize]).unwrap();
-                let (bits, finite) = if single {
-                    let x: f32 = nearest(text);
-                    (x.to_bits() as u64, x.is_finite())
-                } else {
-                    let x: f64 = nearest(text);
-                    (x.to_bits(), x.is_finite())
-                };
-                if !finite {
+                let x = nearest(text, single);
+                if !x.is_finite() {
                     return Err(Error::new(Code::OutOfRange, at));
                 }
-                bits
+                if single { (x as f32).to_bits() as u64 } else { x.to_bits() }
             }
             _ => return Err(self.mismatch()),
         };
@@ -2605,28 +2596,6 @@ pub(crate) fn write_float(out: &mut impl Output, bits: u64, single: bool) {
     out.put(&text[x.is_sign_positive() as usize..end]);
 }
 
-/// The float nearest to `text`, which is digits with an optional sign, point and exponent. A tie
-/// goes to the even float, and a number past the largest float is an infinity.
-pub(crate) fn nearest<F: FromStr<Err = ParseFloatError>>(text: &str) -> F {
-    // `parse` misreads an exponent of 655,360 or more. In a shorter text such a number is still 0
-    // or an infinity.
-    if text.len() < 655_360 {
-        return text.parse().expect("a number");
-    }
-    let (mantissa, e) = text.split_once(['e', 'E']).unwrap_or((text, "0"));
-    let past = if e.starts_with('-') { i64::MIN / 2 } else { i64::MAX / 2 };
-    let point = mantissa.find('.').unwrap_or(mantissa.len());
-    let first = mantissa.find(|c| matches!(c, '1'..='9')).unwrap_or(mantissa.len());
-    let x10 = e.parse().unwrap_or(past) + point as i64 - first as i64 + (first > point) as i64;
-    // A tie between two floats has at most 768 digits. Past those, any digit but 0 breaks the tie.
-    let mut digits = mantissa[first..].bytes().filter(|&b| b != b'.');
-    let mut near = String::from(if text.starts_with('-') { "-0." } else { "0." });
-    near.extend(digits.by_ref().take(768).map(char::from));
-    near.push(if digits.any(|b| b != b'0') { '1' } else { '0' });
-    write!(near, "e{}", x10.clamp(-9999, 9999)).unwrap();
-    near.parse().expect("a number")
-}
-
 #[cfg(all(test, feature = "compile"))]
 mod tests {
     use crate::common::tree;
@@ -2756,7 +2725,7 @@ mod tests {
                 (format!("9007199254740993.{zeros}"), 9007199254740992.0),
                 (format!("9007199254740993.{zeros}1"), 9007199254740994.0),
             ] {
-                assert_eq!(super::nearest::<f64>(&text), want, "{}, {n} zeros", text.replace(&zeros, ""));
+                assert_eq!(super::nearest(&text, false), want, "{}, {n} zeros", text.replace(&zeros, ""));
             }
         }
     }
