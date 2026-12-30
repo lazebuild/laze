@@ -766,7 +766,7 @@ A build returns the first error in this order:
 1. Load and document errors, in load order (Build). A document more than 63 levels deep fails
    `depth_limit` (Structure). Its other errors come after, in this order:
    1. The first violation of a rule of `schema.json`, in Check order (`rules.md` Checking). Its code
-      is the rule's id, and its pointer is the violation's path. A check that stops at a limit fails
+      is the rule's id, and its pointer is the violation's path. A check that stops fails
       `too_large` at the path where it stopped.
    2. `meta_package`: a document other than the built-in `schema.json` has the package
       `laze:schema`.
@@ -833,8 +833,8 @@ schema document. It holds only what a schema author writes. A schema's layout is
 Decoding a document as a value of `schema.json#schema` checks each object's keys, and which `$json`
 options each kind takes. The rules of `schema.json` check counts, the Names table, package names,
 the forms of `rule` and `$json`, and that a `rule` is never a data type. A build runs these rules on
-each document, so they are the definition of these checks. The check of a document stays within the
-steps that `rules.md` Cost gives it, because each rule's cost is linear in the value it is on.
+each document, so they are the definition of these checks. The cost of each rule is linear in the
+value it is on, so the steps that `interface.md` Arenas gives for a request are enough.
 
 `schema.json` does not express these checks, which only this document defines:
 

@@ -2,8 +2,8 @@
 
 How `$rules` (`schema.md` Rules) are checked against a value: the CEL environment, the cost of a
 check, and the violations that a check reports. Values are untrusted and schemas are trusted. The
-size of a schema's expressions is bounded when the schema compiles, and the work of a check is
-bounded by a budget that is linear in the value's size.
+size of a schema's expressions is bounded when the schema compiles, and the arena of a check bounds
+its work and its memory (`interface.md` Arenas).
 
 ## Environment
 
@@ -169,15 +169,15 @@ bytes than a program holds (`program.md` Program).
 
 ## Checking
 
-A check takes a value of a type and returns the value's violations in Check order, or an error
-with the violations found before the error. In both cases it also returns what it spent (Cost).
+A check takes an arena and a value of a type. It gives the value's violations in Check order, or an
+error with the violations found before the error.
 
 | Rule | |
 | --- | --- |
 | Check order | A value's rules are checked before the values inside it, depth first: its rules in Order (`schema.md` Rules), then record and tuple fields and the set case in order, list elements and map entries in index order, and an option's or box's payload. |
 | Violation | A rule whose expression evaluates to `false` is a violation. A rule whose expression evaluates to an error is a violation too, with the message `eval_error`. |
 | Report | A violation reports the rule's id, its message and the value's path. The message is the rule's `message`, or the rule's id when the rule has none. Error text from evaluation is implementation-defined and not reported. |
-| Stop | A check past a limit of Cost stops with `cost_limit` or `memory_limit` at the path of the value being checked, with the violations found before it. A check past the max of its work arena stops with the arena's `too_large` (`program.md` Cost), which says nothing about the value. |
+| Stop | A check whose arena has too few steps left stops with `cost_limit` at the path of the value being checked, with the violations found before it. One whose arena has no room stops with `too_large`, which has no path. |
 
 ### Paths
 
@@ -197,60 +197,18 @@ checked value writes (`json.md`). The root is `""`. Each value inside another ad
 ## Cost
 
 A schema's rules compile to a program (`program.json`) that the schema's `.laze` file holds, so
-every implementation runs the same instructions. The code that runs each rule, and that reaches the
-values inside a value, is in the program too (`program.md` Checks) and costs no steps of its own. A
-check counts two things as it runs: steps, the work done, and bytes, the storage built. `n` is the
-byte length of the value's regions (`layout.md` Validation): its inline part and every region its
-pointers lead to, without padding or the arena's other bytes.
+every implementation runs the same instructions. A check counts its work in steps, and takes them
+from its arena. `program.md` Cost gives the charges. An instruction costs 1 step, and more if it
+reads or builds long strings, visits the elements of a list or a map, or matches a pattern. The code
+that runs each rule, and that reaches the values inside a value, is in the program too (`program.md`
+Checks) and costs no steps of its own.
 
-| Count | Limit | Past it |
-| --- | --- | --- |
-| steps | 2^20 + 2^6 x n for the whole check | `cost_limit` |
-| bytes | 2^20 + 2^4 x n for each rule, at most 2^28. The count starts at 0 for each rule. | `memory_limit` |
+A violation costs 1 step per byte of its path. The bytes are counted before `~` and `/` are escaped:
+1 for the `/` of each step that adds a token, and the UTF-8 bytes of the token, which is a name, a
+key's text or an index's digits. An implementation has these lengths without reading the names and
+keys.
 
-These are the limits for a value from an untrusted sender. A caller may give a check other limits,
-and a bytes limit above 2^28 counts as 2^28.
-
-A charge that would take a count past its limit is not paid. The check stops with that limit's error
-(Checking) at the path of the value whose rule was being evaluated or reported. The check stops even
-where the expression would absorb an error, as `||` and `&&` do.
-
-| Charge | Steps |
-| --- | --- |
-| an instruction executed, charged first | 1 |
-| an instruction that inspects or builds string bytes, other than `matches` | 1 per 64 bytes of its string operands, rounded up, before the work. Then 1 per 64 bytes of the strings it builds, rounded up, before they are written. |
-| an instruction that visits elements, entries or field pairs: `==` and `!=` of lists, maps and objects, `in` of a list, list `+`, `split`, `join`, and ordering the entries of a map literal at run time (`program.md` Lowering says which) | 1 per element, entry or pair visited, and 1 per element, entry or part built |
-| `matches` of `n` bytes by a program of `p` instructions | (n + 1) x p |
-| reading a value that is in boxes and options | 1 per box or option |
-| a violation | 1 per byte of its path, charged before it is reported |
-
-A path's bytes are counted before `~` and `/` are escaped: 1 for the `/` of each step that adds a
-token, and the UTF-8 bytes of the token, which is a name, a key's text or an index's digits. An
-implementation has these lengths without reading the names and keys.
-
-A violation is charged whether or not the caller reads its path, so a check costs the same however
-it is reported. If the charge passes the limit, the check stops at that path and does not report the
-violation. So the paths that a check reports hold at most 2 bytes for each step it spends. A long
-key above many values that break a rule stops the check.
-
-Loads, stores, constants, optional wraps and a select of a field whose object type is known inspect
-no bytes. A select of a field by name, or of a map's string key, inspects that string, and `==` of
-two maps inspects each string key of the first. An operator or function call whose operand is an
-error pays only its first step, and its result is the leftmost error. `&&`, `||` and the other
-operations that can absorb an error take an error operand as `program.md` Instructions says. For
-example, `false && e` is `false` for an error `e`.
-
-| Built | Bytes |
-| --- | --- |
-| a string | 8, plus its bytes |
-| a list | 8, plus 8 per element |
-| a map | 8, plus 16 per entry |
-
-Constants, references into the value, optionals and objects count no bytes. Bytes are charged
-before they are written and are never given back.
-
-A check reports the steps it spent and the most bytes any one rule built, also when it stops.
-Every implementation gives the same counts for the same schema and value. `program.md` gives each
-instruction's charges and the algorithms whose work the counts assume, such as a linear string
-search and a binary search for a map's key. Templates count steps and bytes as rules do, with
-charges of their own (`template.md` Cost).
+A violation is charged before it is reported, and whether or not the caller reads its path. So a
+check costs the same however it is reported. If too few steps are left for it, the check stops at
+that path and does not report the violation. So the paths that a check reports hold at most 2 bytes
+for each step it takes. A long key above many values that break a rule stops the check.

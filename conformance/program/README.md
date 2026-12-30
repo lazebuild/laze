@@ -15,11 +15,10 @@ with its imports.
 
 | Case | Check |
 | --- | --- |
-| `{"bundle", "type", "arena", "root", "violations", "error"?, "steps", "bytes"}` | checking the value of the declaration `type` of `bundle` at `root` in `arena` with the bundle's own program reports `violations`, then `error`, and spends `steps` and, at most in any one rule, `bytes` |
+| `{"bundle", "type", "arena", "root", "limits"?, "violations", "error"?, "steps"}` | checking the value of the declaration `type` of `bundle` at `root` in `arena` with the bundle's own program reports `violations`, then `error`, and takes `steps` |
 | `{"name", "file", "error"?}` | loading `file`, a compiled schema's `.laze` file in hex, fails with `error`, `{"code": "bad_header"}`, or passes the header check when the case has no `error` |
 
-`violations` and `error` are as the `rules` suite gives them. A check runs with the limits for
-untrusted values (`spec/rules.md` Cost).
+`limits`, `violations` and `error` are as the `rules` suite gives them.
 
 | File | Covers |
 | --- | --- |
