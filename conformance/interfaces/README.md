@@ -31,6 +31,7 @@ or a `text` with `kept` gives a `string` that still reads as `kept` at the end.
 | --- | --- |
 | `{"add": s}` | adds the `string` s |
 | `{"call": [...], "depth"?: n}` | calls `run` of the interface `host` of `schema`, whose code runs the operations of `call`. With `depth`, `run` calls `run` again, n calls in all, and the innermost runs `call`. The streams of `run` are below. |
+| `{"text": [...]}` | has the arena add as one `string` what the operations write (`spec/interface.md` Texts) |
 | `{"fail": true}` | ends its list with an error of its own, `call_failed`. In a list that serves a stream it refuses the write or the read, so that and the call fail with `refused`. |
 | `{"reset": true}` | resets the arena |
 | `{"truncate": n}` | truncates the arena to the length n |
@@ -53,10 +54,13 @@ or a `text` with `kept` gives a `string` that still reads as `kept` at the end.
 | `{"read": true}` | reads one byte | `from` | `source` |
 | `{"put": {"arena", "root"}}` | puts that value of the type `names` | `names` | `puts` |
 
+A `call` or a `text` may have `after`, operations that run once it has succeeded, with the streams that
+its code had. A runner leaves these out if its language lets no code keep a stream, as Rust doesn't.
+
 The last column is a field of `call`, a list of operations that runs for each piece of a write, each
 read or each value. For a stream without its field, the call passes on the stream of the code that
 makes it. In the outer list, a sink takes every write. A list that serves a stream uses the streams
-of the code that made the call, as a closure does.
+of the code that made the call, as a closure does. In a `text`, `write` writes to that text.
 
 An operation with `error` fails with it, and the operations after it run. `error` is the code, or
 for a value that is not valid the end of the message, `<code> at offset <offset>`. An operation that

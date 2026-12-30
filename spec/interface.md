@@ -160,17 +160,36 @@ A sink is where a func writes while it runs, and a source is where it reads (`sc
 sources). The caller supplies both: a closure in Rust, an `io.Writer` or `io.Reader` in Go. The
 library does no I/O.
 
-- The caller takes all the bytes of a write, or refuses it. It can refuse a read too. After a
-  refusal the func returns, and the call fails with `refused`. So a caller can stop a func by
-  refusing a write.
-- A read returns at least one byte, or none at the end of the source. Bytes in memory are a source
-  of one piece.
+- The caller gets a write in pieces of 1 to 2^14 bytes. It takes all the bytes of a piece, or refuses
+  it. It can refuse a read too.
+- A write or a read that the caller fails is the last. It fails each call that the sink or the source
+  was given to, whatever the func returns. The error is `refused`, with that of the caller in it. A
+  `too_large` or `cost_limit` stays as it is.
+- A call that failed so gets nothing more through what it was given. Every later write and read fails
+  with the same error and does not reach the caller, also one to another sink. So does one in a call
+  that it makes later and passes a sink or a source on to, and that call fails too. The sinks and the
+  sources that it supplies to a later call still work.
+- A read returns at least one byte, or none at the end of the source.
 - Text of a trusted type comes in pieces, and a piece may end inside a character.
-- Each write to a sink of values is one whole, valid value of the element type. The caller reads the
-  value only during that write.
-- A func does not use its sinks and sources after it returns. If it fails, the caller discards what
-  it wrote.
-- A func may pass its sinks and sources to a func that it calls.
+- Each write to a sink of values is one whole value of the element type. The side that writes checks
+  it first, as a call checks an argument, even in code that is too deep to write. If it is not
+  valid, the caller does not get it. The write fails with `call_failed` and `a value that is not
+  valid: code at offset N`, and so does the call of the code that wrote it, whatever that code
+  returns, but no call further out. That call too gets nothing more. If its code serves a sink, it
+  refuses the write. The caller reads the value only during that write.
+- A func may pass its sinks and sources to a func that it calls. After the func returns, a write or
+  a read fails. If it failed, the caller discards what it wrote.
+
+### Texts
+
+An arena gives a sink that adds all that is written to it as one `string`, a text. A caller uses it
+to have a whole text as a value, or to send nothing before the func succeeds. The code that asks for
+the text supplies its sink. So the code that writes can't drop the text, and a write goes to the
+text of its own sink, however texts nest.
+
+If nothing else is added until the text ends, the arena gets its bytes and no others. If other
+values are, they stay, and the text ends as one `string` after them. What bytes are between is up to
+the implementation. A text that is not UTF-8 fails with `bad_utf8`.
 
 ## Trusted types
 

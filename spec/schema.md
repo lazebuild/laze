@@ -270,7 +270,7 @@ element:
 | `of`, with its references followed | The func writes or reads |
 | --- | --- |
 | `u8` | bytes |
-| a trusted type | text of that type, in pieces. A piece may end inside a character. |
+| a trusted type | text of that type |
 | any other data type | values of that type, one whole value for each write. Only a sink takes one. |
 
 A source of any other `of` fails `source_of` at its `of`. A sink or a source takes `$doc` and no
