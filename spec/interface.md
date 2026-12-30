@@ -58,7 +58,7 @@ One operation runs a member of any implementation: `call(arena, member, args)`. 
 | scalar | a number, `bool`, `char`, enum or flags type | 64 bits: an integer in the low bits, the others ignored, a float's bits, 1 or 0 for a `bool`, a `char`'s scalar value, the index of an enum's case or the bits of flags |
 | text | `string` and the trusted types | the bytes, UTF-8. The param's type says which it is. |
 | bytes | a `list` of `u8` without `len` | the bytes |
-| value | any other data type | a memory and an offset in it |
+| value | any other data type | a memory and where the value is in it |
 | sink | a `sink` of `u8` or of a trusted type | where the func writes bytes, in pieces |
 | values | a `sink` of any other type | where the func writes values, one at a time |
 | source | a `source` | where the func reads bytes, in pieces |
@@ -72,17 +72,28 @@ A pointer never leads to another arena. So a result may point at what is in the 
 and a func copies what it keeps of an argument in any other. In a wasm guest, every argument is in
 an arena of its own.
 
-- The implementation validates each argument in memory that it reads. The caller validates a result
-  that came from a wasm module, and trusts a result from host code or a template set.
-- A caller that receives a `bool`, a `char` or an enum checks that the bits are a value of the type.
+The call checks the arguments before the code runs, and the result after. It validates a value in
+memory (`layout.md` Validation), so one whose fields share memory passes in no call. A copy of it
+does, because a copy shares nothing (`layout.md` Writing). The pointer of a list, a map or a box
+only says where the value is, so the check starts at what it leads to. A result has to be one of the
+arena's values, so not an element that a builder staged.
 
 | Error | When |
 | --- | --- |
-| `call_failed` | The implementation failed, with a message for a person. |
+| `call_failed` | The implementation failed, or a check of the call did. It has a message for a person. |
 | `too_large` | The arena has no room for the call or its result, or calls nest too deep. |
 | `busy` | The implementation is in another call and does not wait for it. A wasm instance runs one call at a time (`abi.md` Call). |
 | `refused` | The caller refused a write or a read (Sinks and sources). |
 | `cost_limit` | The arena has too few steps left. |
+
+The messages of the checks, for a func `f` of the interface `i` with a param `a`:
+
+| Message | When |
+| --- | --- |
+| `i.f takes N arguments, not M` | the count is wrong, with the sinks and sources counted |
+| `i.f's argument a is not of its type` | the argument is of another row of the table, such as text for a number |
+| `i.f's argument a is not a value of its type`, `the result is not a value of its type` | a scalar is not, such as a `bool` of 2 |
+| `i.f's argument a: code at offset N`, `the result is not valid: code at offset N` | a value in memory is not valid. A text that is not UTF-8 is `bad_utf8` at the offset where it starts, which is 0 for one that a wasm guest gives. |
 
 ## Arenas
 

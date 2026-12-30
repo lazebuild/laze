@@ -35,8 +35,13 @@ or a `text` with `kept` gives a `string` that still reads as `kept` at the end.
 | `{"reset": true}` | resets the arena |
 | `{"truncate": n}` | truncates the arena to the length n |
 | `{"check": true}` | checks the value 1 of the type `one`, which takes 4 steps |
+| `{"checkNames": {"arena", "root"}}` | checks the value of the type `names` at `root` in `arena`, the hex of an arena. The type has no rules, so the check only validates it. |
 | `{"violations": [...]}` | checks the value 0 of the type `one`, which takes 4 steps too. The code that takes its violation runs the operations. |
 | `{"encode": [...]}`, `{"decode": [...]}` | encodes the value 1 of the type `one` as JSON, or decodes it from the text `1`. Each write or read runs the operations. A decode may read more than once. |
+| `{"copy": {"arena", "root"}}` | copies that value |
+| `{"take": {"arena", "root"}}` | calls `take` with that value. Its code adds the `string` `ran`. |
+| `{"give": {"arena", "root"}}` | calls `give`, whose code adds the bytes of `arena` from 8 on, and returns the value at `root` |
+| `{"stage": true}` | calls `give`, whose code appends an element to a list of `names` that it builds, and returns the element |
 | `{"instantiate": [...]}` | instantiates the template set `set`. The code of the value member `site.n` runs the operations, and returns 1. |
 
 `run` has four streams, and an operation uses each:

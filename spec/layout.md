@@ -31,15 +31,10 @@ Only an allocation can fail, with `too_large` when the arena has no room, becaus
 takes bytes of the arena. An allocation that fails takes no bytes. Setting a field writes in place
 and cannot fail, so no write to a value is ever dropped.
 
-A pointer may be set to a region that another pointer already leads to. The two pointers then share
-the region, and a write through one is seen through the other. Sharing is a property of memory only:
-
-| Where | Sharing |
-| --- | --- |
-| an arena | allowed, within one arena. A pointer never leads to another arena. |
-| canonical bytes | none. A copy allocates a region for each pointer, so it un-shares the value. |
-| validation | fails `overlap` at the second pointer to a shared byte (Validation) |
-| an argument or a result of a wasm call | fails `overlap` (`abi.md` Contained value) |
+A pointer leads to a region of its own arena. It may be set to a region that another pointer already
+leads to. The two then share the region, and a write through one is seen through the other. A value
+that shares is not valid (Validation), so neither a check nor a call takes it. A copy allocates a
+region for each pointer, so it shares nothing (Canonical bytes).
 
 ### Building
 
