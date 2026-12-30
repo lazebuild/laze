@@ -116,8 +116,7 @@ At most 256 types may nest inside one another, as in an expression (`rules.md` T
 in an interface fails with `its type nests too deeply for a template`, and one on a define's line
 with `invalid type "T"`. A define's line has no `any`, and states no result.
 
-A func that a set exports has at most 16 params before its sinks. At most 8 of them are not scalars,
-and none is a flags type. A func that a set calls has at most 16 params.
+No param of a func that a set exports is a flags type.
 
 ## Syntax
 
@@ -524,7 +523,7 @@ A compile runs these steps in order, and reports the errors of the first step th
 | Message | At |
 | --- | --- |
 | `P declares N worlds, and a template set's package declares one` | no source |
-| `its type nests too deeply for a template`, `a func that a template calls has at most 16 params`, `a func that a template set exports has at most 16 params, and 8 that are not scalars`, `p is flags, which a template set's export can't take`, `a template set exports funcs, not values`, `a func that a template set exports ends with a sink of u8, and has no result` (text mode), `a func that a template set exports ends with a sink of html.html and a sink of html.report, and has no result` (HTML mode), `a template takes the trusted types of laze:html and no other`, `a template set takes no sink or source but its own`, `two exported interfaces have a func f`, `CEL can't call f` | the member |
+| `its type nests too deeply for a template`, `p is flags, which a template set's export can't take`, `a template set exports funcs, not values`, `a func that a template set exports ends with a sink of u8, and has no result` (text mode), `a func that a template set exports ends with a sink of html.html and a sink of html.report, and has no result` (HTML mode), `a template takes the trusted types of laze:html and no other`, `a template set takes no sink or source but its own`, `two exported interfaces have a func f`, `CEL can't call f` | the member |
 | `invalid type "T"`, `no type x`, `no package shop`, `shop has no type x` (Types) | the type on a define's line |
 | `pages.order: no define for the func order` | the member |
 | `i18n names an imported interface` | the name |
