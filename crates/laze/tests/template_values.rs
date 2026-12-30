@@ -67,6 +67,17 @@ fn arguments_read_from_memory() {
 }
 
 #[test]
+fn a_sink_of_reports_is_of_html_report() {
+    for (of, ok) in [(r#""html.report""#, true), (r#""alias""#, true), (r#""c.book""#, false), (r#""u8""#, false), (r#"{"$type":"record","label":"string"}"#, false)] {
+        let main = format!(r#""main":{{"$type":"func","params":{{"out":{{"$type":"sink","of":"html.html"}},"reports":{{"$type":"sink","of":{of}}}}}}}"#);
+        let l = sets::package(SCHEMA, r#""alias":"html.report""#, &[], &main);
+        let got = sets::compile(laze::templates::Mode::Html, l, &[("main.tmpl", "{% define main %}{% end %}")]).map(|_| ()).map_err(|e| e.to_string());
+        let want = "page.main: a func that a template set exports ends with a sink of html.html and a sink of html.report, and has no result";
+        assert_eq!(got, if ok { Ok(()) } else { Err(want.to_string()) }, "{of}");
+    }
+}
+
+#[test]
 fn arguments_of_a_call() {
     let decls = r#""tags":{"$type":"list","of":"string"},
         "h":{"$type":"interface","f":{"$type":"func","params":{"b":"c.book","tags":"tags","built":"tags","title":"string","initial":"char"},"result":"bool"}}"#;
