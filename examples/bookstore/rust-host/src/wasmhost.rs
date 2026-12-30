@@ -4,6 +4,7 @@ use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
 use std::sync::{Arc, Mutex, TryLockError};
 
 use anyhow::{anyhow, bail, Result};
+use laze::formats::layout::NodeKind;
 use laze::link::{Arg, ArgKind, Call, CallError, Implementation, Refused, Sink, Source, Values};
 use laze::view::{Arena, List, View};
 use laze::wasm::info::{FuncInfo, InfoClient, INTERFACE_INFO};
@@ -253,7 +254,7 @@ impl State {
             let ty = x.at(p.type_());
             match (a, ty.arg_kind()) {
                 (&Arg::Scalar(bits), ArgKind::Scalar) => {
-                    params[n] = val(wasm::params(ty)[0], bits);
+                    params[n] = scalar(ty, bits)?;
                     n += 1;
                 }
                 (Arg::Sink(_), ArgKind::Sink) | (Arg::Values(_), ArgKind::Values) | (Arg::Source(_), ArgKind::Source) => {
@@ -656,7 +657,7 @@ fn serve(
     };
     let Some(t) = result else { return Ok(()) };
     if t.arg_kind() == ArgKind::Scalar {
-        results[0] = val(wasm::result(t), r);
+        results[0] = scalar(t, r)?;
         return Ok(());
     }
     let result = wasm::read_result(t, out)?;
@@ -695,6 +696,27 @@ fn core(t: ValType) -> wasmtime::ValType {
         ValType::F32 => wasmtime::ValType::F32,
         ValType::F64 => wasmtime::ValType::F64,
     }
+}
+
+/// The scalar `bits` of type `ty` as a core value, to which an integer narrower than 32 bits is
+/// extended (`spec/abi.md` Signature). Fails if the bits are not a value of a `bool`, a `char` or an
+/// enum, on which a guest traps.
+fn scalar(ty: Type<'_>, bits: u64) -> Result<Val, CallError> {
+    let node = ty.deref().node();
+    let (fits, core) = match node.kind() {
+        NodeKind::Bool => (bits < 2, bits),
+        NodeKind::Char => (u32::try_from(bits).is_ok_and(|c| char::from_u32(c).is_some()), bits),
+        NodeKind::Enum => (bits < u64::from(node.len()), bits),
+        NodeKind::S8 => (true, bits as i8 as u64),
+        NodeKind::U8 => (true, bits as u8 as u64),
+        NodeKind::S16 => (true, bits as i16 as u64),
+        NodeKind::U16 => (true, bits as u16 as u64),
+        _ => (true, bits),
+    };
+    if !fits {
+        return Err(CallError::Failed(format!("{bits:#x} is not a value of its type")));
+    }
+    Ok(val(wasm::params(ty)[0], core))
 }
 
 fn val(t: ValType, bits: u64) -> Val {
