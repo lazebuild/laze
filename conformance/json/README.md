@@ -29,7 +29,7 @@ UTF-8.
 | Case | Check |
 | --- | --- |
 | `{"type", "input", "output"}` | decoding `input` as `type`, then encoding the value, gives compact JSON equal to `output` |
-| `{"type", "input", "error": {"code", "pointer"}}` | decoding fails with this code and RFC 6901 pointer |
+| `{"type", "input", "error": {"code", "pointer", "offset"?}}` | decoding fails with this code and RFC 6901 pointer, and at this byte of the input if `offset` is given |
 | `{"type", "input", "encodeAs", "output"}` | decoding succeeds, and encoding the value as `encodeAs`, a type of the same layout, gives `output` |
 | `{"type", "input", "encodeAs", "error"}` | as above, encoding fails with `error` |
 
@@ -55,18 +55,24 @@ deep. Such a chain must encode without exhausting a native stack.
 A runner also checks, for every case:
 
 - A decoded value is valid (`encoding.md`).
-- A failed decode leaves the arena as it was. A failed encode into an output that already holds
-  bytes leaves the output as it was.
+- A failed decode leaves the arena as it was, and an encode always does.
+- A source that gives the input a byte at a time, or in parts of 7 bytes or of 1000, gives the same
+  arena bytes, and the same error at the same offset.
+- An arena with less room gives the same too, or fails with `too_large`. Its window is smaller, so
+  short inputs reach the window's edge there.
+- An encode whose sink refuses the first write, or the second, and so on, fails with that refusal.
+  What the sink took is the start of the text.
 - `output` decodes as `type` and encodes to itself, when there is no `encodeAs`.
 - Every proper prefix of an input that is an array, object or string fails to decode, unless the
-  case fails with `syntax` or `too_large`. Each prefix decodes into the arena that holds the
-  case's decoded value, whose bytes stay unchanged.
+  case fails with `syntax` or `too_large`, or its input is over 1000 bytes. Each prefix decodes into
+  the arena that holds the case's decoded value, whose bytes stay unchanged.
 
 | File | Covers |
 | --- | --- |
-| `scalars.json` | `bool`, integer and float kinds, `char`, `string`, trusted types, whitespace |
-| `containers.json` | lists, records, tuples, maps, options, boxes, sizes |
-| `variants.json` | variants, enums, results, flags, `untagged`, `tag` |
+| `scalars.json` | `bool`, integer and float kinds, `char`, `string`, trusted types, whitespace. A string and a number that lie across the end of a window of 16 KiB. The longest number, and one that is longer. |
+| `errors.json` | the byte offset of each code (`docs/json-codec.md` Errors) |
+| `containers.json` | lists, records, tuples, maps, options, boxes, sizes. A key and a list longer than a window, and the pointer of an item past it. |
+| `variants.json` | variants, enums, results, flags, `untagged`, `tag`. A tag after more members than a window holds, and an error in one of them. |
 | `mapping.json` | `entries`, `...`, `base64`, case and dotted JSON names |
 | `documents.json` | depth (`layout.md` Validation): for each kind that is a level, and for options, a value 64 levels deep, then one 65 levels deep that fails `depth_limit`, decoded and, in the case after it, as arena bytes at the offset of the region root the decoder's pointer names. Skipped JSON at the limit, and in a tagged variant whose members start past it. |
 | `arena.json` | decoded layout, alignment after existing bytes, encoding from bytes |

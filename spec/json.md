@@ -100,10 +100,44 @@ Encoding writes the entries in stored order, which is ascending.
 | Order | Record members, variant members and map entries decode in any order. Encoding writes record fields in declaration order. |
 | Tag | A tagged variant's object is searched for its tag first, and the members before the tag are read as JSON only, as skipped JSON is. So a `syntax`, `bad_utf8` or `depth_limit` error in those members, a missing tag, or an error in the tag's value comes before any other error in those members. Then the members decode in order. |
 
+## Decoding and encoding
+
+Decoding reads the text from a source, and encoding writes it to a sink (`interface.md` Sinks and
+sources). Both work in one arena (`interface.md` Arenas). Neither holds the text there, so the arena
+does not bound its length. A text that is read has at most 2^32 - 1 bytes, and one that is written
+has no limit. For a lower bound, the caller refuses a read or a write.
+
+Decoding adds the value to the arena. Until it returns, the arena also holds:
+
+- at most a fixed number of bytes of the text
+- the items of each open list and map
+- a state for each of those items and for each open array and object, whose size depends only on the
+  type
+- each key, and each string that is not a `string` of the value, such as the name of a case, until
+  it is matched
+- for a tagged variant whose tag is not its first member, the text of the object up to its tag,
+  until the object closes. A variant inside that text reads it there, so no text is held twice.
+
+A `string` goes into the value as it is read, so it needs no room but its own length. A number of up
+to 2^14 bytes is held whole, and a longer one fails with `too_large` in any arena. The value, and
+the code and offset of an error, do not depend on how the source cuts its reads.
+
 Decoding validates as it writes, so the value that it returns is valid (`layout.md` Validation),
 with every map sorted. Decoding does not check `$rules`. It allocates each string, list, map and box
-once, at its final size. Encoding takes a valid value and does not validate it. A string that is not
-UTF-8 is the caller's error, and is written as it is.
+once, at its final size.
+
+Encoding adds nothing to the arena. Until it returns, the arena holds:
+
+- at most a fixed number of bytes of the text, so a long string leaves in pieces
+- a state of a fixed size for each open array and object
+- 4 bytes for each entry of an `entries` list whose keys do not ascend, while encoding looks for a
+  repeated key
+
+If encoding fails, the sink has the start of the text, and the caller discards it. To send nothing
+before the encode succeeds, the caller has the arena hold the text first (`interface.md` Texts).
+
+Encoding takes a valid value and does not validate it. A string that is not UTF-8 is the caller's
+error, and is written as it is.
 
 ## JSON mapping
 
@@ -136,11 +170,16 @@ the member's. Where an object or array is at fault (`missing_field`, a missing t
 the pointer is that of the object or array. An encoding error has the pointer of the value being
 written.
 
+Decoding does not hold the text that the pointer comes from. So its error has the byte offset in the
+text where the value at fault starts, for `syntax` where the text stops being JSON, and for a text
+that is too long where its limit is, 2^32 - 1. The text up to the offset gives the pointer, and a
+library finds it for a caller that still has the text or can read it again.
+
 | Code | Decoding | Encoding |
 | --- | --- | --- |
 | `syntax` | not RFC 8259 JSON, or text after the value | |
 | `bad_utf8` | a string that is not UTF-8, or a lone surrogate escape | |
-| `too_large` | an input over 2^32 - 1 bytes, at `""`. A string or list over 2^28 - 1 bytes, or an arena that would pass 2^32 - 1 bytes, counting what decoding stages. | |
+| `too_large` | a text over 2^32 - 1 bytes, a string or list over 2^28 - 1 bytes, or a number over 2^14 bytes. An arena without room (Decoding and encoding), where the offset depends on the implementation. | an arena without room, where the pointer depends on the implementation |
 | `depth_limit` | a value more than 64 levels deep (Documents) | |
 | `wrong_type` | a JSON value of the wrong class for the kind, or one with no untagged case of its class | |
 | `wrong_length` | a tuple, fixed-length list or variant object with the wrong item count, a `char` that is not one scalar, or a fixed-length `base64` list of another length | |

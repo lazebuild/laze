@@ -278,20 +278,25 @@ layout. The index of a declared type is its index among the declarations. If the
 type, the call fails with `call_failed` and `schema <schema> of <count> has no type <index>`. If the
 list has no such schema, it fails with `call_failed` and `schema <place> of <count>`.
 
-`decode` and `decodeFrom` decode a value for an arena of the host. The arena holds `base` bytes, at
-least 8, and may hold at most `max`. The two funcs return the value's offset in that arena and the
-bytes to append to it (`layout.md` Arena), or the error of a decode into that arena. One call may
-add at most 2^28 - 64 bytes, including those that decoding stages. If the value needs more than that
-or passes `max`, the call fails with `too_large` (`json.md` Errors). `decodeFrom` holds at most
-`max` bytes of its text at once, or 2^16 if that is more. The pointer of its error is empty.
+`decode` reads JSON from a source, and decodes a value for an arena of the host. The arena holds
+`base` bytes, at least 8, and may hold at most `max`. The func returns the value's offset in that
+arena and the bytes to append to it (`layout.md` Arena), or the error of a decode into that arena.
+One call may add at most 2^28 - 64 bytes, including those that decoding stages. If the value needs
+more than that or passes `max`, the call fails with `too_large` (`json.md` Errors). The pointer of
+its error is empty. `decodePointer` gives the pointer, from the offset of the error and a source of
+the same text.
 
-`encode` returns the text and `encodeTo` writes it to a sink. If the value is not valid, both fail
-with the code of the layout error and an empty pointer. An error message is at most 2^16 bytes. A
-longer message, which can quote an argument, is cut at a character boundary.
+`encode` validates a value, and then writes its JSON to a sink. If the value is not valid, it writes
+nothing, and fails with the code of the layout error and an empty pointer. Neither func holds the
+text (`json.md` Decoding and encoding). But the marks of a validation take up to 2 bits for each
+byte of the value (`layout.md` Validation), so the memory of `encode` grows with the value.
 
-A result and its record take less than 2^28 bytes (Host checks). So the text that `encode` returns,
-a pointer, and each string of a violation that `check` writes are at most 2^28 - 64 bytes. A call
-that would return more fails with `too_large`, at offset 0 and with no pointer.
+An error message is at most 2^16 bytes. A longer message, which can quote an argument, is cut at a
+character boundary.
+
+A result and its record take less than 2^28 bytes (Host checks). So a pointer and each string of a
+violation that `check` writes are at most 2^28 - 64 bytes. A call that would return more fails with
+`too_large`, at offset 0 and with no pointer.
 
 `build` writes the error that it finds to its sink of diagnostics, and then fails without an error
 value. `compile` compiles the set of a package from its sources, in the mode `text` or `html`
