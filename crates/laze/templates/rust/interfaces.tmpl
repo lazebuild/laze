@@ -89,12 +89,12 @@ impl<T: {{ n }}> link::Implementation for Implement{{ n }}<'_, T> {
 }
 
 /// A typed client of [`{{ c }}`], over any `Implementation` of it.
-pub struct {{ n }}Client<'a> {
+pub struct {{ derived(n, "Client") }}<'a> {
     implementation: &'a dyn link::Implementation,
     members: [u32; {{ size(x.members) }}],
 }
 
-impl<'a> {{ n }}Client<'a> {
+impl<'a> {{ derived(n, "Client") }}<'a> {
     /// A client of `implementation`, whose members it finds once, by name, and whose func hashes
     /// it compares with those of [`{{ c }}`].
     pub fn new(implementation: &'a dyn link::Implementation) -> Result<Self, link::BindError> {

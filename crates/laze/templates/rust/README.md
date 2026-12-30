@@ -131,16 +131,17 @@ Schema names are camelCase, so each maps to one Rust name.
     plus `value` when the path is a declared name, as for a record inside a
     declared option.
   - `_` goes after `Self`, `Option`, `Result`, `Some`, `None`, `Ok` and `Err` (`None_`), so a
-    glob import of the module doesn't hide the prelude's. A type may have the name of one of
-    `laze::view` (`Error`, `View`), which the module writes as `view::Error`.
+    glob import of the module doesn't hide the prelude's, and after `Sync`, `T` and `N`, which the
+    module uses. A type may have the name of one of `laze::view` (`Error`, `View`), which the module
+    writes as `view::Error`.
 - **Methods** are `snake_case` (`given_name`). `_` goes before a tuple field's
   index (`_0`), and after a keyword (`type_`) or a name whose first word is `set` (`set_x_`).
 - **Setters** are `set_` and the words (`set_given_name`, `set_0`, and `set_set_x` for `setX`).
 - **Enum variants**, of an enum or a `TCase`, are `PascalCase` (`notFound` is
   `NotFound`), with `_` after `Self`.
 - **Imports** are named by their alias: `r#` before a Rust keyword (`r#ref`), and `_` after
-  `self`, `super`, `crate`, a primitive type name and `view` (`str_`). Generated code
-  names the runtime `::laze`, so an alias `laze` shadows nothing.
+  `self`, `super`, `crate`, `core`, `rustfmt`, a primitive type name, `view` and `link` (`str_`).
+  Generated code names the runtime `::laze`, so an alias `laze` shadows nothing.
 - **Methods never clash.** A schema name has no `_`, so a name with a `_` added is never another
   field's. A read that starts with `set` ends in `_`, so it is never a setter. A record or flags
   view has no other method, and a variant or result view has no field method, so `case` and `get`
