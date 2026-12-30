@@ -165,11 +165,11 @@ starts with `_` is for generated code.
 | An allocation without room | `view::Error` | `laze.ErrTooLarge` | `TooLargeError` | `TooLargeError` |
 | A compiled package | `Package` | `*laze.Linked` | `Linked` | `Linked` |
 | A type of a package | `Type` | `laze.Type` | `LinkedType` | `LinkedType` |
-| A value and its type | the view of a generated type, or a `Type` and a `View` | `laze.Typed`: a generated struct, option or fixed list, or a `laze.Value` | `Value` | `Value` |
+| A value and its type | the view of a generated type, or a `Type` and a `View` | `laze.Typed`: a value of a generated type, or a `laze.Value` | `Value` | `Value` |
 | A generated package | `PACKAGE` | `Compiled` | `compiled` | `compiled` |
 | A generated package's types | `TYPE_X` | `TypeX` | the class `X` | `xType` |
-| Validate a value | `Type::validate`, `Arena::validate` | `laze.Validate` | `validate` | `Value.validate(work:)` |
-| Copy a value | `Arena::copy` | `Type.Copy`, `laze.CopyAt` | `copy`, `copyAt` | `Value.copy(to:)` |
+| Validate a value | `Type::validate`, `Arena::validate` | `laze.Validate`, `Type.Open` | `validate` | `Value.validate(work:)` |
+| Copy a value | `Arena::copy` | `Type.Copy`, `Type.CopyAt`, `laze.CopyAt` | `copy`, `copyAt` | `Value.copy(to:)` |
 | A value that is not valid | `view::Error` | `laze.ValidateError` | `ValidateError` | `ValidationError` |
 | Build a package from documents | `schemas::build` | `lazeschema.Build` | `Compiler.build` | `build(_:with:)` |
 | Why a build failed | `schemas::Error` | `lazeschema.Error` | `SchemaError` | `BuildError` |
@@ -207,7 +207,7 @@ These names differ on purpose:
 
 | Concept | Why |
 | --- | --- |
-| JSON verbs | Rust and TypeScript use the spec's verbs, `decode` and `encode`. Go follows `encoding/json`, and its `Unmarshal[T]` is `Decode` for a generated struct, option or fixed list `T`. A conversion in Swift is an initializer, and its reverse a method of the value. |
+| JSON verbs | Rust and TypeScript use the spec's verbs, `decode` and `encode`. Go follows `encoding/json`, and its `Unmarshal[T]` is `Decode` for a generated type `T`. A conversion in Swift is an initializer, and its reverse a method of the value. |
 | Check result | Each language has its own form for results that a caller may stop early: a closure in Rust and Swift, an iterator in Go and TypeScript. |
 | A map view | `MapView` in TypeScript, where `Map` is a global. |
 | A string, a list, a map and a document | `ArenaString`, `ArenaList`, `ArenaMap` and `SchemaDocument` in Swift. A file that imports SwiftUI and MapKit has a `Text`, `List` and `Map` already, and Swift cannot rename what it imports. |
@@ -306,7 +306,7 @@ and each is closed:
   names takes the trailing `_` too: `ReadByte_()`. Its write stays `SetReadByte(v)`.
 - **A runtime name.** A generated type has no method or property of its own beside its fields,
   except where no field can be: a variant's `case` and a result's `get` in Rust, whose types have
-  cases and no fields, and Go's `VALUE()`, `WRAP(v)` and a variant's `CASE()`, spelled as no field's
+  cases and no fields, and Go's `VALUE()`, `WRAP(x)` and a variant's `CASE()`, spelled as no field's
   read can be. The view a type wraps is a name no schema name can spell:
 
 | Language | The type's view | Why no field can clash |
@@ -335,21 +335,22 @@ A generated Go struct is `struct{ VIEW laze.View }`, 16 bytes: the arena and an 
 type Customer struct{ VIEW laze.View }
 
 func (x Customer) VALUE() laze.Value          { ... }
-func (Customer) WRAP(v laze.View) Customer    { return Customer{VIEW: v} }
+func (Customer) WRAP(x laze.Arg) Customer     { return Customer{VIEW: x.View()} }
 func (x Customer) Name() laze.String          { return x.VIEW.Str(0) }
 func (x Customer) SetName(v laze.String)      { x.VIEW.PutStr(0, v) }
 func (x Customer) Orders() OrderList          { return OrderList{L: x.VIEW.List(8)} }
 func (x Customer) SetOrders(v OrderList)      { x.VIEW.PutList(8, v.L) }
 ```
 
-`VALUE()` gives the value with its type, and `WRAP(v)` the same Go type at another view. They make a
-generated struct, option or fixed list a `laze.Typed`, as a `laze.Value` is. `lazejson.Unmarshal`
-returns one, and `lazejson.Marshal`, `laze.Validate`, `laze.CopyAt` and `Rules.Check` take one as it
-is:
+`VALUE()` gives a `laze.Value`: the type, and a `laze.Arg`, the form in which a call passes any value.
+`WRAP(x)` gives a `laze.Arg` as the Go type. A struct, a list, a map, an option, a box, an enum and flags
+each have both. So `lazejson.Unmarshal` returns one, and `lazejson.Marshal`, `laze.Validate` and
+`Rules.Check` take one as it is:
 
 ```go
 customer, err := lazejson.Unmarshal[Customer](a, r)
 err = lazejson.Marshal(w, a, customer)
+err = lazejson.Marshal(w, a, customer.Orders())
 ```
 
 A pointer field's read returns a handle and its write takes one: `laze.String`, or a generated
@@ -364,7 +365,8 @@ Rejected:
 | an exported field `V` | clashes with a field `v`'s read `V()` |
 | an exported method `Value()` | clashes with a field `value`'s read `Value()` |
 | an embedded `laze.VALUE` holding the type and the view | 32 bytes for every view, where the type is a constant the method can give |
-| functions that take a `laze.Value` | a caller writes `customer.VALUE()` for each, and `Customer{VIEW: v.View}` after a decode, which compiles for the wrong type too |
+| functions that take a `laze.Value` | a caller writes `customer.VALUE()` for each, and `Customer{VIEW: v.Arg.View()}` after a decode, which compiles for the wrong type too |
+| a `laze.Value` of a type and a view | a list or a map that is read has no view, only a pointer and a length, and an enum has only its number. So they could not be values without a copy |
 | functions that take an interface | a value in an interface is a heap allocation for each call. A type parameter needs none |
 | a type parameter, `laze.Of[CustomerFields]` | methods of a generic type can't differ per instance, so the fields need a second type, and every name reads `laze.Of[...]` |
 | a field `View_` | a trailing `_` is the escape for a field's read, so it would read as one. Go names don't take `_` either |

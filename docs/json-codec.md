@@ -831,8 +831,8 @@ let text = a.alloc_text(|a, text| json::encode(a, library::TYPE_SHELF, shelf, te
 ```go
 func Decode(a *laze.Arena, t laze.Type, r io.Reader) (laze.Value, error)
 func Unmarshal[T laze.Generated[T]](a *laze.Arena, r io.Reader) (T, error)
-func Marshal[T laze.Typed[T]](w io.Writer, a *laze.Arena, v T) error
-func MarshalHTML[T laze.Typed[T]](w io.Writer, a *laze.Arena, v T) error
+func Marshal[T laze.Typed](w io.Writer, a *laze.Arena, v T) error
+func MarshalHTML[T laze.Typed](w io.Writer, a *laze.Arena, v T) error
 
 type Error struct {
 	Code   string
@@ -848,8 +848,8 @@ err = lazejson.Marshal(w, a, shelf)
 text, err := a.NewText(func(w io.Writer) error { return lazejson.Marshal(w, a, shelf) })
 ```
 
-`Decode` takes any type and returns a `laze.Value`. `Unmarshal` is `Decode` for a generated struct,
-option or fixed list, which it returns.
+`Decode` takes any type and returns a `laze.Value`. `Unmarshal` is `Decode` for a generated type, which it
+returns.
 
 There is no codec object, since the arena has all that a call works with. A type reached through
 links has its target's JSON mapping, so `library.TypeBook`, declared as `"api.book"`, is written as
