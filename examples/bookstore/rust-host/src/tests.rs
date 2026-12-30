@@ -6,6 +6,7 @@ use crate::tree::{self, Value};
 use crate::wasmhost::Instance;
 use laze::link::{Arg, Refused, Sink, Source, Values};
 use laze::view::{List, View};
+use laze::wasm::guest;
 use laze::wasm::info::FuncInfo;
 use laze::{Interface, Linked, Package, Type};
 
@@ -43,6 +44,44 @@ fn guest() {
             let mut text = Vec::new();
             json::encode(&mut Arena::new(), TYPE_GET_BOOK_RESULT, View { mem: res.0.mem, off: res.0.off }, &mut text).unwrap();
             assert_eq!(String::from_utf8(text).unwrap(), w, "{path}, after {garbage} bytes");
+        }
+    }
+}
+
+/// Runs exports of `laze::wasm::guest` without wasm. Their results are scalars, since the address of
+/// a result in memory has 32 bits.
+#[test]
+fn a_guest_goes_on_after_a_refusal() {
+    use std::fs::File;
+    use std::os::fd::AsRawFd;
+    /// Uses its sink or its source, and then gives the result whether that failed or not.
+    struct GoesOn(Interface<'static>, Result<u64, CallError>);
+    impl Implementation for GoesOn {
+        fn interface(&self) -> Interface<'_> {
+            self.0
+        }
+        fn call(&self, _: u32, args: &mut [Arg<'_>], _: &mut Call<'_>) -> Result<u64, CallError> {
+            let _ = match &mut args[0] {
+                Arg::Source(from) => from.read(&mut [0]).map(drop),
+                to => to.sink()?.write(b"x"),
+            };
+            self.1.clone()
+        }
+    }
+    let l = link(concat!(
+        r#"{"$schema":"laze:schema","$package":"example:files","files":{"$type":"interface","#,
+        r#""write":{"$type":"func","params":{"to":{"$type":"sink","of":"u8"}},"result":"u32"},"#,
+        r#""read":{"$type":"func","params":{"from":{"$type":"source","of":"u8"}},"result":"u32"}}}"#
+    ));
+    let x = l.interface("files").unwrap();
+    // A file that is open only for reads refuses a write, and one open only for writes a read.
+    let reads = File::open("/dev/null").unwrap();
+    let writes = File::options().write(true).open("/dev/null").unwrap();
+    for (member, takes, refuses) in [("write", &writes, &reads), ("read", &reads, &writes)] {
+        let export = |file: &File, result| guest::export(&GoesOn(x, result), x.member(member).unwrap(), &[file.as_raw_fd() as u64]);
+        for result in [Ok(7), Err(CallError::Refused), Err(CallError::Failed("gave up".into()))] {
+            assert_eq!(export(refuses, result), 0, "{member}");
+            assert_eq!(export(takes, Ok(7)), 7, "{member}");
         }
     }
 }

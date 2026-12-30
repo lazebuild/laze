@@ -55,11 +55,14 @@ struct State {
     /// The address and fd of each sink and source of the export in progress. The guest may pass
     /// them to an import.
     fds: Vec<(usize, u32)>,
+    /// Whether the host refused a sink or a source of the export in progress, and the guest was told.
+    /// An import with a scalar result or none does not tell it.
+    refused: bool,
 }
 
 thread_local! {
     static STATE: RefCell<State> = const {
-        RefCell::new(State { held: [const { Held { at: 0, len: 0, start: 0, bytes: None } }; MAX_BUFFERS], copies: Vec::new(), fds: Vec::new() })
+        RefCell::new(State { held: [const { Held { at: 0, len: 0, start: 0, bytes: None } }; MAX_BUFFERS], copies: Vec::new(), fds: Vec::new(), refused: false })
     };
 }
 
@@ -83,14 +86,20 @@ impl Fd {
 
 impl Sink for Fd {
     fn write(&mut self, bytes: &[u8]) -> Result<(), Refused> {
-        self.file.write_all(bytes).map_err(|_| Refused)
+        self.file.write_all(bytes).map_err(|_| refuse())
     }
 }
 
 impl Source for Fd {
     fn read(&mut self, buf: &mut [u8]) -> Result<usize, Refused> {
-        self.file.read(buf).map_err(|_| Refused)
+        self.file.read(buf).map_err(|_| refuse())
     }
+}
+
+/// Records that the host refused a sink or a source of the export in progress.
+fn refuse() -> Refused {
+    STATE.with_borrow_mut(|s| s.refused = true);
+    Refused
 }
 
 /// A sink of values of `ty` over an [`Fd`]. It writes each as a contained value, with its length in
@@ -204,9 +213,10 @@ fn give(mut bytes: Vec<u8>, start: u32, len: u32) -> u32 {
 ///
 /// The guest holds the result in memory until the host frees it.
 ///
-/// If the implementation fails with [`CallError::Refused`], this returns 0 or an empty result in
-/// memory, which the host does not read. Traps if an argument breaks the ABI, if the implementation
-/// fails in any other way, or if its result is [`MAX_LEN`] bytes or more.
+/// If the host refused a write or a read of the implementation, or an import with a result in memory,
+/// this returns 0 or an empty result in memory, which the host does not read, whatever the
+/// implementation returned. Traps if an argument breaks the ABI, if the implementation fails
+/// otherwise, or if its result is [`MAX_LEN`] bytes or more.
 pub fn export(implementation: &dyn Implementation, member: u32, raw: &[u64]) -> u64 {
     let interface = implementation.interface();
     let m = interface.members().get(member);
@@ -233,7 +243,7 @@ pub fn export(implementation: &dyn Implementation, member: u32, raw: &[u64]) -> 
         Port::Sink(f) | Port::Source(f) => (address(f), raw_fd(f)),
         Port::Values(f) => (address(f), raw_fd(&f.fd)),
     });
-    STATE.with_borrow_mut(|s| s.fds = fds.collect());
+    STATE.with_borrow_mut(|s| (s.fds, s.refused) = (fds.collect(), false));
     let mut args = Vec::with_capacity(params.len() as usize);
     let (mut i, mut b) = (0, 0);
     let mut ports = ports.iter_mut();
@@ -257,8 +267,10 @@ pub fn export(implementation: &dyn Implementation, member: u32, raw: &[u64]) -> 
     let mut call = Call::new(&mut out);
     let r = implementation.call(member, &mut args, &mut call);
     drop(args);
-    STATE.with_borrow_mut(|s| s.fds.clear());
-    let refused = r == Err(CallError::Refused);
+    let refused = STATE.with_borrow_mut(|s| {
+        s.fds.clear();
+        s.refused
+    });
     let r = if refused { 0 } else { r.unwrap_or_else(|e| panic!("laze: {e}")) };
     let Some(t) = m.type_().get() else { return 0 };
     let kind = interface.at(t).arg_kind();
@@ -360,6 +372,7 @@ impl Implementation for Import {
         // import.
         let word = |i: usize| u32::from_le_bytes([pair[i], pair[i + 1], pair[i + 2], pair[i + 3]]);
         if word(0) == 0 {
+            refuse();
             return Err(CallError::Refused);
         }
         let bytes = take(word(0), word(4));
