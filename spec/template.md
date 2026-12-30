@@ -335,7 +335,7 @@ A call of a host function:
    the host.
 2. Pays for the arguments (`program.md` Host calls). If the render can't pay, it stops with
    `cost_limit` without calling the host. An object, list or map in memory passes in place if its
-   layout is that of the param, and pays for the bytes that it spans. A list of fixed length in
+   layout is that of the param, and pays a step for each of its bytes. A list of fixed length in
    memory passes as a list of that length. Any other list or map is written into the arena with a
    copy of each value in it, and pays for each. So no argument shares memory (`layout.md` Writing).
 3. Calls the host. An expression calls the host each time it is evaluated, in order, and no result

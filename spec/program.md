@@ -434,8 +434,11 @@ that is linear in the bytes of their operands in the worst case, such as Two-Way
 `callHost` calls a function that the embedder declares, such as a template's host functions. A rule
 calls none.
 
-The **span** of a value in memory is the bytes from the start of its lowest region of a byte or more
-to the end of its highest. It bounds the work to validate the value or to copy it.
+A value in memory that passes whole, as an argument or as a result, is validated and may be copied.
+It **pays for its bytes**: 1 step for each byte of its regions (`layout.md` Validation), and 1 step
+per 1,024 bytes that they span, rounded up, as one charge. They span the bytes from the start of the
+lowest region of a byte or more to the end of the highest. The first part bounds the walk of the
+values in it, and the second the marks of the validation.
 
 1. The arguments are on the stack, evaluated left to right. An error argument is the result, and the
    host is not called.
@@ -443,12 +446,12 @@ to the end of its highest. It bounds the work to validate the value or to copy i
    Types), so the call does not check types. A list or map in memory has the type that its schema
    gives it, however many boxes its elements are in and whether or not it is empty.
 3. A walk of the arguments, in order, charges for them. It visits each value before the values in
-   it, elements in order and a key before its value. A value costs 1 step, then R2 over a string, or
-   over the span of an object.
+   it, elements in order and a key before its value. A value costs 1 step. Then a string pays R2, and
+   an object pays for its bytes.
 
    A list or map in memory passes as it is if its elements are of the type of the param's elements.
-   After its 1 step it pays R2 over the span of its elements and the regions they lead to, and the
-   walk does not enter it. The walk enters every other list and map, in memory or built, because
+   After its 1 step it pays for its bytes, those of its elements and of the regions they lead to, and
+   the walk does not enter it. The walk enters every other list and map, in memory or built, because
    each of its elements is converted.
 
    The walk takes a frame for each list, map or optional that it is inside, at most 512. If a charge
@@ -459,7 +462,7 @@ to the end of its highest. It bounds the work to validate the value or to copy i
    at its source offset, and the run pays nothing for the result. In a render the code is that of
    the failed call (`template.md` Errors).
 5. A valid result pays 1 step, and 1 more for each optional that it is in. Then a string pays R2. An
-   object, list or map in memory pays R2 once over its span, which includes its inline part and the boxes
+   object, list or map in memory pays once for its bytes, which include its inline part and the boxes
    and options that it is read through. Its elements pay no step of their own. An option in memory
    that is set is an optional, and pays as one. A box is not a value of its own, and pays nothing. A
    charge that can't be paid stops the run with `cost_limit`. A string in memory is never of a
@@ -548,7 +551,7 @@ A JSON hole walks its value, each value before the values in it, inside at most 
 
 1. Pays 1 step.
 2. Stops with the value's own error, if it has one.
-3. Pays R2 over a string, or over an object's inline part and regions.
+3. Pays R2 over a string, or 1 step for each byte of an object's inline part and regions.
 4. Writes the value, after `template.md` JSON scripts and its five escapes. A schema object is one
    write for each piece that the codec gives, and any other value is one write.
 
