@@ -1,0 +1,193 @@
+{
+ "schema": "{\"$schema\":\"laze:schema\",\"$package\":\"example:abi\",\"customer\":{\"$type\":\"record\",\"id\":\"u32\",\"name\":\"string\"},\"names\":{\"$type\":\"record\",\"a\":\"string\",\"b\":\"string\"},\"mark\":{\"$type\":\"record\",\"on\":\"bool\",\"id\":\"u32\"},\"numbers\":{\"$type\":\"list\",\"of\":\"u32\"},\"texts\":{\"$type\":\"list\",\"of\":\"string\"},\"number\":{\"$type\":\"box\",\"of\":\"u32\"}}",
+ "cases": [
+  {
+   "name": "a value decoded from JSON into an empty arena",
+   "type": "customer",
+   "json": "{\"id\":7,\"name\":\"Ada\"}",
+   "sent": "0000000000000000070000001400000003000000416461"
+  },
+  {
+   "name": "the example of abi.md",
+   "type": "customer",
+   "bytes": "0000000000000000070000001400000003000000416461",
+   "off": 8,
+   "sent": "0000000000000000070000001400000003000000416461"
+  },
+  {
+   "name": "zero bytes after the value",
+   "type": "customer",
+   "bytes": "000000000000000007000000140000000300000041646100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "off": 8,
+   "sent": "0000000000000000070000001400000003000000416461"
+  },
+  {
+   "name": "a string set twice",
+   "type": "customer",
+   "bytes": "0000000000000000070000001700000003000000426f62416461",
+   "off": 8,
+   "sent": "0000000000000000070000001400000003000000416461"
+  },
+  {
+   "name": "the first of two values",
+   "type": "customer",
+   "bytes": "000000000000000007000000140000000300000041646100080000002400000003000000426f62",
+   "off": 8,
+   "sent": "0000000000000000070000001400000003000000416461"
+  },
+  {
+   "name": "the second of two values",
+   "type": "customer",
+   "bytes": "000000000000000007000000140000000300000041646100080000002400000003000000426f62",
+   "off": 24,
+   "sent": "0000000000000000080000001400000003000000426f62"
+  },
+  {
+   "name": "a byte far past the value",
+   "type": "customer",
+   "bytes": "000000000000000007000000140000000300000041646100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "off": 8,
+   "sent": "0000000000000000070000001400000003000000416461"
+  },
+  {
+   "name": "the value of a .laze file, whose header is in the reserved bytes",
+   "type": "customer",
+   "bytes": "4c415a4509000000070000001400000003000000416461",
+   "off": 8,
+   "sent": "0000000000000000070000001400000003000000416461"
+  },
+  {
+   "name": "bytes in the padding of the value",
+   "type": "mark",
+   "bytes": "000000000000000001ffffff07000000",
+   "off": 8,
+   "sent": "00000000000000000100000007000000"
+  },
+  {
+   "name": "two strings side by side",
+   "type": "names",
+   "bytes": "000000000000000018000000030000001b00000003000000416461426f62",
+   "off": 8,
+   "sent": "000000000000000018000000030000001b00000003000000416461426f62"
+  },
+  {
+   "name": "a string before the inline part that points to it",
+   "type": "customer",
+   "bytes": "000000000000000041646100070000000800000003000000",
+   "off": 12,
+   "sent": "0000000000000000070000001400000003000000416461"
+  },
+  {
+   "name": "two fields that share a string",
+   "type": "names",
+   "bytes": "000000000000000018000000030000001800000003000000416461",
+   "off": 8,
+   "error": "overlap at offset 24"
+  },
+  {
+   "name": "two fields that share a byte",
+   "type": "names",
+   "bytes": "000000000000000018000000030000001a00000003000000416461426f",
+   "off": 8,
+   "error": "overlap at offset 26"
+  },
+  {
+   "name": "a string in the inline part that points to it",
+   "type": "customer",
+   "bytes": "0000000000000000070000000800000004000000",
+   "off": 8,
+   "error": "overlap at offset 8"
+  },
+  {
+   "name": "a value that is not valid",
+   "type": "customer",
+   "bytes": "0000000000000000070000001400000004000000416461",
+   "off": 8,
+   "error": "out_of_bounds at offset 20"
+  },
+  {
+   "name": "a list, whose pointer and length are at 8",
+   "type": "numbers",
+   "json": "[1,2]",
+   "sent": "000000000000000010000000020000000100000002000000"
+  },
+  {
+   "name": "an empty list",
+   "type": "numbers",
+   "json": "[]",
+   "sent": "00000000000000000400000000000000"
+  },
+  {
+   "name": "a box, whose pointer is at 8",
+   "type": "number",
+   "json": "7",
+   "sent": "00000000000000000c00000007000000"
+  },
+  {
+   "name": "other bytes around a value that crossed",
+   "type": "customer",
+   "received": "ffffffffffffffff070000001800000003000000ffffffff416461ffffffffff",
+   "json": "{\"id\":7,\"name\":\"Ada\"}"
+  },
+  {
+   "name": "a list whose elements are its own pointer and length",
+   "type": "numbers",
+   "received": "00000000000000000800000002000000",
+   "json": "[8,2]"
+  },
+  {
+   "name": "a list whose string is its own pointer",
+   "type": "texts",
+   "received": "000000000000000010000000010000000800000003000000",
+   "json": "[\"\\u0010\\u0000\\u0000\"]"
+  },
+  {
+   "name": "a box that leads to its own pointer",
+   "type": "number",
+   "received": "000000000000000008000000",
+   "json": "8"
+  },
+  {
+   "name": "a list whose elements are in the reserved bytes",
+   "type": "numbers",
+   "received": "00000000000000000400000001000000",
+   "error": "overlap at offset 4"
+  },
+  {
+   "name": "two elements that share a string",
+   "type": "texts",
+   "received": "0000000000000000100000000200000020000000030000002000000003000000416461",
+   "error": "overlap at offset 32"
+  },
+  {
+   "name": "a list whose length leads past the end",
+   "type": "numbers",
+   "received": "000000000000000010000000030000000100000002000000",
+   "error": "out_of_bounds at offset 16"
+  },
+  {
+   "name": "a box that leads nowhere",
+   "type": "number",
+   "received": "000000000000000000000000",
+   "error": "null_box at offset 8"
+  },
+  {
+   "name": "fewer bytes than the record at 8",
+   "type": "customer",
+   "received": "00000000000000000700000008000000",
+   "error": "out_of_bounds at offset 8"
+  },
+  {
+   "name": "fewer bytes than the pointer and length of a list",
+   "type": "numbers",
+   "received": "000000000000000008000000",
+   "error": "out_of_bounds at offset 8"
+  },
+  {
+   "name": "fewer bytes than the reserved ones",
+   "type": "number",
+   "received": "00000000",
+   "error": "out_of_bounds at offset 8"
+  }
+ ]
+}

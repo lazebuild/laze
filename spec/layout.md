@@ -129,23 +129,6 @@ Every byte that holds no part of the value is 0: padding, the bytes past a case'
 bytes of an absent payload. A value built in place, such as with a builder, need not be in this
 order. Copying it gives its canonical bytes.
 
-### Contained values
-
-A value is contained in an arena when the arena holds the value and nothing else, so the arena's
-bytes can stand for the value. Its inline part is at offset 8, and every byte of the arena that it
-does not use is 0, the reserved bytes included. Its regions may be in any order. A value's canonical
-bytes are contained.
-
-A value that is built first in an empty arena is contained, and so is one that is decoded from JSON
-into an empty arena. A value is no longer contained if the arena also has bytes that no region uses:
-a second value, a string that a field was set to and then replaced, or what an abandoned builder
-allocated. A value that shares a region (Writing) fails validation with `overlap`, so it is not
-contained either.
-
-Validation marks each byte that a region uses, so it can also tell whether a value is contained: the
-value is at offset 8, and every unmarked byte is 0. A call across wasm memories sends a contained
-value as its arena, and copies any other value first (`abi.md` Contained value).
-
 ## Validation
 
 Validation checks that the bytes at an offset of an arena are a value of a type. It does not check

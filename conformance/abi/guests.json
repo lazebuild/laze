@@ -1,5 +1,5 @@
 {
- "schema": "{\"$schema\":\"laze:schema\",\"$package\":\"example:abi\",\"point\":{\"$type\":\"record\",\"x\":\"s32\",\"on\":\"bool\"},\"probe\":{\"$type\":\"interface\",\"echo\":{\"$type\":\"func\",\"params\":{\"text\":\"string\"},\"result\":\"string\"},\"point\":{\"$type\":\"func\",\"result\":\"point\"}}}",
+ "schema": "{\"$schema\":\"laze:schema\",\"$package\":\"example:abi\",\"point\":{\"$type\":\"record\",\"x\":\"s32\",\"on\":\"bool\"},\"probe\":{\"$type\":\"interface\",\"echo\":{\"$type\":\"func\",\"params\":{\"text\":\"string\"},\"result\":\"string\"},\"point\":{\"$type\":\"func\",\"result\":\"point\"}},\"points\":{\"$type\":\"list\",\"of\":\"point\"},\"pairs\":{\"$type\":\"interface\",\"first\":{\"$type\":\"func\",\"params\":{\"a\":\"string\",\"b\":\"string\"},\"result\":\"string\"},\"same\":{\"$type\":\"func\",\"params\":{\"ps\":\"points\"},\"result\":\"points\"}}}",
  "interface": "probe",
  "cases": [
   {
@@ -148,6 +148,31 @@
    ]
   },
   {
+   "name": "a region whose end is past 2^32",
+   "wat": "(module\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 0xfffffff0))\n  (func (export \"example:abi/probe#echo\") (param $p i32) (param $n i32) (result i32)\n    (i32.store (i32.const 16) (local.get $p))\n    (i32.store (i32.const 20) (local.get $n))\n    (i32.const 16))\n  (func (export \"example:abi/probe#point\") (result i32) (i32.const 32))\n  (data (i32.const 32) \"\\40\\00\\00\\00\\10\\00\\00\\00\")\n  (data (i32.const 72) \"\\ff\\ff\\ff\\ff\\01\")\n)",
+   "info": [
+    {
+     "name": "example:abi/probe#echo",
+     "import": false,
+     "hash": "echo"
+    },
+    {
+     "name": "example:abi/probe#point",
+     "import": false,
+     "hash": "point"
+    }
+   ],
+   "calls": [
+    {
+     "member": "echo",
+     "args": [
+      "a text of 24 bytes, here"
+     ],
+     "error": "call_failed: a region at 4294967280 past the end of memory"
+    }
+   ]
+  },
+  {
    "name": "a pair past the end of memory",
    "wat": "(module\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/probe#echo\") (param $p i32) (param $n i32) (result i32)\n    (i32.store (i32.const 16) (local.get $p))\n    (i32.store (i32.const 20) (local.get $n))\n    (i32.const 65532))\n  (func (export \"example:abi/probe#point\") (result i32) (i32.const 32))\n  (data (i32.const 32) \"\\40\\00\\00\\00\\10\\00\\00\\00\")\n  (data (i32.const 72) \"\\ff\\ff\\ff\\ff\\01\")\n)",
    "info": [
@@ -169,6 +194,31 @@
       "hi"
      ],
      "error": "call_failed: a pair at 65532 past the end of memory"
+    }
+   ]
+  },
+  {
+   "name": "a pair whose end is past 2^32",
+   "wat": "(module\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/probe#echo\") (param $p i32) (param $n i32) (result i32)\n    (i32.store (i32.const 16) (local.get $p))\n    (i32.store (i32.const 20) (local.get $n))\n    (i32.const 0xfffffffc))\n  (func (export \"example:abi/probe#point\") (result i32) (i32.const 32))\n  (data (i32.const 32) \"\\40\\00\\00\\00\\10\\00\\00\\00\")\n  (data (i32.const 72) \"\\ff\\ff\\ff\\ff\\01\")\n)",
+   "info": [
+    {
+     "name": "example:abi/probe#echo",
+     "import": false,
+     "hash": "echo"
+    },
+    {
+     "name": "example:abi/probe#point",
+     "import": false,
+     "hash": "point"
+    }
+   ],
+   "calls": [
+    {
+     "member": "echo",
+     "args": [
+      "hi"
+     ],
+     "error": "call_failed: a pair at 4294967292 past the end of memory"
     }
    ]
   },
@@ -218,7 +268,7 @@
      "args": [
       "\u00e9"
      ],
-     "error": "call_failed: text that is not UTF-8"
+     "error": "call_failed: the result is not valid: bad_utf8 at offset 0"
     }
    ]
   },
@@ -248,6 +298,154 @@
       "hi"
      ],
      "error": "call_failed: the instance is broken: the result is not valid: bad_bool at offset 12"
+    }
+   ]
+  },
+  {
+   "name": "a result with other bytes around its value",
+   "wat": "(module\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/probe#echo\") (param $p i32) (param $n i32) (result i32)\n    (i32.store (i32.const 16) (local.get $p))\n    (i32.store (i32.const 20) (local.get $n))\n    (i32.const 16))\n  (func (export \"example:abi/probe#point\") (result i32) (i32.const 32))\n  (data (i32.const 32) \"\\40\\00\\00\\00\\18\\00\\00\\00\")\n  (data (i32.const 64) \"\\ff\\ff\\ff\\ff\\ff\\ff\\ff\\ff\\ff\\ff\\ff\\ff\\01\\ff\\ff\\ff\\ff\\ff\\ff\\ff\\ff\\ff\\ff\\ff\")\n)",
+   "info": [
+    {
+     "name": "example:abi/probe#echo",
+     "import": false,
+     "hash": "echo"
+    },
+    {
+     "name": "example:abi/probe#point",
+     "import": false,
+     "hash": "point"
+    }
+   ],
+   "calls": [
+    {
+     "member": "point",
+     "result": "{\"x\":-1,\"on\":true}"
+    }
+   ]
+  },
+  {
+   "name": "a result shorter than its record",
+   "wat": "(module\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/probe#echo\") (param $p i32) (param $n i32) (result i32)\n    (i32.store (i32.const 16) (local.get $p))\n    (i32.store (i32.const 20) (local.get $n))\n    (i32.const 16))\n  (func (export \"example:abi/probe#point\") (result i32) (i32.const 32))\n  (data (i32.const 32) \"\\40\\00\\00\\00\\0c\\00\\00\\00\")\n  (data (i32.const 72) \"\\ff\\ff\\ff\\ff\\01\")\n)",
+   "info": [
+    {
+     "name": "example:abi/probe#echo",
+     "import": false,
+     "hash": "echo"
+    },
+    {
+     "name": "example:abi/probe#point",
+     "import": false,
+     "hash": "point"
+    }
+   ],
+   "calls": [
+    {
+     "member": "point",
+     "error": "call_failed: the result is not valid: out_of_bounds at offset 8"
+    }
+   ]
+  },
+  {
+   "name": "a result shorter than the reserved bytes",
+   "wat": "(module\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/probe#echo\") (param $p i32) (param $n i32) (result i32)\n    (i32.store (i32.const 16) (local.get $p))\n    (i32.store (i32.const 20) (local.get $n))\n    (i32.const 16))\n  (func (export \"example:abi/probe#point\") (result i32) (i32.const 32))\n  (data (i32.const 32) \"\\40\\00\\00\\00\\04\\00\\00\\00\")\n  (data (i32.const 72) \"\\ff\\ff\\ff\\ff\\01\")\n)",
+   "info": [
+    {
+     "name": "example:abi/probe#echo",
+     "import": false,
+     "hash": "echo"
+    },
+    {
+     "name": "example:abi/probe#point",
+     "import": false,
+     "hash": "point"
+    }
+   ],
+   "calls": [
+    {
+     "member": "point",
+     "error": "call_failed: the result is not valid: out_of_bounds at offset 8"
+    }
+   ]
+  },
+  {
+   "name": "a list whose elements lie over its own pointer, as an argument of an import and as a result",
+   "interface": "pairs",
+   "host": true,
+   "wat": "(module\n  (import \"example:abi/pairs\" \"same\" (func $same (param i32 i32 i32)))\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/pairs#first\") (param i32 i32 i32 i32) (result i32) (unreachable))\n  (func (export \"example:abi/pairs#same\") (param $p i32) (param $n i32) (result i32)\n    (i32.store (i32.const 16) (i32.const 64))\n    (i32.store (i32.const 20) (i32.const 16))\n    (block $full\n      (br_if $full (i32.gt_u (local.get $n) (i32.const 16)))\n      (call $same (i32.const 64) (i32.const 16) (i32.const 16)))\n    (i32.const 16))\n  (data (i32.const 64) \"\\00\\00\\00\\00\\00\\00\\00\\00\\08\\00\\00\\00\\01\\00\\00\\00\")\n)",
+   "info": [
+    {
+     "name": "example:abi/pairs#first",
+     "import": false,
+     "hash": "first"
+    },
+    {
+     "name": "example:abi/pairs#same",
+     "import": false,
+     "hash": "same"
+    },
+    {
+     "name": "example:abi/pairs#same",
+     "import": true,
+     "hash": "same"
+    }
+   ],
+   "calls": [
+    {
+     "member": "same",
+     "args": [
+      {
+       "value": []
+      }
+     ],
+     "result": "[{\"x\":8,\"on\":true}]"
+    },
+    {
+     "member": "same",
+     "args": [
+      {
+       "value": [
+        {
+         "x": 1,
+         "on": true
+        }
+       ]
+      }
+     ],
+     "result": "[{\"x\":8,\"on\":true}]"
+    }
+   ]
+  },
+  {
+   "name": "a list in fewer bytes than its pointer and its length",
+   "interface": "pairs",
+   "host": true,
+   "wat": "(module\n  (import \"example:abi/pairs\" \"same\" (func $same (param i32 i32 i32)))\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/pairs#first\") (param i32 i32 i32 i32) (result i32) (unreachable))\n  (func (export \"example:abi/pairs#same\") (param $p i32) (param $n i32) (result i32)\n    (i32.store (i32.const 16) (i32.const 64))\n    (i32.store (i32.const 20) (i32.const 12))\n    (i32.const 16))\n  (data (i32.const 64) \"\\00\\00\\00\\00\\00\\00\\00\\00\\08\\00\\00\\00\\01\\00\\00\\00\")\n)",
+   "info": [
+    {
+     "name": "example:abi/pairs#first",
+     "import": false,
+     "hash": "first"
+    },
+    {
+     "name": "example:abi/pairs#same",
+     "import": false,
+     "hash": "same"
+    },
+    {
+     "name": "example:abi/pairs#same",
+     "import": true,
+     "hash": "same"
+    }
+   ],
+   "calls": [
+    {
+     "member": "same",
+     "args": [
+      {
+       "value": []
+      }
+     ],
+     "error": "call_failed: the result is not valid: out_of_bounds at offset 8"
     }
    ]
   }

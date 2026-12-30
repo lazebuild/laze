@@ -7,10 +7,9 @@ and imports on top of it. `examples/bookstore` runs a Rust guest in a Rust host 
 `conformance/abi` has the suites.
 
 A scalar crosses as one core value. Text and bytes cross as a pointer and a length. Any other value
-crosses as a pointer and a length over a contained value (`layout.md` Contained values), which is
-the whole arena that holds it. Every pointer inside the value is an offset from byte 0 of that
-arena. So one `memcpy` copies the value into the other side's memory, and no pointer changes. A sink
-or a source crosses as an fd, which the guest writes or reads with WASI.
+crosses in an arena, as the pointer to byte 0 of the arena and its length. Every pointer inside the
+value is an offset from that byte, so the other side reads the value where it is. A sink or a source
+crosses as an fd, which the guest writes or reads with WASI.
 
 ## Signature
 
@@ -22,7 +21,7 @@ or a source crosses as an fd, which the guest writes or reads with WASI.
 | `string`, a trusted type | `i32` pointer, `i32` length: UTF-8 |
 | a `list` of `u8` without `len` | `i32` pointer, `i32` length: the bytes |
 | a sink, a source | `i32`, an fd (Sinks and sources) |
-| any other type | `i32` pointer, `i32` length: a contained value |
+| any other type | `i32` pointer, `i32` length: an arena with the value at byte 8 (Values) |
 
 | Result type | Core result |
 | --- | --- |
@@ -38,8 +37,7 @@ or a source crosses as an fd, which the guest writes or reads with WASI.
   16.
 - A value member is a func without params.
 - A scalar passes as in the Canonical ABI. An integer narrower than 32 bits is in the low bits of
-  its `i32`, sign-extended if its type is signed and zero-extended if not. A callee checks the range
-  of a `bool`, a `char` and an enum on arrival.
+  its `i32`, sign-extended if its type is signed and zero-extended if not.
 
 ```json
 "greet": {
@@ -61,18 +59,13 @@ In terms of the Canonical ABI, each laze func takes and returns only scalars, `s
 `list<u8>`. So a guest can implement an interface with the code of a standard bindings generator,
 and its language needs no component support.
 
-## Contained value
+## Values
 
-The bytes of a value in memory are a whole arena that holds one value.
-
-| Bytes | Hold |
-| --- | --- |
-| 0 to 7 | reserved, 0 |
-| 8 on | the inline part, then every region that it reaches, in any order |
-| gaps | 0 |
-
-The bytes need no alignment, and their length bounds every read. `customer` is
-`{ id: u32, name: string }`, and `{ 7, "Ada" }` is 23 bytes:
+An argument is an arena that holds its value and nothing else: the value is at byte 8, and each byte
+that no part of it uses is 0. The sender makes it as a copy into an empty arena (`layout.md`
+Canonical bytes), so no other value of the sender crosses. A value that is not valid fails the call
+first (`interface.md` Calling a member). The bytes need no alignment, and their length bounds every
+read. `customer` is `{ id: u32, name: string }`, and `{ 7, "Ada" }` is 23 bytes:
 
 ```
  0  00 00 00 00 00 00 00 00   reserved
@@ -82,11 +75,13 @@ The bytes need no alignment, and their length bounds every read. `customer` is
 20  41 64 61                  "Ada"
 ```
 
-A sender finds whether a value is contained in the same pass that validates it. It sends the arena
-of a contained value as it is. It makes a typed copy of any other value in an empty arena, and that
-copy is contained. So a receiver never gets bytes that the sender replaced, or another value of the
-sender's arena. An argument or a result that shares a region (`layout.md` Writing) is not valid, so
-the call fails with `overlap`.
+A result is an arena with its value at byte 8 too, but its other bytes may hold anything. So a guest
+runs a func in an empty arena, and returns that arena with all that the func left there. It
+allocates the place at byte 8 before the func runs, and copies the inline part of the result there
+when the func returns. The receiver validates the value, and copies the value alone.
+
+A list, a map or a box at byte 8 is a pointer, which only says where the value is. Its own bytes are
+not part of the value, in an argument or a result, so the value may lie over them.
 
 ## Module
 
@@ -137,32 +132,33 @@ An error names the func: `missing_func: example:shop/catalog@1.4.0#get-order`.
 
 A call borrows its arguments. A result belongs to the caller until the caller frees it. So a host
 may copy a value into the guest's memory once, such as a list of schemas, and pass it to many calls.
-It may also pass a result to a later call without a copy.
 
 | | Who | Does |
 | --- | --- | --- |
-| 1 | host | Validates each argument in memory, and finds whether it is contained. |
-| 2 | host | For each that the guest does not hold already, calls `cabi_realloc(0, 0, 1, length)` and copies the bytes there. |
+| 1 | host | Validates each argument in memory, and finds the length of its copy (Values). |
+| 2 | host | For each that the guest does not hold already, calls `cabi_realloc(0, 0, 1, length)` and makes the copy there. |
 | 3 | host | Calls the export, with the pointer and length of each region. |
-| 4 | guest | Reads each argument where it is: text, bytes, or a value at byte 8. Runs the func, which writes a result in memory at byte 8 of a new arena. |
-| 5 | guest | Holds the result's bytes, writes the pair, and returns its address. |
-| 6 | host | Reads the pair, and copies the bytes into an empty arena: a value's arena as it is, or text or bytes as a value. Or it keeps the region where it is, to pass to a later call. |
-| 7 | host | Validates the copy: a value, or UTF-8 text. A scalar result is checked by its receiver. |
+| 4 | guest | Reads each argument where it is: text, bytes, or a value at byte 8. Runs the func in an arena of its own memory. |
+| 5 | guest | Holds the arena, or the text or bytes in it, writes the pair, and returns its address. |
+| 6 | host | Checks the pair and the result (Host checks). |
+| 7 | host | Adds a copy of the result to the arena of the call (`interface.md` Calling a member). |
 | 8 | host | Frees each region it is done with: `cabi_realloc(ptr, len, 1, 0)`, with the pointer and length of an argument, or those of the result's pair. |
 
 - Steps 6 and 7 are only for a result in memory.
-- An argument in memory is a whole region that the guest holds, a buffer or a result, with the
-  pointer and length of that region. The guest traps on any other pointer or length.
+- An argument in memory is a whole buffer that the guest holds, with its pointer and length. The
+  guest traps on any other pointer or length.
 - A func has at most 8 arguments in memory.
 - The guest does not move or reuse a region that it holds until the host frees it. The pair is
   valid until then too.
 - Any call into the guest can grow its memory. The host gets the memory again after each call.
-- A call of an import is the same with the sides exchanged. The guest sends a contained value from
-  its own memory, and a typed copy of any other value. The host reads each argument in the guest's
-  memory and runs the implementation, which validates what it reads. Then the host copies a result
-  in memory into a buffer from the guest's `cabi_realloc`, and writes the pair at the address that
-  the guest passed.
-- Two guests never share memory. The host copies between them.
+- A call of an import is the same with the sides exchanged. The guest sends a copy of each value.
+  The host reads each argument in the guest's memory, checks it and runs the implementation. Then
+  the host copies a result in memory into a buffer from the guest's `cabi_realloc`, with a value at
+  byte 8, and writes the pair at the address that the guest passed. The buffer is the guest's, and
+  the host does not free it.
+- The host runs each import in the arena of the export's call (`interface.md` Arenas). Steps do not
+  cross: a guest counts those of its own arena, and the host bounds the guest's work with its
+  runtime, such as by fuel.
 - Calls on one instance run one at a time. Instances form an acyclic graph (`interface.md` Data
   model), so only host code can lead a call back to the same instance. That call does not wait. It
   fails with `busy`. An import that the guest calls from its `cabi_realloc` fails with `busy` too.
@@ -174,12 +170,10 @@ region can be past 2^32. The host must compute the end without overflow.
 
 | Check | Error, `call_failed` with |
 | --- | --- |
-| A buffer from `cabi_realloc` is in the guest's memory. | `a region at <ptr> past the end of memory` |
-| The 8 bytes of the pair are in the guest's memory. | `a pair at <addr> past the end of memory` |
-| A result's length is below 2^28. | `a region of <len> bytes, 2^28 or more` |
-| A result's bytes are in the guest's memory. | `a region at <ptr> past the end of memory` |
-| Text is UTF-8. | `text that is not UTF-8` |
-| A value is valid. | `the result is not valid: <code> at offset <offset>` |
+| The 8 bytes of a pair are in the guest's memory. | `a pair at <addr> past the end of memory` |
+| The length of an argument or a result is below 2^28. | `a region of <len> bytes, 2^28 or more` |
+| Its bytes, or a buffer from `cabi_realloc`, are in the guest's memory. | `a region at <ptr> past the end of memory` |
+| A result or an argument is valid. A region too short for the inline part at byte 8 is `out_of_bounds` at offset 8. | as `interface.md` Calling a member gives it |
 
 ## Sinks and sources
 
@@ -191,8 +185,8 @@ order of the params, above any fd of the runtime's own WASI. They are open until
 - `fd_write` writes every byte, or returns an errno and writes none. `fd_read` returns at least one
   byte, or none at the end of the source. Neither returns `EAGAIN`.
 - Both return `EBADF` (8) for an fd that the call did not open, or that is of the other kind.
-- To write to a sink of values, the guest writes contained values, one after another. The reserved
-  bytes 0 to 3 of each hold its length, a `u32`, and bytes 4 to 7 are 0. The length lets the host
+- To write to a sink of values, the guest writes each as an argument (Values), one after another.
+  Bytes 0 to 3 of each hold its length, a `u32`, and bytes 4 to 7 are 0. The length lets the host
   find where a value ends, so a write may hold part of a value or several values. The host sets the
   length bytes to 0, validates the value as it validates a result, and passes it to the caller. A
   value that is not valid, or a call that ends inside a value, breaks the ABI.
