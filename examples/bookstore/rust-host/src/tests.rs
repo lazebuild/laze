@@ -426,6 +426,49 @@ fn busy_in_realloc() {
     assert!(e.to_string().contains("busy"), "{e}");
 }
 
+/// While the host allocates or frees a region of the guest, no export runs. The fds of the call are
+/// closed when it frees one, and an import that the guest calls is busy.
+#[test]
+fn calls_of_cabi_realloc() {
+    let l = link(concat!(
+        r#"{"$schema":"laze:schema","$package":"example:late","late":{"$type":"interface","#,
+        r#""echo":{"$type":"func","params":{"s":"string"},"result":"string"},"#,
+        r#""f":{"$type":"func","params":{"s":"string","to":{"$type":"sink","of":"u8"}},"result":"string"}}}"#
+    ));
+    let x = l.interface("late").unwrap();
+    let call = |realloc: &str| {
+        let guest = exports(
+            &format!(
+                r#"(module
+  (import "wasi_snapshot_preview1" "fd_write" (func $fd_write (param i32 i32 i32 i32) (result i32)))
+  (import "example:late/late" "echo" (func $echo (param i32 i32 i32)))
+  (memory (export "memory") 1)
+  (data (i32.const 0) "\08\00\00\00\04\00\00\00late")
+  (data (i32.const 16) "\20\00\00\00\01\00\00\00")
+  (func (export "cabi_realloc") (param $old i32) (param $size i32) (param i32) (param $new i32) (result i32) {realloc} (i32.const 1024))
+  (func (export "example:late/late#echo") (param i32 i32) (result i32) (unreachable))
+  (func (export "example:late/late#f") (param i32 i32 i32) (result i32) (i32.const 16))
+)"#
+            ),
+            x,
+            &[Box::leak(Box::new(Echo(x)))],
+        );
+        let (mut to, mut out) = (Taken { bytes: Vec::new(), take: true }, Arena::new());
+        let r = guest.export(x).unwrap().call(1, &mut [Arg::Text("hi"), Arg::Sink(&mut to)], &mut Call::new(&mut out));
+        (r, to.bytes)
+    };
+    // The iovec at 0 is of the 4 bytes at 8. A write that does not give EBADF traps.
+    let write = "(if (i32.ne (call $fd_write (i32.const 0x40000000) (i32.const 0) (i32.const 1) (i32.const 12)) (i32.const 8)) (then (unreachable)))";
+    for size in [1, 2] {
+        assert_eq!(call(&format!("(if (i32.eq (local.get $size) (i32.const {size})) (then {write}))")), (Ok(0), Vec::new()));
+    }
+    for size in ["$size", "$new"] {
+        let import = "(call $echo (i32.const 0) (i32.const 0) (i32.const 24))";
+        let (r, _) = call(&format!("(if (i32.eq (local.get {size}) (i32.const 2)) (then {import}))"));
+        assert!(r.as_ref().is_err_and(|e| e.to_string().contains("busy")), "{size}: {r:?}");
+    }
+}
+
 /// Calls `liblazec.wasm`, which `tools/wasm.sh` builds, through the clients of `laze:lib`.
 #[test]
 fn liblazec() {

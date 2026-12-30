@@ -82,11 +82,14 @@ struct State {
     instance: wasmtime::Instance,
     memory: Memory,
     realloc: TypedFunc<(u32, u32, u32, u32), u32>,
+    scratch: Arc<Mutex<Scratch>>,
     work: Arena,
     copies: [Arena; MAX_MEMORIES],
     broken: Option<String>,
 }
 
+/// The arenas of an import. A call of an import holds them, and so does a call of the guest's
+/// `cabi_realloc`, so an import that the guest calls from either fails `busy`.
 #[derive(Default)]
 struct Scratch {
     out: Arena,
@@ -135,7 +138,7 @@ impl Instance {
         if instance.get_func(&mut store, &wasm::export_name(INTERFACE_INFO, 0)).is_none() {
             bail!("missing_info");
         }
-        let mut state = State { store, instance, memory, realloc, work: Arena::new(), copies: Default::default(), broken: None };
+        let mut state = State { store, instance, memory, realloc, scratch, work: Arena::new(), copies: Default::default(), broken: None };
         let funcs = vec![state.func(INTERFACE_INFO, 0)?];
         let mut guest = Instance { state: Mutex::new(state), info: Arena::new() };
         let mut info = Arena::new();
@@ -221,6 +224,7 @@ impl State {
     /// Frees the `len` bytes at `ptr` that the guest holds for the host, which are an argument or a
     /// result (`spec/abi.md` Call).
     fn free(&mut self, ptr: u32, len: u32) -> Result<(), CallError> {
+        let _busy = self.scratch.lock().expect("an instance that did not panic");
         match self.realloc.call(&mut self.store, (ptr, len, 1, 0)) {
             Ok(_) => Ok(()),
             Err(e) => Err(broke(&mut self.broken, format!("{e:#}"))),
@@ -271,6 +275,7 @@ impl State {
         }
         for (j, &(i, bytes)) in lowered[..k].iter().enumerate() {
             let len = bytes.len() as u32;
+            let _busy = self.scratch.lock().expect("an instance that did not panic");
             let ptr = match self.realloc.call(&mut self.store, (0, 0, 1, len)) {
                 Ok(ptr) => ptr,
                 Err(e) => return Err(broke(&mut self.broken, format!("{e:#}"))),
@@ -285,7 +290,8 @@ impl State {
         }
         let result = m.type_().get().map(|t| x.at(t));
         let params = &params[..n];
-        let r = if ports.is_empty() { self.finish(func, params, result, call.out) } else { self.relay(func, params, result, args, &ports, call.out) };
+        let r = if ports.is_empty() { self.run(func, params, result) } else { self.relay(func, params, result, args, &ports) };
+        let r = r.and_then(|r| self.finish(r, result, call.out));
         if self.broken.is_none() {
             for &(ptr, len) in &given[..k] {
                 self.free(ptr, len)?;
@@ -294,8 +300,17 @@ impl State {
         r
     }
 
-    /// Runs [`State::finish`] on another thread, and serves the sinks and sources of `args` on this
-    /// one.
+    /// Runs `func` with `params`, and returns its core result, or a 0 if it has none.
+    fn run(&mut self, func: Func, params: &[Val], result: Option<Type<'_>>) -> Result<Val, CallError> {
+        let mut results = [Val::I32(0)];
+        match func.call(&mut self.store, params, &mut results[..usize::from(result.is_some())]) {
+            Ok(()) => Ok(results[0]),
+            Err(e) => Err(broke(&mut self.broken, format!("{e:#}"))),
+        }
+    }
+
+    /// Runs [`State::run`] on another thread, and serves the sinks and sources of `args` on this one.
+    /// Their fds are open until `func` returns.
     fn relay(
         &mut self,
         func: Func,
@@ -303,8 +318,7 @@ impl State {
         result: Option<Type<'_>>,
         args: &mut [Arg<'_>],
         ports: &[(usize, ArgKind, Type<'_>)],
-        out: &mut Arena,
-    ) -> Result<u64, CallError> {
+    ) -> Result<Val, CallError> {
         let (ask, asked) = sync_channel(0);
         let (answer, answered) = sync_channel(0);
         let fds = &mut self.store.data_mut().fds;
@@ -312,7 +326,7 @@ impl State {
         fds.relay = Some(Relay { ask, answer: answered });
         let (r, wrong) = std::thread::scope(|scope| {
             let guest = scope.spawn(|| {
-                let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.finish(func, params, result, out)));
+                let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.run(func, params, result)));
                 let fds = &mut self.store.data_mut().fds;
                 (fds.relay, fds.kinds) = (None, Vec::new());
                 r.unwrap_or_else(|p| std::panic::resume_unwind(p))
@@ -326,20 +340,15 @@ impl State {
         }
     }
 
-    /// Runs `func` with `params`, and lifts its result into `out`. If the caller refused a write or
-    /// a read, the call fails `refused` and the result is not read.
-    fn finish(&mut self, func: Func, params: &[Val], result: Option<Type<'_>>, out: &mut Arena) -> Result<u64, CallError> {
-        let mut results = [Val::I32(0)];
-        let r = &mut results[..usize::from(result.is_some())];
-        if let Err(e) = func.call(&mut self.store, params, r) {
-            return Err(broke(&mut self.broken, format!("{e:#}")));
-        }
+    /// Lifts the core result `r` of a call into `out`. If the caller refused a write or a read, the
+    /// call fails `refused` and the result is not read.
+    fn finish(&mut self, r: Val, result: Option<Type<'_>>, out: &mut Arena) -> Result<u64, CallError> {
         let refused = self.store.data().fds.refused;
         let Some(t) = result else { return if refused { Err(CallError::Refused) } else { Ok(0) } };
         if t.arg_kind() == ArgKind::Scalar {
-            return if refused { Err(CallError::Refused) } else { Ok(bits(&results[0])) };
+            return if refused { Err(CallError::Refused) } else { Ok(bits(&r)) };
         }
-        let Val::I32(at) = results[0] else { unreachable!("a func whose type wasmtime checked") };
+        let Val::I32(at) = r else { unreachable!("a func whose type wasmtime checked") };
         let mem = self.memory.data(&self.store);
         let (ptr, len) = match wasm::pair(mem, at as u32) {
             Ok(b) => ((b.as_ptr() as usize - mem.as_ptr() as usize) as u32, b.len() as u32),
