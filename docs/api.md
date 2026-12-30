@@ -390,6 +390,32 @@ for r := range requests {
 }
 ```
 
+### Large arenas
+
+The size of an arena is a limit. What it costs is the memory that requests use, because an operation
+writes only the bytes that it needs, at the two ends of the block. Most systems give a page of memory
+to a block when the page is first written. On one with pages of 16 KiB, a decode of 17 KB of JSON
+takes 80 KiB, whether the arena has 1 MiB or 1 GiB.
+
+So an arena may be much larger than most requests need. Make its block once for each worker, and
+keep it. In Go, `make` clears all of a block that it uses again, and the garbage collector counts all
+of it. A block that the system maps has neither cost:
+
+```go
+const size = 64 << 20
+block, err := syscall.Mmap(-1, 0, size, syscall.PROT_READ|syscall.PROT_WRITE, syscall.MAP_ANON|syscall.MAP_PRIVATE)
+if err != nil {
+	return err
+}
+a := laze.NewArena(block, 1<<20+size<<6)
+```
+
+- Don't unmap a block while a view of its arena may be used. A read of one then ends the process.
+- After a large request and a reset, the pages of the free bytes may go back to the system. No
+  operation reads a free byte before it writes it.
+- The blocks of all the workers should fit in memory together. If they don't, many large requests at
+  once can end the process, where an arena would fail one of them with `too_large`.
+
 ## Appendix: generated names
 
 Every name below is generated. The lists come from rustdoc JSON. The ports keep the views of `schema.json`, `layout.json` and `program.json` internal, and the views of `html.json` that they publish are in Part 1.
