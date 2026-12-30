@@ -497,7 +497,7 @@ pub struct Bound<'a> {
     pub members: Vec<u32>,
 }
 
-/// Why [`bind`] failed.
+/// Why implementations could not be linked to the interfaces that import them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BindError {
     /// What is wrong.
@@ -523,7 +523,8 @@ pub enum BindCode {
     MissingFunc,
     /// A member that the unit uses has another func hash in the implementation.
     IncompatibleFunc,
-    /// The instance would be higher than [`MAX_HEIGHT`].
+    /// The instance would be higher than [`MAX_HEIGHT`]. [`bind`] never fails with this, because a
+    /// client of an implementation adds no height.
     InstanceHeight,
 }
 
@@ -585,9 +586,6 @@ pub fn bind<'a>(imports: &[Need<'_>], given: &[&'a dyn Implementation]) -> Resul
         let i = found.ok_or_else(|| fail(BindCode::MissingInterface, None))?;
         used[i] = true;
         let implementation = given[i];
-        if implementation.height() >= MAX_HEIGHT {
-            return Err(fail(BindCode::InstanceHeight, None));
-        }
         let theirs = implementation.interface().members();
         let mut names: Vec<(&str, u32)> = theirs.iter().zip(0..).map(|(m, j)| (m.name().as_str(), j)).collect();
         names.sort_unstable();
