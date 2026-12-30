@@ -1,5 +1,6 @@
 use laze::formats::meta::{SchemaRef, TYPE_SCHEMA};
 use std::fmt::Write;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::*;
 use crate::tree::{self, Value};
@@ -545,4 +546,71 @@ fn large_writes() {
     assert_eq!(n, 1 << 18);
     let e = export.call(0, &mut [Arg::Sink(&mut Vec::new())], &mut Call::new(&mut out)).unwrap_err();
     assert!(e.to_string().ends_with("a write of 2^28 bytes or more"), "{e}");
+}
+
+/// A scalar crosses to a guest as the ABI has it, as an argument and as the result of an import: a
+/// narrow integer is extended to 32 bits, and a `bool`, a `char` or an enum that is not a value of
+/// its type fails.
+#[test]
+fn scalars_of_a_guest() {
+    struct Gives(Interface<'static>, AtomicU64);
+    impl Implementation for Gives {
+        fn interface(&self) -> Interface<'_> {
+            self.0
+        }
+        fn call(&self, _: u32, _: &mut [Arg<'_>], _: &mut Call<'_>) -> Result<u64, CallError> {
+            Ok(self.1.load(Ordering::Relaxed))
+        }
+    }
+    let l = link(concat!(
+        r#"{"$schema":"laze:schema","$package":"example:narrow","ab":{"$type":"enum","cases":["a","b"]},"narrow":{"$type":"interface","#,
+        r#""s8":{"$type":"func","params":{"x":"s8"},"result":"s8"},"u8":{"$type":"func","params":{"x":"u8"},"result":"u8"},"#,
+        r#""s16":{"$type":"func","params":{"x":"s16"},"result":"s16"},"u16":{"$type":"func","params":{"x":"u16"},"result":"u16"},"#,
+        r#""s32":{"$type":"func","params":{"x":"s32"},"result":"s32"},"bool":{"$type":"func","params":{"x":"bool"},"result":"bool"},"#,
+        r#""char":{"$type":"func","params":{"x":"char"},"result":"char"},"enum":{"$type":"func","params":{"x":"ab"},"result":"ab"}}}"#
+    ));
+    let x = l.interface("narrow").unwrap();
+    // An export returns its argument, or the result of the import.
+    let (mut imports, mut returns, mut calls) = (String::new(), String::new(), String::new());
+    for m in x.members().iter() {
+        let name = m.name();
+        write!(imports, r#" (import "example:narrow/narrow" "{name}" (func ${name} (param i32) (result i32)))"#).unwrap();
+        let export = format!(r#" (func (export "example:narrow/narrow#{name}") (param i32) (result i32)"#);
+        write!(returns, "{export} (local.get 0))").unwrap();
+        write!(calls, "{export} (call ${name} (i32.const 0)))").unwrap();
+    }
+    let rest = r#" (memory (export "memory") 1) (func (export "cabi_realloc") (param i32 i32 i32 i32) (result i32) (i32.const 1024))"#;
+    let gives: &'static Gives = Box::leak(Box::new(Gives(x, AtomicU64::new(0))));
+    let argument = exports(&format!("(module{rest}{returns})"), x, &[]);
+    let call = |guest: &Instance, member, bits| {
+        let export = guest.export(x).unwrap();
+        export.call(x.member(member).unwrap(), &mut [Arg::Scalar(bits)], &mut Call::new(&mut Arena::new()))
+    };
+    for (member, bits, want) in [
+        ("s8", 0x1_f6f5_f4f3, Some(0xffff_fff3)),
+        ("u8", 0x1_f6f5_f4f3, Some(0xf3)),
+        ("s16", 0x1_f6f5_f4f3, Some(0xffff_f4f3)),
+        ("u16", 0x1_f6f5_f4f3, Some(0xf4f3)),
+        ("s32", 0x1_f6f5_f4f3, Some(0xf6f5_f4f3)),
+        ("bool", 2, None),
+        ("bool", 1, Some(1)),
+        ("char", 0xd800, None),
+        ("char", 0x10_ffff, Some(0x10_ffff)),
+        ("enum", 2, None),
+        ("enum", 1 << 32, None),
+        ("enum", 1, Some(1)),
+    ] {
+        gives.1.store(bits, Ordering::Relaxed);
+        // A bad result breaks the instance, and a bad argument does not.
+        let result = exports(&format!("(module{imports}{rest}{calls})"), x, &[gives]);
+        for (at, got) in [("argument", call(&argument, member, bits)), ("result", call(&result, member, 0))] {
+            match want {
+                Some(want) => assert_eq!(got, Ok(want), "{member} {bits:#x}, {at}"),
+                None => {
+                    let e = got.expect_err(&format!("{member} {bits:#x}, {at}")).to_string();
+                    assert!(e.contains(&format!("{bits:#x} is not a value of its type")), "{member}, {at}: {e}");
+                }
+            }
+        }
+    }
 }
