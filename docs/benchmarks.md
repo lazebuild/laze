@@ -4,12 +4,12 @@ These are the measurements of laze 0.1, in Rust, Go and TypeScript. Each figure 
 Apple M2 with macOS 27.3 (rustc 1.100, Go 1.27.5, Node 24.19), on 23 December 2026. Other programs ran at the
 time, so read a difference of a few percent as noise. The last section has the commands.
 
-A check, a render, a decode and an encode allocate nothing in Rust and Go once their buffers have grown.
+A check, a render, a decode and an encode allocate nothing in Rust and Go once warm.
 
 ## Rules
 
-Each check validates the bytes of the value and then runs its rules. Steps are what the rules spend of the
-limit of the check.
+Each check validates the bytes of the value and then runs its rules. Steps are those that the rules take
+from the arena.
 
 | Workload | Value bytes | Steps | Rust µs | Go µs | TypeScript µs |
 | --- | ---: | ---: | ---: | ---: | ---: |

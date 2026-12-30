@@ -54,13 +54,13 @@ links the set to, and `<Interface>Client` calls an export, since a `laze::templa
   - Variants have only `case()`, returning `enum TCase` with a Rust variant per case, holding its
     payload. Results have only `get()`, returning `Result`.
   - Flags have a `bool` accessor per flag.
-  - Write views have no methods of their own, only one per field, case or flag (`docs/api.md`
-    Naming fields). A field stored inline, a record, tuple, variant, result, flags, fixed-length
-    list or option, is `x(&mut self)`, returning its write view. Any other field has
+  - Write views have no methods of their own, only one per field, case or flag (`docs/api.md` One
+    naming rule for fields). A field stored inline, a record, tuple, variant, result, flags,
+    fixed-length list or option, is `x(&mut self)`, returning its write view. Any other field has
     `set_x(v)`, which can't fail: a number, `bool`, `char` or enum takes its value, a string a
     `laze::view::StrRef`, a list a `ListRef`, a map a `MapRef` and a box a `Ref`, each allocated
-    first in the same arena. Each case has `set_x`, which selects it and takes its payload the
-    same way, or returns the payload's write view. Each flag has `set_x(bool)`.
+    first in the same arena. Each case has `set_x`, which selects it and takes its payload the same
+    way, or returns the payload's write view. Each flag has `set_x(bool)`.
 - An enum is a `pub enum T` with a Rust variant per
   case, `from_disc(d)` and `name()`, the case's schema name, implementing `Elem`, `Typed`,
   `Family`, `Scalar` and `Display` (the name). `laze::view_enum!` defines it from its cases. Its

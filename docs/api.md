@@ -3,7 +3,7 @@
 This document lists the public API of laze, in Rust, and of the ports in Go, TypeScript and Swift.
 Part 1 is the inventory of each. Part 2 names each concept in every language, and Part 3 says why some
 names differ. Part 4 has two rules every port follows: only allocation can fail, and one naming rule for
-fields. Part 5 has the limits of a call and the errors at a limit. The appendix lists every generated
+fields. Part 5 has the rules for the arena of a request. The appendix lists every generated
 name.
 
 Each name is marked **hand-written** or **generated**. A generated name comes from a file that
@@ -15,7 +15,7 @@ The inventory was built from the code, not from other docs:
 | Language | Source | Command |
 | --- | --- | --- |
 | Rust | rustdoc JSON, format 61 | `cargo +nightly rustdoc -p <crate> --lib -- -Z unstable-options --output-format json`, for `lazebuild`, `lazebuild-cli`, `laze-lib` and `laze-gencheck`, and again for `lazebuild` with `--features guest` |
-| Go | `go doc -all` of each public package | |
+| Go | the packages of the module, each on pkg.go.dev | |
 | TypeScript | the exports of each entry point of `package.json` | |
 | Swift | the `public` declarations of `Sources/Laze` | |
 
@@ -105,63 +105,23 @@ not an API. Its names are listed by count.
 
 ### Go
 
-The module is `laze.build/laze`. Its public packages are:
+The module is `laze.build/laze`. pkg.go.dev has the names of each public package, with their
+documentation:
 
-| Package | For | Names |
-| --- | --- | --- |
-| `laze` | Typed values in an arena, read and written in place. Interfaces, implementations and calls. | const `ArgBox`, `ArgBytes`, `ArgList`, `ArgScalar`, `ArgSink`, `ArgSource`, `ArgText`, `ArgValue`, `ArgValues`, `CompiledHeader`, `CostLimit`, `KeyS16`, `KeyS32`, `KeyS64`, `KeyS8`, `KeyString`, `KeyU16`, `KeyU32`, `KeyU64`, `KeyU8`, `MaxHeight`, `MaxLimitBytes`, `MaxSize`, `MemoryLimit`, `ProgramHeader`, `Reserved`; var `ErrTooLarge`; func `Bind`, `Copy`, `CopyAt`, `Link`, `MakeArena`, `UntrustedLimits`, `Validate`; type `Arena`, `Arg`, `ArgKind`, `BindError`, `Bound`, `Builder`, `Call`, `CallError`, `Implementation`, `Interface`, `Key`, `Limit`, `Limits`, `Linked`, `List`, `Need`, `Spent`, `String`, `Type`, `ValidateError`, `Value`, `Values`, `ValuesFunc`, `View` |
-| `lazeguest` | A wasm guest's side of the call ABI (`spec/abi.md`). | const `MaxBuffers`, `SchemaHash`; var `Compiled`, `InterfaceInfo`, `TypeFuncInfo`; func `BuildFuncInfoList`, `Export`, `ImplementInfo`, `NewFuncInfo`, `NewFuncInfoList`, `NewImport`, `NewInfoClient`, `Realloc`; type `FuncInfo`, `FuncInfoList`, `FuncInfoListBuilder`, `Import`, `Info`, `InfoClient`, `Uint8List32`, `World` |
-| `lazehtml` | The trusted types of `laze:html`, and its reports. | const `FilterResourceComponent`, `FilterUrl`, `SchemaHash`; var `Compiled`, `TypeFilter`, `TypeHtml`, `TypeReport`, `TypeResourceUrl`, `TypeUrl`; func `EscapeHtml`, `NewReport`, `SanitizeUrl`, `TrustHtml`, `TrustHtmlRef`, `TrustResourceUrl`, `TrustResourceUrlRef`, `TrustUrl`, `TrustUrlRef`; type `Filter`, `Html`, `HtmlRef`, `Report`, `ResourceUrl`, `ResourceUrlRef`, `Url`, `UrlRef` |
-| `lazejson` | The JSON codec. | func `Find`, `LineCol`; type `Codec`, `Encoder`, `Error` |
-| `lazeprogram` | Checking values against their `$rules`, and rendering template sets. | const `Chunk`, `MaxDepth`, `Version`; func `Instantiate`, `LoadSet`, `NewRules`; type `CheckError`, `CheckOptions`, `Export`, `Instance`, `LoadError`, `RenderError`, `RenderOptions`, `Rules`, `Set`, `Violation` |
-| `lazeschema` | Building schema documents and compiling template sets, by `liblazec.wasm`. | const `HTML`, `Text`; func `Build`, `CompileSet`, `DocumentOf`, `Parse`; type `Diagnostic`, `Document`, `Error`, `Mode`, `SetError`, `Source` |
-| `lazewasm` | A wasm host's side of the call ABI. It imports no engine. | const `F32`, `F64`, `FirstPort`, `I32`, `I64`, `MaxLen`; func `Arg`, `ExportName`, `FieldName`, `Lift`, `Lower`, `ModuleName`, `NewHost`, `Pair`, `Params`, `PutTotal`, `Region`, `Result`; type `Guest`, `Host`, `Ports`, `ValType` |
-| `cmd/laze` | The `laze` tool in Go, on `liblazec.wasm`. | (a command) |
-
-These are the methods of the hand-written types:
-
-| Type | Methods |
+| Package | For |
 | --- | --- |
-| `laze.Arena` | `Build`, `Bytes`, `Len`, `New`, `NewBytes`, `NewList`, `NewString`, `Reset`, `Truncate` |
-| `laze.ArgKind` | `String` |
-| `laze.BindError` | `Error` |
-| `laze.Builder` | `Append`, `Arena`, `Discard`, `Finish`, `FinishMap` |
-| `laze.Call` | `Args`, `Reset` |
-| `laze.CallError` | `Error`, `Unwrap` |
-| `laze.Interface` | `CheckArgs`, `Hash`, `Member`, `MemberName`, `MemberType`, `Members`, `Name`, `Package`, `ParamName`, `ParamType`, `Params` |
-| `laze.Limit` | `Error` |
-| `laze.Linked` | `Interface`, `LayoutHash`, `Lookup`, `Package` |
-| `laze.List` | `Bytes`, `Index`, `Len`, `Offset`, `View` |
-| `laze.String` | `Bytes`, `Compare`, `CompareString`, `Len`, `Offset`, `String` |
-| `laze.Type` | `ArgKind`, `CheckScalar`, `Deref`, `Elem`, `Kind` |
-| `laze.ValidateError` | `Error` |
-| `laze.ValuesFunc` | `Put` |
-| `laze.View` | `At`, `Bool`, `Clear`, `Deref`, `Elements`, `F32`, `F64`, `Fixed`, `InitOption`, `List`, `PutBool`, `PutBox`, `PutF32`, `PutF64`, `PutList`, `PutStr`, `PutU16`, `PutU32`, `PutU64`, `PutU8`, `Str`, `U16`, `U32`, `U64`, `U8` |
-| `lazejson.Codec` | `MarshalAppend`, `MarshalWrite`, `Unmarshal`, `UnmarshalRead` |
-| `lazejson.Encoder` | `Append`, `Len` |
-| `lazejson.Error` | `Error` |
-| `lazeprogram.CheckError` | `Error`, `Unwrap` |
-| `lazeprogram.CheckOptions` | `Check` |
-| `lazeprogram.Export` | `Call`, `Height`, `Interface`, `Render` |
-| `lazeprogram.Instance` | `Export` |
-| `lazeprogram.LoadError` | `Error` |
-| `lazeprogram.RenderError` | `Error`, `Unwrap` |
-| `lazeprogram.RenderOptions` | `Render` |
-| `lazeprogram.Rules` | `Check` |
-| `lazeprogram.Set` | `Imports` |
-| `lazeprogram.Violation` | `AppendPath`, `Path` |
-| `lazeschema.Diagnostic` | `String` |
-| `lazeschema.Document` | `Package`, `Uses` |
-| `lazeschema.Error` | `Error` |
-| `lazeschema.SetError` | `Error` |
-| `lazewasm.Host` | `Call`, `Export`, `Serve` |
-| `lazewasm.Ports` | `Arg`, `Close`, `Open`, `Read`, `Refused`, `Write` |
-| `lazewasm.ValType` | `String` |
+| [`laze`](https://pkg.go.dev/laze.build/laze) | Typed values in an arena, read and written in place. Interfaces, implementations and calls. |
+| [`lazejson`](https://pkg.go.dev/laze.build/laze/lazejson) | The JSON codec, over an `io.Reader` and an `io.Writer`. |
+| [`lazeprogram`](https://pkg.go.dev/laze.build/laze/lazeprogram) | Checking values against their `$rules`, and rendering template sets. |
+| [`lazehtml`](https://pkg.go.dev/laze.build/laze/lazehtml) | The trusted types of `laze:html`, and its reports. |
+| [`lazeschema`](https://pkg.go.dev/laze.build/laze/lazeschema) | Building schema documents and compiling template sets, by `liblazec.wasm`. |
+| [`lazewasm`](https://pkg.go.dev/laze.build/laze/lazewasm) | A wasm host's side of the call ABI (`spec/abi.md`). It imports no engine. |
+| [`lazeguest`](https://pkg.go.dev/laze.build/laze/lazeguest) | A wasm guest's side of the call ABI. |
+| [`cmd/laze`](https://pkg.go.dev/laze.build/laze/cmd/laze) | The `laze` tool in Go, on `liblazec.wasm`. |
 
-`lazehtml` is generated, but for `EscapeHtml`, `SanitizeUrl` and the methods `Filter.Message` and
-`Report.String`. The names of `lazeguest` with `Info` are generated. `templates/go` writes the code of a
-package: its types, its interfaces, and their implementations and clients, for a template set's package
-too. `templates/go-wasm` writes a guest's exports and imports.
+`templates/go` writes the code of a package, a template set's too: its types, and for each interface `X`
+the Go interface `X`, `ImplementX` that serves one, and `NewX` that calls one. `templates/go-wasm` writes a
+guest's exports and imports.
 
 ### TypeScript
 
@@ -209,23 +169,21 @@ starts with `_` is for generated code.
 | A generated package | `PACKAGE` | `Compiled` | `compiled` | `compiled` |
 | A generated package's types | `TYPE_X` | `TypeX` | the class `X` | `xType` |
 | Validate a value | `Type::validate`, `Arena::validate` | `laze.Validate` | `validate` | `Value.validate(work:)` |
-| Copy a value | `Arena::copy` | `laze.Copy`, `laze.CopyAt` | `copy`, `copyAt` | `Value.copy(to:)` |
+| Copy a value | `Arena::copy` | `Type.Copy`, `laze.CopyAt` | `copy`, `copyAt` | `Value.copy(to:)` |
 | A value that is not valid | `view::Error` | `laze.ValidateError` | `ValidateError` | `ValidationError` |
 | Build a package from documents | `schemas::build` | `lazeschema.Build` | `Compiler.build` | `build(_:with:)` |
 | Why a build failed | `schemas::Error` | `lazeschema.Error` | `SchemaError` | `BuildError` |
 | Load rules | `Rules::new` | `lazeprogram.NewRules` | `new Rules` | `Rules(_:)` |
 | Check a value | `Rules::check`, to a closure | `Rules.Check`, an iterator | `Rules.check`, an iterable `Check` | `Rules.check`, to a closure |
 | A broken rule | `values::Violation` | `lazeprogram.Violation` | `Violation` | `Violation` |
-| What a run spent | the `Spent` that it returns | `Spent` of the options | `spent` of the `Check`, and the result of `render` | the `Spent` that a check returns, and `spent` of the `Call` |
-| Limits of a run | `Budget`, `Limits` | `*laze.Limits`, nil for the default | `Limits`, or undefined | `Limits?` |
-| Decode and encode JSON | `json::decode`, `decode_from`, `encode`, `encode_to` | `Codec.Unmarshal`, `UnmarshalRead`, `MarshalAppend`, `MarshalWrite` | `Decoder.decode`, `decodeFrom`, `encode`, `encodeTo` | `Value(json:as:in:)`, `Value(reading:as:in:work:)`, `Value.json(work:)`, `json(to:work:)` |
+| Decode and encode JSON | `json::decode`, `encode` | `lazejson.Unmarshal`, `Marshal` | `Decoder.decode`, `encode` | `Value(reading:as:in:work:)`, `Value.json(to:work:)` |
 | JSON error | `json::Error` | `lazejson.Error` | `JsonError` | `JSONError` |
 | Compile a template set | `templates::compile` | `lazeschema.CompileSet` | `Compiler.compileSet` | `compile(_:as:for:)` |
 | A loaded template set | `templates::Set` | `lazeprogram.Set`, by `LoadSet` | `TemplateSet` | `TemplateSet` |
 | Link a set to the code it imports | `Instance::new` | `lazeprogram.Instantiate` | `instantiate` | `TemplateSet.instantiate` |
 | An interface that an instance exports | `templates::Export` | `lazeprogram.Export` | `Export` | `Export` |
-| Render with generated code | `XClient` over the export | `XClient` over the export | `XClient` over the export | `XClient` over the export |
-| Render by a func's index | `Export::render` | `Export.Render` | `Export.render` | `Export.render` |
+| Render with generated code | `XClient` over the export | `NewX` of the export, which gives an `X` | `XClient` over the export | `XClient` over the export |
+| Render by a func's index | `Export::render` | `laze.Call` on the export | `Export.render` | `Export.render` |
 | Code that runs an interface | `link::Implementation` | `laze.Implementation` | `Implementation` | `Implementation` |
 | Host code of a generated interface | `implement_x` of a trait `X` | `ImplementX` of an interface `X` | `implementX` of an interface `X` | `XImplementation` of a protocol `X` |
 | A call | `link::Call` | `laze.Call` | `Call` | `Call` |
@@ -294,6 +252,9 @@ let tags = t.finish()?;
 a.at(book).set_tags(tags);
 ```
 
+A builder holds its elements at the end of the arena until it finishes. So a func that is called can't
+append to a builder that its caller started. It returns what the caller then appends.
+
 Reasons:
 
 - **One place to handle an error.** The call that ran out of room fails. An arena has no full state
@@ -301,10 +262,8 @@ Reasons:
 - **No hidden allocation.** Each allocation is a call the caller writes, so it is explicit and its
   error is in the caller's hands.
 - **Sharing.** A handle may be set in two fields, and they then share what it points to. A write
-  through one is seen through the other. This is how a value is built in memory, and it costs
-  nothing. Validation still fails a value that shares with `overlap`, so an argument or a result
-  of a call must not share. A copy gives each field bytes of its own, so canonical bytes never
-  share.
+  through one is seen through the other. Validation fails such a value with `overlap`, so neither a
+  check nor a call takes it. A copy of it shares nothing.
 
 A handle (`Ref`, `StrRef`, `ListRef`, `MapRef`) is the offset of what was allocated, and the
 arena that allocated it. Setting a field to a handle of another arena is a programmer error, and it
@@ -382,7 +341,7 @@ func (x Customer) Orders() OrderList          { return OrderList{L: x.VIEW.List(
 func (x Customer) SetOrders(v OrderList)      { x.VIEW.PutList(8, v.L) }
 ```
 
-`VALUE()` gives the value with its type, which `laze.Validate`, `laze.Copy`, `lazejson` and
+`VALUE()` gives the value with its type, which `laze.Validate`, `laze.CopyAt`, `lazejson` and
 `lazeprogram` take. A value of another package's type is made with `other.Customer{VIEW: v}`.
 
 A pointer field's read returns a handle and its write takes one: `laze.String`, or a generated
@@ -400,30 +359,36 @@ Rejected:
 | a type parameter, `laze.Of[CustomerFields]` | methods of a generic type can't differ per instance, so the fields need a second type, and every name reads `laze.Of[...]` |
 | a field `View_` | a trailing `_` is the escape for a field's read, so it would read as one. Go names don't take `_` either |
 
-## Part 5: Calls and limits
+## Part 5: The arena of a request
 
-These rules hold in Rust and in every port, and the names differ only as the languages do.
+`spec/interface.md` Arenas has the rules that every implementation keeps. A caller needs these:
 
-1. **A call needs only an arena.** Its limits are those for untrusted values (`spec/template.md`
-   Limits) unless the caller sets others.
-2. **A call never changes its limits.** It reports what it spent beside them, so a caller uses one
-   call again and each use has all of the limits. A template set gives each call it makes the steps and
-   bytes it has left, and pays what that call spent.
-3. **One type says which limit stopped a run.** A check, a render and a call each have an error of
-   their own, with its own place, and each holds that type.
-4. **The generated client is the way to render.** A dynamic render by a func's name or index is for a
+1. **A request takes one arena.** The caller makes it from a block of memory and a count of steps, and
+   gives it to each operation in turn. No operation takes a limit of its own, or other memory.
+2. **The arena reaches all that a request runs.** Memory alone does not bound a request, because a
+   small rule or template can loop for a very long time in a few bytes. So the steps are in the arena
+   too, and a render that calls code that renders again shares one count with it.
+3. **Two errors say that the arena ran out.** `too_large` is for its memory and `cost_limit` for its
+   steps. Neither says anything about the value.
+4. **An operation adds its result, and never resets the arena.** The caller resets it after each
+   request, which gives back the memory and the steps.
+5. **Code can drop only what it added itself.** A func can't drop what its caller added, or what the
+   caller's sinks add while it runs. A reset in a func gives no steps.
+6. **A call that fails leaves nothing.** All that it added is dropped.
+7. **The generated client is the way to render.** A dynamic render by a func's name or index is for a
    caller without generated code.
 
-| | Rust | Go | TypeScript | Swift |
-| --- | --- | --- | --- | --- |
-| A call | `Call::new(&mut out)` | `&laze.Call{Out: &out}` | `new Call(out)` | `Call(out: out)` |
-| Its limits, by default | `limits: Budget::Untrusted` | `Limits: nil` | `limits` undefined | `limits` nil |
-| Its limits, set | `limits: Budget::Fixed(l)` | `Limits: &l` | `limits = l` | `limits = l` |
-| What it spent | `spent: Spent` | `Spent Spent` | `spent` | `spent` |
-| Ready it for the next call, as a client does | `clear()` | `Reset()` | `clear()` | `clear()` |
-| Limits for `n` bytes of values | `Limits::untrusted(n)` | `laze.UntrustedLimits(n)` | `Limits.untrusted(n)` | `Limits.untrusted(n)` |
-| Which limit | `link::Limit` | `laze.Limit`, which `errors.As` finds | `limit` of the error | `Limit` |
-| The errors that hold it | `CheckError`, `RenderError`, `CallError` | `*CheckError`, `*RenderError`, `*laze.CallError` | `CheckError`, `RenderError`, `CallError` | `CheckError`, `RenderError`, `CallError` |
+In Go:
+
+```go
+// One for each worker. The steps are 2^20, and 2^6 more for each byte.
+a := laze.NewArena(make([]byte, 1<<20), 65<<20)
+for r := range requests {
+	a.Reset()
+	order, err := lazejson.Unmarshal(a, shop.TypeOrder, r.Body)
+	...
+}
+```
 
 ## Appendix: generated names
 
