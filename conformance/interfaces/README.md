@@ -44,6 +44,7 @@ or a `text` with `kept` gives a `string` that still reads as `kept` at the end.
 | `{"give": {"arena", "root"}}` | calls `give`, whose code adds the bytes of `arena` from 8 on, and returns the value at `root` |
 | `{"stage": true}` | calls `give`, whose code appends an element to a list of `names` that it builds, and returns the element |
 | `{"instantiate": [...]}` | instantiates the template set `set`. The code of the value member `site.n` runs the operations, and returns 1. |
+| `{"render": func, "output": s}` | renders the func of the interface `page` of an instance of `set`, made before in another arena, to the output s. The functions and sinks of the render are below. |
 
 `run` has four streams, and an operation uses each:
 
@@ -61,6 +62,10 @@ The last column is a field of `call`, a list of operations that runs for each pi
 read or each value. For a stream without its field, the call passes on the stream of the code that
 makes it. In the outer list, a sink takes every write. A list that serves a stream uses the streams
 of the code that made the call, as a closure does. In a `text`, `write` writes to that text.
+
+A `render` has such fields too. `sink` serves its sink of output, which also collects `output`, and
+`reports` its sink of reports. `part` is the code of `part.body`, where `write` writes to the sink
+of output that the function is given. `part.title` adds the `string` `t` and returns it.
 
 An operation with `error` fails with it, and the operations after it run. `error` is the code, or
 for a value that is not valid the end of the message, `<code> at offset <offset>`. An operation that

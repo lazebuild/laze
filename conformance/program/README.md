@@ -32,12 +32,11 @@ with its imports.
 - `sets` holds each set as `{"name", "program", "bundles"}`. `program` is the set's `.laze` file in
   hex, and holds only its program. `bundles` are the indexes of the bundles of its package and the
   packages it uses.
-- `cases` holds a case per render, with the fields `set`, `func`, `args`, `answers`, `limits`,
-  `output`, `filtered`, `error`, `steps` and `bytes` as `conformance/template` gives them. `limits`
-  gives all four limits where the case sets any.
+- `cases` holds a case per render, with the fields `set`, `func`, `args`, `answers`, `links`,
+  `limits`, `output`, `filtered`, `error` and `steps` as `conformance/template` gives them.
 
-A runtime loads each set with its bundles, and links it to an implementation of each interface
-it imports, which gives the case's answer for each member.
+A runtime loads each set with its bundles, and links it to an implementation of each interface it
+imports, as `conformance/template` says.
 
 ## Runner
 

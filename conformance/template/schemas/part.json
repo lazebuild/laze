@@ -1,0 +1,8 @@
+{
+  "$schema": "laze:schema",
+  "$package": "conformance:part",
+  "part": {
+    "$type": "interface",
+    "line": { "$type": "func", "params": { "n": "s64", "out": { "$type": "sink", "of": "u8" } } }
+  }
+}

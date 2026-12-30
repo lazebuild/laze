@@ -384,7 +384,7 @@ store what it likes in those locals.
 | `call` | 1 | a = builtin (bits 0 to 7) and source (bits 8 to 11) | the builtin's arguments `-> [r]` | Strict, Builtins. A source above 0 is the kind a conversion is from, numbered as a hint is, and a runtime that reads it stops with an assertion failure at an operand of another kind, as for a hint. |
 | `matches` | 1 | a = regex (bits 0 to 22) and param (bit 23) | `[s] -> [b]` | An error stays. A string is matched (Regular expressions) by the regex a, or with param by the regex whose index is the `uint` in local a. |
 | `callHost` | 2 | a = function (bits 0 to 22) and stream (bit 23), w = source offset, or in a template the call's position | the arguments `-> [r]` | an embedder's host function (Host calls). Stream is set only in a template (Templates). |
-| `callDefine` | 2 | a = the define's func (bits 0 to 22) and stream (bit 23), w = the call's position | the arguments `-> [r]` | a template's define, run on the same machine above the caller's operands and spending from the same counts (Templates) |
+| `callDefine` | 2 | a = the define's func (bits 0 to 22) and stream (bit 23), w = the call's position | the arguments `-> [r]` | a template's define, run on the same machine above the caller's operands (Templates) |
 
 ### Checks
 
@@ -453,24 +453,16 @@ to the end of its highest. It bounds the work to validate the value or to copy i
 
    The walk takes a frame for each list, map or optional that it is inside, at most 512. If a charge
    can't be paid, the run stops with `cost_limit` and the host is not called.
-4. The host is called. A host error stops the run with `host_error` at the call's source offset. In
-   a render the code is that of the failed call (`template.md` Errors), here and in step 5. The run
-   spends nothing for any part of a result that the host gave before the error.
-5. The result is one value of the declared type: a scalar, a string, or an object, list or map in
-   memory, and any of them in an optional. It pays 1 step and 8 bytes, and the same again for each
-   optional that it is in. Then its type is checked. Then a string pays R2 and its bytes.
-
-   An object, list or map in memory is a schema value. The host gives it as the value of a schema
-   type at an offset in the memory that the run reads, as liblaze's `LAZE_VALUE` does. It is
-   validated once, there (`layout.md` Validation), with the elements of a list or map one level
-   deeper than it. It pays R2 once over its span, which includes its inline part and the boxes and
-   options that it is read through. Then it pays bytes once, for its inline part and regions: an
-   object's own bytes, the elements of a list or map, and the regions they lead to. Its elements pay
-   no step or 8 bytes of their own. An option in memory that is set is an optional, and pays as one.
-   A box is not a value of its own, and pays nothing.
-
-   A value that is of the wrong type or is not valid stops the run with `host_error`. A charge that
-   can't be paid stops it with `cost_limit` or `memory_limit`. A string in memory is never of a
+4. The host is called, and the call checks the result (`interface.md` Calling a member): one value
+   of the declared type, which is a scalar, a string, or an object, list or map in memory, and any
+   of them in an optional. A call that fails, also for its result, stops the run with `host_error`
+   at its source offset, and the run pays nothing for the result. In a render the code is that of
+   the failed call (`template.md` Errors).
+5. A valid result pays 1 step, and 1 more for each optional that it is in. Then a string pays R2. An
+   object, list or map in memory pays R2 once over its span, which includes its inline part and the boxes
+   and options that it is read through. Its elements pay no step of their own. An option in memory
+   that is set is an optional, and pays as one. A box is not a value of its own, and pays nothing. A
+   charge that can't be paid stops the run with `cost_limit`. A string in memory is never of a
    trusted type, so no list or map in memory is of a type that holds one, such as `list<html>`.
 
 The arguments of a render are checked and bound as `template.md` Cost states.
@@ -510,22 +502,19 @@ The limit on the sources (`template.md` Limits) keeps every position in a `u32`.
 ### Rendering a set
 
 A render reads values in several memories: the values of the instance, each argument that is text,
-bytes or a value in memory, and the render's results. A list, map or object is read in its memory
-and never copied. The one exception is a host function's result in memory. It is validated where the
-host wrote it. Then the bytes of the host's arena are moved to the end of the results, and each
-pointer in them is moved as far. The results only grow during a render, and start empty at the next.
+bytes or a value in memory, and its own arena. A list, map or object is read in its memory and never
+copied. A host function adds its result to the arena of the render, which reads it there.
 
-What a render holds at once is at most the max of the work arena. That includes its own memory, its
-results, and for the call that it is making, the arguments written for the call and the arena that
-the callee writes in. If the callee is a set, it renders in what its caller leaves of the max, so
-the renders of a chain of sets share one max. A render that needs more stops with `too_large`. A
-render pauses at each host call until its result is in place, so the results are never written while
-they are read.
+The arena holds all that a render takes: its state, what it builds, the arguments written for a
+call, and what the functions that it calls add. A render leaves no value of its own. It truncates
+the results of functions away, at the latest when it ends, so a loop of host calls that return
+values may need room for all of them. What a sink adds stays (`interface.md` Arenas), and so does
+what a function without a result leaves.
 
 The program of a set is loaded with every schema of the set, in any order. `links` names only the
 schemas whose types the program reads, but the values of a render may be of any schema of the set. A
-value in memory of any other schema is refused as it is copied in (`template.md` Errors). A scalar
-or string that the caller has read out of memory is a plain value, of no schema.
+value in memory of any other schema is refused (`template.md` Errors). A scalar or string that the
+caller has read out of memory is a plain value, of no schema.
 
 A render binds its arguments as `template.md` Cost states, then runs the func of the export with
 them as the func's first locals. The render keeps an output stack: the pending bytes of the output,
@@ -543,19 +532,16 @@ the escaper `verbatim` follows it.
 | 58 | `value` | 1 | a = value | `[] -> [v]` | the instance's value a | |
 | 59 | `forInit` | 1 | a = r | `[l] -> []` | A list: stores it at r and 0 at r + 1. An error stops the render with it. | |
 | 60 | `forNext` | 2 | a = r (bits 0 to 22) and index (bit 23), w = L | | While the position at r + 1 is under the list's length: stores the element at r + 2, and with index the position as an `int` at r + 3, then moves on and jumps to L. Else goes on. | |
-| 61 | `end` | 1 | | | Ends the func. A define called with stream gives the empty string, since its output was written as it rendered. Any other define that an expression called gives its output as a string, its result. The caller goes on. The export that the render started at ends the render, writing the rest of its output. | 8 bytes for a result |
+| 61 | `end` | 1 | | | Ends the func. A define called with stream gives the empty string, since its output was written as it rendered. Any other define that an expression called gives its output as a string, its result. The caller goes on. The export that the render started at ends the render, writing the rest of its output. | |
 
 The escapers of `program.json#escaper` are those of `template.md` Escapers: 0 `text` writes Escaped,
 1 `verbatim` the bytes as they are, 2 `url` the scheme filter then Normalised, 3 `normalise`
 Normalised, 4 `component` Component, 5 `resourceComponent` Resource component, 6 `json` JSON. When
 `url` or `resourceComponent` replaces a value, it puts a report to the render's sink of reports
-(`template.md` Reports). A report costs nothing, because a runtime builds the report of each hole
-once, at load.
+(`template.md` Reports). A report takes no steps, and is in the arena until the sink has it.
 
-Every write pays for its L bytes before it writes them. While the output of a call is held as a
-value, the L bytes are charged to bytes, which may stop the render with `memory_limit`. Anywhere
-else, a write that would take the output past its limit stops the render with
-`the output is larger than N bytes`. A string, or the text of a number, is one write.
+A string, or the text of a number, is one write. While the output of a call is held as a value, it
+is in the arena, and a write without room there stops the render with `too_large`.
 
 A JSON hole walks its value, each value before the values in it, inside at most 498 lists and maps
 (`template.md` Limits). At each value, the hole does these in order:
@@ -563,7 +549,8 @@ A JSON hole walks its value, each value before the values in it, inside at most 
 1. Pays 1 step.
 2. Stops with the value's own error, if it has one.
 3. Pays R2 over a string, or over an object's inline part and regions.
-4. Writes the value, after `template.md` JSON scripts and its five escapes, as one write.
+4. Writes the value, after `template.md` JSON scripts and its five escapes. A schema object is one
+   write for each piece that the codec gives, and any other value is one write.
 
 A value's own errors are:
 
@@ -575,19 +562,17 @@ A list or map is written as its opening bracket, then each item, a map's key bef
 its closing bracket. The commas and colons between the items are writes of their own. A string key
 pays R2 over it.
 
-The JSON codec writes an object as one value, in two runs. The first run measures the text of the
-object without holding it, and gives the codec's error or the length L of the text. To find a
-repeated key, it sorts the offsets of an entries list whose keys are out of order, 4 bytes each, in
-scratch that is not charged. The second run writes the text straight to the output, once the object
-has paid R2 and L is within the limit. So a codec error comes before the object pays R2, and a
-runtime never holds the text of an object that the limit refuses.
+The JSON codec writes an object as one value, in two runs. The first run finds the codec's error, if
+there is one, and writes nothing. To find a repeated key, it sorts the offsets of an entries list
+whose keys are out of order, 4 bytes each, at the end of the arena. The second run writes the text
+straight to the output, once the object has paid. So a codec error comes before the object pays, and
+no part of an object with an error is written. For a text up to a fixed length, a render may run the
+codec once instead, hold the text in the arena, and write it once the object has paid.
 
 `callDefine` with a = the define's func and w = the call's position:
 
 1. An error argument is the result, and the define does not run.
-2. If as many define calls are open as the depth limit, with the export counted as 1, the render
-   stops with `define calls nest more than N deep`.
-3. The define's func runs with the arguments as its first locals. With stream, it writes where its
+2. The define's func runs with the arguments as its first locals. With stream, it writes where its
    caller writes. Else its output is held above its caller's, and at its `end` that output is the
    result.
 
@@ -596,10 +581,9 @@ checks none.
 
 `callHost` of a function that renders (`template.md` Host functions) passes the sinks after the
 arguments. If stream is set and no call's output is held, the pending output is written to the
-render's sink. Then the function writes to that sink, within what is left of the output limit, and
-the call gives the empty string. Otherwise the function writes into a call arena, and its bytes are
-charged to bytes. What it wrote must be UTF-8. The call gives it as a string, or as `html` in HTML
-mode. In HTML mode the function puts its reports to the render's sink of reports.
+render's sink. Then the function writes to that sink, and the call gives the empty string. Otherwise
+the function writes a text of the arena (`interface.md` Texts), which the call gives as a string, or
+as `html` in HTML mode. Its reports go to the render's sink of reports.
 
 ## Checks
 

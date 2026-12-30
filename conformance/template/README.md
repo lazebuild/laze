@@ -1,7 +1,7 @@
 # Template suite
 
 Cases for compiling a template set and rendering a func of one of its exports over values decoded
-from JSON, and the limits of a render. Each `*.json` in this directory but `escape-corpus.json` has
+from JSON, and the steps of a render. Each `*.json` in this directory but `escape-corpus.json` has
 this form:
 
 ```json
@@ -12,11 +12,10 @@ this form:
 }
 ```
 
-`schemas` gives each package the file's sets use a document, by its path relative to this directory.
-`sets`
-names template sets. A set's `mode` is `text` or `html`, the mode it compiles in (`spec/template.md`
-Modes). Its `package` is the document of its package (`spec/template.md` Sets), built with the
-file's schemas, and each of its `sources` is a label and a text.
+`schemas` gives each package the file's sets use a document, by its path relative to this
+directory. `sets` names template sets. A set's `mode` is `text` or `html`, the mode it compiles in
+(`spec/template.md` Modes). Its `package` is the document of its package (`spec/template.md` Sets),
+built with the file's schemas, and each of its `sources` is a label and a text.
 
 | Case field | Meaning |
 | --- | --- |
@@ -24,12 +23,13 @@ file's schemas, and each of its `sources` is a label and a text.
 | `set` | the set to compile, a key of `sets` |
 | `func` | the func to render, `interface.member`, of an interface the set's world exports |
 | `args` | the func's arguments before its sinks, in order. A scalar, a string or bytes is JSON of its type. A trusted type is a constructor (below). Any other is JSON decoded as the param's type, which the render reads in memory. A runner gives the func's sinks after them: one that takes the output, and in HTML mode one that takes the reports. |
-| `answers` | `{"interface.member": value}`: the value of each value member of the imported interfaces, and what every call of a func member returns, JSON of its type, or a constructor for a trusted type |
-| `limits` | `{"steps", "bytes", "output", "depth"}`, each optional, replacing the default |
+| `answers` | `{"interface.member": value}`: the value of each value member of the imported interfaces, and what every call of a func member returns, JSON of its type, or a constructor for a trusted type. The result `{"bits": n}` is not decoded: the func returns the scalar whose bits are n, or the object at offset n. |
+| `links` | `{"interface": set}`: an imported interface whose members another set of the file renders, in place of `answers`. The set exports the same interface. |
+| `limits` | `{"steps"}`, the steps of the arena that the render runs in. Without it, the arena has 2^24 steps. |
 | `filtered` | the reports the render puts to its sink of `html.report`, each written `label:line:col: message` (`spec/html.json`), in order. None if absent. |
 | `output` | the text rendered: every byte the render writes to its sink of output, in order |
 | `error` | the first error: `label:line:col: message` at a place in a source, `member: message` at a member of the package, or `message` at neither (`spec/template.md` Errors) |
-| `steps`, `bytes` | what the render spent (`spec/program.md` Cost), also when it ends in an error. They are on every case whose set compiles and whose arguments decode, and on no other. |
+| `steps` | the steps that the render took (`spec/template.md` Cost), also when it ends in an error. It is on every case whose set compiles and whose arguments decode, and on no other. |
 
 A value of a trusted type of `laze:html` (`html`, `url`, `resourceUrl`) is the constructor that
 makes it: `{"known": s}` is `knownToSatisfyContract(s)` of the value's type, `{"escape": s}` is
@@ -39,20 +39,8 @@ A case has `output` or `error`. An argument that fails to decode is the case's e
 rendering: `argument i: code at "pointer"`, with `i` counting from 1. A value member that fails, or
 is not valid, is an error of the link, before rendering.
 
-The default limits are those for untrusted values, with `n` the size of the values
-(`spec/template.md` Values). The size counts 8 for each value, with the values in a list, map or
-optional not in memory each counted as well. It also counts:
-
-- for an object in memory, its region bytes (`spec/layout.md` Validation)
-- for a list or map in memory, its elements' bytes and every region they lead to, but not its own
-  inline part
-- for a string, its bytes
-
-The defaults are 2^20 + 2^6 x `n` steps and 2^20 + 2^4 x `n` bytes (`spec/template.md` Limits), 2^24
-bytes of output, and define calls 64 deep. A case's `limits` replace them one by one. A case whose
-`limits` give both `steps` and `bytes` needs no `n`, and may hold a value in memory that is not
-valid. A render streams, so one that fails may have written part of its output. A case with `error`
-doesn't say what.
+The arena has the bytes that the runtime needs, so no case gives `too_large`. A render streams, so
+one that fails may have written part of its output. A case with `error` doesn't say what.
 
 `interface.json` covers:
 
@@ -121,9 +109,10 @@ spec's text, apart from the reference (Oracle, below).
 - an absent option, and a value member of an option, set and unset
 - values and arguments that fail to decode
 - a missing export, and too few arguments
-- the steps, output and depth limits, at each and one past, from an export and from a define it calls
-- a bytes limit above 2^28, which counts as 2^28
-- arguments that count toward the bytes limit together, at it and a byte past it
+- a render that takes every step of its arena, and one that needs a step more
+- a define that calls itself, up to 1000 deep
+- a render that calls the render of another set, which takes the steps of the same arena, and one
+  whose steps run out in the other set
 - the worked example of `spec/template.md` Cost
 - a define's output that counts once where it is written, one only compared, and one past 16 KiB
   that streams to the sink
@@ -136,6 +125,7 @@ spec's text, apart from the reference (Oracle, below).
 - a host function's flags, read, compared and passed to another host function
 - an argument at the most its host function's param holds, and past it
 - a host function's empty string
+- the step that a host function's result pays, and results that are not valid, which pay none
 - an object as a map literal's key
 
 `escape-corpus.json` is a corpus of generated values. The reference writes it from a fixed seed and
@@ -150,13 +140,13 @@ input renders the func `page.main` of the group's set with the one argument `par
 a trusted type, the argument is made by `constructor` from the input (`known`, `escape` or
 `sanitize`, as above). Where `type` is a scalar or `string`, it is the input itself, and else the
 input decoded as that declaration. Each input is `[value, output]`, or `[value, output, true]`
-when an HTML-mode filter replaced the value, and the render uses the default limits.
+when an HTML-mode filter replaced the value.
 
 ## Oracle
 
 `oracle/oracle.py` holds the escapers of `spec/template.md`, written from its text alone and not
 from any runtime. `oracle/gen_escape.py` writes `escape.json` from them, with every field but
-`steps` and `bytes`, which the Rust suite runner adds. To change `escape.json`, change the
+`steps`, which the Rust suite runner adds. To change `escape.json`, change the
 generator. Then run these commands from this repository:
 
 ```sh

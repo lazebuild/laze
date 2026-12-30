@@ -306,11 +306,10 @@ and its message starts with the member at fault (`template.md` Errors). If the s
 diagnostic, the call fails with `refused`.
 
 `generate` runs a generator for one package of the list, as `laze gen` does for each package that it
-writes (`crates/laze-cli/README.md`). The limits are the same: 2^30 steps, 2^28 bytes, 2^28 bytes of
-output, and define calls 64 deep. The call writes the package's code to the sink `code`. It returns
-the path of the code, and the path of the package's `.laze` file if the code reads it. The host
-writes the files once the run succeeds. If a filter replaces a value, the run fails. The generator
-runs at build time over trusted input.
+writes (`crates/laze-cli/README.md`), with the same 2^30 steps. The call writes the package's code
+to the sink `code`. It returns the path of the code, and the path of the package's `.laze` file if
+the code reads it. The host writes the files once the run succeeds. If a filter replaces a value,
+the run fails. The generator runs at build time over trusted input.
 
 A generator is a template set whose world imports `input` and exports `generator`, both of the
 package `laze:generator` (`crates/laze-cli/src/generator.json`). It may also import `params`, an

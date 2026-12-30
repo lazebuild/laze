@@ -1,5 +1,5 @@
 """Writes conformance/template/escape.json, the escaper coverage suite, with each expected output
-from oracle.py. It writes no steps or bytes: the Rust template_suite test with LAZE_UPDATE=1
+from oracle.py. It writes no steps: the Rust template_suite test with LAZE_UPDATE=1
 adds them."""
 import json, os
 from oracle import *
