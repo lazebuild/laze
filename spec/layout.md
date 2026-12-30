@@ -137,7 +137,7 @@ Validation checks that the bytes at an offset of an arena are a value of a type.
 | Code | At | When |
 | --- | --- | --- |
 | `out_of_bounds` | 0 | the arena is shorter than 8 bytes or longer than 2^32 - 1 |
-| `out_of_bounds` | the region | a region ends past the arena |
+| `out_of_bounds` | the region | a region ends past the arena, or has a free byte of it (`interface.md` Arenas) |
 | `misaligned` | the region | a region does not start at a multiple of its alignment |
 | `overlap` | the region | a region shares a byte with another, or with bytes 0 to 7 |
 | `too_large` | the value | a string or list of 2^28 bytes or more |
@@ -188,9 +188,10 @@ and JSON decoding fails as validation does (`json.md` Errors).
 
 Validation takes an arena, and works at its end (`interface.md` Arenas). The value may be in that
 arena or in any other memory. Validation marks there each byte of the regions that it has claimed.
-The marks take at most 2 bits for each byte that the value's regions span. If the arena has no room
-for them, validation stops with the arena's `too_large`, which an implementation reports apart from
-the codes above.
+The marks take at most 2 bits for each byte that the value's regions span. The free bytes of the
+value's arena don't count, though a value that a builder still holds is at one side of them and what
+it points to is at the other. If the arena has no room for the marks, validation stops with the
+arena's `too_large`, which an implementation reports apart from the codes above.
 
 A reader may read bytes that were not validated. It computes each offset and each region's size,
 such as a pointer plus an index times an element's size, without wrapping, so a bad pointer or

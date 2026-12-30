@@ -437,8 +437,8 @@ calls none.
 A value in memory that passes whole, as an argument or as a result, is validated and may be copied.
 It **pays for its bytes**: 1 step for each byte of its regions (`layout.md` Validation), and 1 step
 per 1,024 bytes that they span, rounded up, as one charge. They span the bytes from the start of the
-lowest region of a byte or more to the end of the highest. The first part bounds the walk of the
-values in it, and the second the marks of the validation.
+lowest region of a byte or more to the end of the highest, without the free bytes of the arena. The
+first part bounds the walk of the values in it, and the second the marks of the validation.
 
 1. The arguments are on the stack, evaluated left to right. An error argument is the result, and the
    host is not called.
