@@ -2,6 +2,7 @@ use core::cmp::Ordering;
 
 use crate::formats::layout::NodeKind as Kind;
 use crate::linked::u32_at;
+use crate::view::Mem;
 
 /// The kind of the key of a map.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -93,7 +94,7 @@ impl KeyKind {
     }
 
     #[inline(always)]
-    pub(crate) fn read<'a>(self, mem: &'a [u8], b: &[u8]) -> KeyRef<'a> {
+    pub(crate) fn read<'a>(self, mem: Mem<'a>, b: &[u8]) -> KeyRef<'a> {
         let u16_at = || u16::from_le_bytes([b[0], b[1]]);
         let u64_at = || u64::from_le_bytes(*b.first_chunk().expect("a key's 8 bytes"));
         match self {
@@ -107,16 +108,16 @@ impl KeyKind {
             KeyKind::U32 => KeyRef::Uint(u32_at(b, 0) as u64),
             KeyKind::U64 => KeyRef::Uint(u64_at()),
             KeyKind::Char => KeyRef::Char(u32_at(b, 0)),
-            KeyKind::String => KeyRef::Str(&mem[u32_at(b, 0) as usize..][..u32_at(b, 4) as usize]),
+            KeyKind::String => KeyRef::Str(mem.region(u32_at(b, 0), u32_at(b, 4))),
         }
     }
 
     #[inline]
-    pub(crate) fn search(self, mem: &[u8], first: u32, stride: u32, n: u32, key: KeyRef<'_>) -> Result<u32, u32> {
+    pub(crate) fn search(self, mem: Mem<'_>, first: u32, stride: u32, n: u32, key: KeyRef<'_>) -> Result<u32, u32> {
         let (mut lo, mut hi) = (0, n);
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
-            match self.read(mem, &mem[first.saturating_add(mid.saturating_mul(stride)) as usize..]).order(key) {
+            match self.read(mem, mem.from(first.saturating_add(mid.saturating_mul(stride)))).order(key) {
                 Ordering::Less => lo = mid + 1,
                 Ordering::Greater => hi = mid,
                 Ordering::Equal => return Ok(mid),
@@ -142,8 +143,8 @@ impl From<KeyKind> for KeyPath {
 
 impl KeyPath {
     #[inline(always)]
-    pub fn read<'a>(&self, mem: &'a [u8], mut b: &'a [u8]) -> KeyRef<'a> {
-        let unbox = |b: &[u8]| &mem[u32_at(b, 0) as usize..];
+    pub fn read<'a>(&self, mem: Mem<'a>, mut b: &'a [u8]) -> KeyRef<'a> {
+        let unbox = |b: &[u8]| mem.from(u32_at(b, 0));
         for _ in 0..self.outer {
             b = unbox(b);
         }
@@ -156,7 +157,7 @@ impl KeyPath {
 }
 
 pub(crate) struct Keys<'a> {
-    pub mem: &'a [u8],
+    pub mem: Mem<'a>,
     pub bytes: &'a [u8],
     pub first: usize,
     pub stride: usize,

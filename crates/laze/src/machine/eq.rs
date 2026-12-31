@@ -2,7 +2,6 @@ use super::read::{find, item, key, num_cmp, read_bits, text, value};
 use super::{kind, Frame, Machine, Run, Slot, Stop, FRAMES, MAX_COMPARE_DEPTH};
 use crate::formats::layout::NodeKind as Kind;
 use crate::formats::program::Error;
-use crate::view::View;
 use core::cmp::Ordering;
 
 enum Cmp {
@@ -120,7 +119,7 @@ impl Machine<'_> {
                 let node = run.bundles.node(t);
                 match node.kind() {
                     Kind::Flags => {
-                        let flags = |m, off| View { mem: run.mem(m), off }.uint(0, node.size());
+                        let flags = |m, off| run.mem(m).at(off).uint(0, node.size());
                         flags(ma, a) == flags(mb, b)
                     }
                     Kind::Variant | Kind::Result => {

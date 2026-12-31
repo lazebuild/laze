@@ -70,7 +70,7 @@ fn field(s: S, t: u32, name: &str) -> u32 {
 
 fn check(s: S, t: u32, m: &Mem, off: u32) -> Vec<String> {
     let mut vs = Vec::new();
-    compile(s, t).check(&mut Arena::new(), View { mem: m.0.as_bytes(), off }, &mut |v| {
+    compile(s, t).check(&mut Arena::new(), View::new(m.0.as_bytes(), off), &mut |v| {
         let (path, message) = (v.path(), if v.eval_error { "eval_error" } else { v.message() });
         vs.push(if path.is_empty() { format!("{}: {message}", v.rule()) } else { format!("{path}: {}: {message}", v.rule()) });
         Ok(())
@@ -130,7 +130,7 @@ fn invalid_bytes() {
     let v = m.alloc(s, user, 1);
     m.u32(v + field(s, user, "password"), 1 << 20);
     m.u32(v + field(s, user, "password") + 4, 1);
-    assert!(compile(s, user).check(&mut Arena::new(), View { mem: m.0.as_bytes(), off: v }, &mut |_| Ok(()), Budget::Untrusted).is_err());
+    assert!(compile(s, user).check(&mut Arena::new(), View::new(m.0.as_bytes(), v), &mut |_| Ok(()), Budget::Untrusted).is_err());
 }
 
 #[test]

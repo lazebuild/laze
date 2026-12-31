@@ -95,14 +95,14 @@ fn views_are_current() {
         }
         if let Some(to) = moved {
             let mut json = Vec::new();
-            laze::json::encode(&mut laze::view::Arena::new(), laze::formats::bundle::TYPE_COMPILED, View { mem: &file, off: laze::RESERVED }, &mut json).unwrap();
+            laze::json::encode(&mut laze::view::Arena::new(), laze::formats::bundle::TYPE_COMPILED, View::new(&file, laze::RESERVED), &mut json).unwrap();
             let mut tree = common::tree::parse(&json).unwrap();
             shift_exprs(&mut tree, to);
             let json = tree.to_string().into_bytes();
             let mut a = laze::view::Arena::new();
             let off = laze::json::decode(to, &json, &mut a).unwrap_or_else(|e| panic!("{schema}: {e}: only an option may be added or removed"));
             let mut out = laze::view::Arena::new();
-            assert_eq!(to.copy(View { mem: a.as_bytes(), off }, &mut out).unwrap(), laze::RESERVED);
+            assert_eq!(to.copy(View::new(a.as_bytes(), off), &mut out).unwrap(), laze::RESERVED);
             file = out.into_vec();
             file[..laze::COMPILED_HEADER.len()].copy_from_slice(&laze::COMPILED_HEADER);
         }

@@ -315,14 +315,14 @@ impl<'s> Instance<'s> {
                 }
                 read::store(t, bits, &mut out).map_err(|_| fail(CallError::Arena))?;
             }
-            match t.validate(&mut work, View { mem: out.as_bytes(), off: RESERVED }) {
+            match t.validate(&mut work, View::new(out.as_bytes(), RESERVED)) {
                 Ok(_) => {}
                 Err(view::ValidateError::Arena) => return Err(fail(CallError::Arena)),
                 Err(view::ValidateError::Invalid(e)) => return Err(fail(CallError::Failed(format!("its value is not valid: {e}")))),
             }
-            at.push(t.copy(View { mem: out.as_bytes(), off: RESERVED }, &mut arena).map_err(|_| fail(CallError::Arena))?);
+            at.push(t.copy(View::new(out.as_bytes(), RESERVED), &mut arena).map_err(|_| fail(CallError::Arena))?);
         }
-        let run = Run { bundles: &set.bundles, program: p, bound: &set.bound, mem: arena.as_bytes(), args: &[], values: &[], bounds: &[] };
+        let run = Run { bundles: &set.bundles, program: p, bound: &set.bound, mem: view::Mem::new(arena.as_bytes()), args: &[], values: &[], bounds: &[] };
         let mut counters = machine::Counters::unlimited();
         let slots = (p.values().iter().zip(at))
             .map(|(v, off)| read::read(&run, &mut counters, 0, set.bound.types[v.type_() as usize], off).expect("no limit"))
@@ -441,7 +441,7 @@ impl<'i> Export<'i> {
             }
         };
         m.start(&set.bound.sizes, n).map_err(unplaced)?;
-        let mut mems: [&[u8]; MAX_MEMORIES + 1] = [&[]; MAX_MEMORIES + 1];
+        let mut mems = [view::Mem::new(&[]); MAX_MEMORIES + 1];
         let mut used = 0;
         let most = match limits {
             Budget::Untrusted => Limits::MAX_BYTES,
@@ -462,7 +462,7 @@ impl<'i> Export<'i> {
                 (Arg::Text(x), ArgKind::Text) => (x.len() as u64, x.len() as u64),
                 (Arg::Bytes(b), ArgKind::Bytes) => (b.len() as u64, b.len() as u64),
                 (Arg::Value(v), ArgKind::Value) => {
-                    m.validate(t, v.mem, v.off).map_err(unplaced)?.map_err(|e| Error::plain(format!("{}: {e}", what(j as u32))))?
+                    m.validate(t, *v).map_err(unplaced)?.map_err(|e| Error::plain(format!("{}: {e}", what(j as u32))))?
                 }
                 _ => return Err(wrong().into()),
             };
@@ -470,9 +470,9 @@ impl<'i> Export<'i> {
             count(span)?;
             if !matches!(a, Arg::Scalar(_)) {
                 mems[used] = match *a {
-                    Arg::Text(x) => x.as_bytes(),
-                    Arg::Bytes(b) => b,
-                    Arg::Value(v) => v.mem,
+                    Arg::Text(x) => view::Mem::new(x.as_bytes()),
+                    Arg::Bytes(b) => view::Mem::new(b),
+                    Arg::Value(v) => v.mem(),
                     _ => unreachable!("an argument in memory"),
                 };
                 used += 1;
@@ -485,7 +485,7 @@ impl<'i> Export<'i> {
         assert!(limits.depth <= MAX_DEPTH, "a depth limit of at most {MAX_DEPTH}");
         m.limit(limits);
         let inst = self.instance;
-        let run = Run { bundles: &set.bundles, program: p, bound: &set.bound, mem: inst.values.as_bytes(), args: &mems[..used], values: &inst.slots, bounds: &[] };
+        let run = Run { bundles: &set.bundles, program: p, bound: &set.bound, mem: view::Mem::new(inst.values.as_bytes()), args: &mems[..used], values: &inst.slots, bounds: &[] };
         let mut k = 0u8;
         for (j, (a, param)) in args.iter().zip(params.iter()).enumerate() {
             let t = i.at(param.type_());
@@ -508,7 +508,7 @@ impl<'i> Export<'i> {
                 }
                 Arg::Value(v) => {
                     k += 1;
-                    read::read(&run, &mut m.counters, k, g, v.off).map_err(unplaced)?
+                    read::read(&run, &mut m.counters, k, g, v.off()).map_err(unplaced)?
                 }
                 Arg::Sink(_) | Arg::Values(_) | Arg::Source(_) => unreachable!("a sink after the values"),
             };
@@ -661,8 +661,8 @@ impl Implementation for Export<'_> {
     }
 }
 
-fn with<'m>(mut mems: [&'m [u8]; MAX_MEMORIES + 1], at: usize, results: &'m [u8]) -> [&'m [u8]; MAX_MEMORIES + 1] {
-    mems[at] = results;
+fn with<'m>(mut mems: [view::Mem<'m>; MAX_MEMORIES + 1], at: usize, results: &'m [u8]) -> [view::Mem<'m>; MAX_MEMORIES + 1] {
+    mems[at] = view::Mem::new(results);
     mems
 }
 
@@ -713,7 +713,7 @@ impl Members<'_, '_> {
                     }
                     Pending::Bytes(b) => Arg::Bytes(b),
                     Pending::Object(v) => Arg::Value(v),
-                    Pending::Value(off) => Arg::Value(View { mem: written.as_bytes(), off }),
+                    Pending::Value(off) => Arg::Value(View::new(written.as_bytes(), off)),
                 };
             }
             let mut end = n;
@@ -862,7 +862,7 @@ fn pending<'v>(v: ValueRef<'v>, t: Type<'_>, written: &mut Arena) -> Result<Pend
         ArgKind::Bytes => {
             let ValueRef::List(l) = v else { unreachable!("a checked argument") };
             if let Some(e) = l.elements(d.at(node.elem_ty())) {
-                return Ok(Pending::Bytes(&e.mem[e.off as usize..][..l.len()]));
+                return Ok(Pending::Bytes(e.mem().region(e.off(), l.len() as u32)));
             }
             let at = written.alloc_raw(l.len() as u32, 1)?;
             for (j, x) in l.iter().enumerate() {
@@ -1035,7 +1035,7 @@ fn encode(v: ValueRef<'_>, t: Type<'_>, arena: &mut Arena) -> Result<u32, Bad> {
 fn copy_elements(arena: &mut Arena, t: Type<'_>, src: View<'_>, at: u32, n: u32) -> Result<Option<u32>, view::Error> {
     let size = t.deref().node().size();
     for j in 0..n {
-        view::Place { arena: &mut *arena, off: at + j * size }.copy(t, View { mem: src.mem, off: src.off + j * size })?;
+        view::Place { arena: &mut *arena, off: at + j * size }.copy(t, src.at(j * size))?;
     }
     Ok(None)
 }

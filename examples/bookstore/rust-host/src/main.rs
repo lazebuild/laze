@@ -36,7 +36,7 @@ fn main() -> Result<()> {
         let mut a = Arena::new();
         let off =
             json::decode(TYPE_GET_BOOK_REQUEST, line.as_bytes(), &mut a).map_err(|e| anyhow!("{line}: {}", e.code.name()))?;
-        let checked = rules.check(&mut work, View { mem: a.as_bytes(), off }, &mut |v| {
+        let checked = rules.check(&mut work, View::new(a.as_bytes(), off), &mut |v| {
             println!("{line} -> {}", v.message());
             Err(Refused)
         }, Budget::Untrusted);

@@ -32,7 +32,7 @@ fn graph(root: Package<'_>) -> Vec<Held> {
         }
         let place = |i: u32| out.iter().position(|h| h.hash == p.import(i).linked().hash).unwrap() as u32;
         let imports = (0..l.imports.len() as u32).map(place).collect();
-        out.push(Held { file: l.schema.0.mem.to_vec(), hash: l.hash.to_string(), imports });
+        out.push(Held { file: l.file().to_vec(), hash: l.hash.to_string(), imports });
     }
     out
 }
@@ -78,9 +78,9 @@ fn use_all(p: Package<'_>) {
             let mut a = Arena::new();
             let Ok(off) = laze::json::decode(t, input.as_bytes(), &mut a) else { continue };
             let mut out = Vec::new();
-            laze::json::encode(&mut Arena::new(), t, View { mem: a.as_bytes(), off }, &mut out).unwrap();
-            t.validate(&mut Arena::new(), View { mem: a.as_bytes(), off }).unwrap();
-            let _ = rules.check(&mut work, View { mem: a.as_bytes(), off }, &mut |_| Ok(()), Budget::Untrusted);
+            laze::json::encode(&mut Arena::new(), t, View::new(a.as_bytes(), off), &mut out).unwrap();
+            t.validate(&mut Arena::new(), View::new(a.as_bytes(), off)).unwrap();
+            let _ = rules.check(&mut work, View::new(a.as_bytes(), off), &mut |_| Ok(()), Budget::Untrusted);
         }
     }
 }
@@ -110,7 +110,7 @@ fn check_refuses_a_layout_its_document_does_not_give() {
     check_all(&l).unwrap();
 
     let mut high = files.clone();
-    high[api][l[api].layout.0.off as usize + 32] = 1;
+    high[api][l[api].layout.0.off() as usize + 32] = 1;
     let high = link(&res, &high).unwrap();
     assert_eq!(high[api].import_height(), 1);
     assert_eq!(check_all(&high).map_err(|e| e.code).unwrap_err(), LinkCode::File);
@@ -125,8 +125,8 @@ fn check_refuses_a_layout_its_document_does_not_give() {
     let root = common::loader::link(doc).linked();
     let base = root.layout.types().get(1).base().unwrap().0;
     let to = (4..NodeBase::SIZE).step_by(4).find(|&o| base.u32(o) == 2).unwrap();
-    let mut file = root.schema.0.mem.to_vec();
-    file[(base.off + to) as usize] = 0;
+    let mut file = root.file().to_vec();
+    file[(base.off() + to) as usize] = 0;
     let looped = [Linked::embed(&file, root.hash, &[])];
     assert_eq!(check_all(&looped).map_err(|e| e.code).unwrap_err(), LinkCode::File);
 }
@@ -138,7 +138,7 @@ fn check_refuses_a_use_entry_that_names_no_package() {
     let l = p.linked();
     let at = l.schema.uses().get().unwrap().entries().get(0).value().0.u32(0) as usize;
     for name in [b"laze@layout", b"laze@1.2.3.", b"laze@1.2..4", b"laze@1.2345"] {
-        let mut file = l.schema.0.mem.to_vec();
+        let mut file = l.file().to_vec();
         file[at..at + name.len()].copy_from_slice(name);
         Compiled::open(&file, &mut Arena::new()).unwrap();
         let mut list = p.schemas.to_vec();

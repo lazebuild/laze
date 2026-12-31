@@ -188,7 +188,7 @@ impl Bundled {
             let l = p.linked();
             let at = |i: Package<'_>| self.bundles.iter().position(|b| b.linked().hash == i.linked().hash).expect("an import's bundle") as u64;
             let imports = (0..l.imports.len() as u32).map(|i| common::number(at(p.import(i)))).collect();
-            let bundle = object(vec![("hash", Value::String(l.hash.into())), ("imports", Value::Array(imports)), ("file", hex(l.schema.0.mem))]);
+            let bundle = object(vec![("hash", Value::String(l.hash.into())), ("imports", Value::Array(imports)), ("file", hex(l.file()))]);
             common::compact(&mut out, &bundle);
         }
         out.push_str("\n],\"sets\":[");

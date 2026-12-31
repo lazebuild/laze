@@ -71,7 +71,7 @@ impl Arena {
 /// stock.set_list(entries);
 ///
 /// let mut text = Vec::new();
-/// laze::json::encode(&mut Arena::new(), item, View { mem: v.as_bytes(), off: r.off() }, &mut text)?;
+/// laze::json::encode(&mut Arena::new(), item, View::new(v.as_bytes(), r.off()), &mut text)?;
 /// let json = r#"{"name":"pen","qty":3,"size":{"custom":12},"tags":["blue"],"stock":{"east":1,"north":4}}"#;
 /// assert_eq!(String::from_utf8(text)?, json);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -286,7 +286,7 @@ mod tests {
         let r = a.alloc_value(ty).unwrap();
         f(a.writer(ty, r));
         let mut text = Vec::new();
-        let v = View { mem: a.as_bytes(), off: r.off() };
+        let v = View::new(a.as_bytes(), r.off());
         crate::json::encode(&mut Arena::new(), ty, v, &mut text).unwrap_or_else(|e| panic!("{name}: {e}"));
         String::from_utf8(text).unwrap()
     }

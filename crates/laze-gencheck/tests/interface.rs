@@ -82,9 +82,9 @@ fn client_calls_host_code() {
     assert_eq!(client.name(&mut call).unwrap(), "Books");
     assert_eq!(client.find("Emma", &mut call).unwrap_err().code(), "call_failed");
 
-    let bad = Book(laze::view::View { mem: &[0xff; 16], off: 0 });
+    let bad = Book(laze::view::View::new(&[0xff; 16], 0));
     assert_eq!(client.price(bad, &mut call).unwrap_err().code(), "call_failed");
-    assert!(TYPE_BOOK.validate(&mut Arena::new(), View { mem: held.as_bytes(), off: book.0.off }).is_ok());
+    assert!(TYPE_BOOK.validate(&mut Arena::new(), View::new(held.as_bytes(), book.0.off())).is_ok());
 }
 
 impl Store for Shop {

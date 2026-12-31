@@ -14,7 +14,7 @@ pub(crate) struct Fault {
 
 impl Fault {
     pub fn new(code: Code, te: Type<'_>, path: &str) -> Fault {
-        Fault { code, expr: te.0.off, path: path.into(), message: String::new() }
+        Fault { code, expr: te.0.off(), path: path.into(), message: String::new() }
     }
 
     pub fn at(code: Code, expr: u32) -> Fault {
@@ -32,7 +32,7 @@ impl Fault {
         let mut seen: Vec<(Type<'_>, usize, PartKey<'_>)> = Vec::new();
         seen.extend(doc.declarations().iter().map(|d| (d.value(), usize::MAX, PartKey::Name(d.key().as_str()))));
         let mut at = 0;
-        while seen[at].0 .0.off != self.expr {
+        while seen[at].0 .0.off() != self.expr {
             seen.extend(parts(seen[at].0).into_iter().map(|p| (p.te, at, p.key)));
             at += 1;
         }

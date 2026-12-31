@@ -45,7 +45,7 @@ fn finish_sorts_and_keeps_the_last_of_a_key() {
     assert_eq!(m.get(""), Some(0));
     assert_eq!(m.get("c"), None);
     assert_eq!(m.get("\u{e9}"), Some(5));
-    assert!(ty("words").validate(&mut Arena::new(), View { mem: a.as_bytes(), off: r.off() }).is_ok());
+    assert!(ty("words").validate(&mut Arena::new(), View::new(a.as_bytes(), r.off())).is_ok());
 }
 
 #[test]
@@ -61,7 +61,7 @@ fn nested_values_and_signed_keys() {
         }
         let m = b.finish().unwrap();
         a.at(r).set(m);
-        assert!(ty("tags").validate(&mut Arena::new(), View { mem: a.as_bytes(), off: r.off() }).is_ok());
+        assert!(ty("tags").validate(&mut Arena::new(), View::new(a.as_bytes(), r.off())).is_ok());
     }
     let m = a.get(r);
     assert_eq!(m.iter().map(|e| e.key()).collect::<Vec<_>>(), [i8::MIN, 0, i8::MAX]);
@@ -83,7 +83,7 @@ fn integer_char_and_bool_keys() {
     a.at(r).set(m);
     let got: Vec<(u64, u8)> = a.get(r).iter().map(|e| (e.key(), e.value())).collect();
     assert_eq!(got, [(0, 5), (1, 3), (256, 4), (u64::MAX, 2)]);
-    assert!(ty("ids").validate(&mut Arena::new(), View { mem: a.as_bytes(), off: r.off() }).is_ok());
+    assert!(ty("ids").validate(&mut Arena::new(), View::new(a.as_bytes(), r.off())).is_ok());
 
     let c = a.alloc::<Chars>().unwrap();
     let mut b = a.build_map::<char, bool>();
@@ -102,19 +102,19 @@ fn integer_char_and_bool_keys() {
     a.at(t).set(m);
     assert_eq!(a.get(t).iter().map(|e| e.key()).collect::<Vec<_>>(), [false, true]);
     assert_eq!(a.get(t).get(true), Some('t'));
-    assert!(ty("chars").validate(&mut Arena::new(), View { mem: a.as_bytes(), off: c.off() }).is_ok());
-    assert!(ty("bools").validate(&mut Arena::new(), View { mem: a.as_bytes(), off: t.off() }).is_ok());
+    assert!(ty("chars").validate(&mut Arena::new(), View::new(a.as_bytes(), c.off())).is_ok());
+    assert!(ty("bools").validate(&mut Arena::new(), View::new(a.as_bytes(), t.off())).is_ok());
 }
 
 #[test]
 fn validation_order() {
     let le = |ws: &[u32]| ws.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<u8>>();
     let mem = le(&[0, 0, 16, 2, 'z' as u32, 0, 0xD800, 0]);
-    assert_eq!(ty("charU8").validate(&mut Arena::new(), View { mem: &mem, off: 8 }).unwrap_err(), Error { code: Code::BadChar, offset: 24 }.into());
+    assert_eq!(ty("charU8").validate(&mut Arena::new(), View::new(&mem, 8)).unwrap_err(), Error { code: Code::BadChar, offset: 24 }.into());
     let mem = le(&[0, 0, 16, 2, 'z' as u32, 0, 'a' as u32, 0]);
-    assert_eq!(ty("charU8").validate(&mut Arena::new(), View { mem: &mem, off: 8 }).unwrap_err(), Error { code: Code::UnsortedMap, offset: 24 }.into());
+    assert_eq!(ty("charU8").validate(&mut Arena::new(), View::new(&mem, 8)).unwrap_err(), Error { code: Code::UnsortedMap, offset: 24 }.into());
     let mem = le(&[0, 0, 16, 3, 'a' as u32, 0, 'b' as u32, 0, 'b' as u32, 0]);
-    assert_eq!(ty("charU8").validate(&mut Arena::new(), View { mem: &mem, off: 8 }).unwrap_err(), Error { code: Code::UnsortedMap, offset: 32 }.into());
+    assert_eq!(ty("charU8").validate(&mut Arena::new(), View::new(&mem, 8)).unwrap_err(), Error { code: Code::UnsortedMap, offset: 32 }.into());
     let mem = le(&[0, 0, 16, 2, 2, 0, 0, 1, 0xFFFF, 1]);
-    assert_eq!(ty("u8Str").validate(&mut Arena::new(), View { mem: &mem, off: 8 }).unwrap_err(), Error { code: Code::UnsortedMap, offset: 28 }.into());
+    assert_eq!(ty("u8Str").validate(&mut Arena::new(), View::new(&mem, 8)).unwrap_err(), Error { code: Code::UnsortedMap, offset: 28 }.into());
 }

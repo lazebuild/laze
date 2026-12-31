@@ -11,7 +11,7 @@ use laze::view::{Arena, View};
 
 fn check(r: &Rules<'_>, work: &mut Arena, mem: &[u8], off: u32) -> (Vec<String>, Result<Spent, CheckError>) {
     let mut vs = Vec::new();
-    let res = r.check(work, View { mem, off }, &mut |v| {
+    let res = r.check(work, View::new(mem, off), &mut |v| {
         vs.push(v.to_string());
         Ok(())
     }, Budget::Untrusted);
@@ -55,9 +55,9 @@ fn long_list_allocates_nothing() {
         let json = format!(r#"{{"name":"fiction","books":[{books}],"byIsbn":{{}},"short":"sf"}}"#);
         let mut a = Arena::new();
         let off = decode(ty, json.as_bytes(), &mut a).unwrap();
-        let size = ty.validate(&mut Arena::new(), View { mem: a.as_bytes(), off }).unwrap();
+        let size = ty.validate(&mut Arena::new(), View::new(a.as_bytes(), off)).unwrap();
         let before = rules::ALLOCS.get();
-        r.violations(&mut work, View { mem: a.as_bytes(), off }, size, &mut |v| panic!("{v}"), Budget::Untrusted).unwrap();
+        r.violations(&mut work, View::new(a.as_bytes(), off), size, &mut |v| panic!("{v}"), Budget::Untrusted).unwrap();
         assert_eq!(rules::ALLOCS.get(), before, "{n} elements");
     }
 }

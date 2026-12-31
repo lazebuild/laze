@@ -35,7 +35,7 @@ fn contained_suite() {
             }
             None => (hex(str_of(c, "bytes")), c.get("off").and_then(Value::as_u64).unwrap() as u32),
         };
-        let got = wasm::validate_contained(ty, &mut Arena::new(), View { mem: &mem, off }).map_err(|e| e.to_string());
+        let got = wasm::validate_contained(ty, &mut Arena::new(), View::new(&mem, off)).map_err(|e| e.to_string());
         match c.get("error") {
             Some(e) => assert_eq!(got, Err(e.as_str().unwrap().to_string()), "{name}"),
             None => assert_eq!(got, Ok(c.get("contained") == Some(&Value::Bool(true))), "{name}"),
@@ -52,7 +52,7 @@ fn shared_text_does_not_cross() {
         let words = [0, 0, 32, 1, 32, 1, c, 1];
         let mut mem: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
         mem.extend([b'a', byte]);
-        let arg = laze::link::Arg::Value(View { mem: &mem, off: RESERVED });
+        let arg = laze::link::Arg::Value(View::new(&mem, RESERVED));
         let (mut work, mut copy) = (Arena::new(), Arena::new());
         let got = wasm::lower(l.get("texts").unwrap(), &arg, &mut work, &mut copy).map_err(|e| e.to_string());
         assert_eq!(got, Err("call_failed: an argument is not valid: overlap at offset 32".into()), "c is {byte:#x} at {c}");
@@ -97,10 +97,10 @@ fn lower_and_lift() {
     let off = laze::json::decode(ty, br#"{"id":7,"name":"Ada"}"#, &mut a).unwrap();
     assert_ne!(off, RESERVED);
     let (mut work, mut copy) = (Arena::new(), Arena::new());
-    let arg = laze::link::Arg::Value(laze::view::View { mem: a.as_bytes(), off });
+    let arg = laze::link::Arg::Value(laze::view::View::new(a.as_bytes(), off));
     let bytes = wasm::lower(ty, &arg, &mut work, &mut copy).unwrap().to_vec();
     assert_eq!(bytes, hex("0000000000000000070000001400000003000000416461"));
-    assert_eq!(wasm::validate_contained(ty, &mut work, View { mem: &bytes, off: RESERVED }), Ok(true));
+    assert_eq!(wasm::validate_contained(ty, &mut work, View::new(&bytes, RESERVED)), Ok(true));
 
     let mut out = Arena::new();
     wasm::lift(ty, &bytes, &mut out).unwrap();

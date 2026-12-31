@@ -27,7 +27,7 @@ fn result<T: Family>(out: &Arena) -> ViewOf<'_, T> {
 
 /// The value of `T` at `RESERVED` of `a`.
 fn root<'a, T: Elem<'a>>(a: &'a Arena) -> T {
-    T::of(View { mem: a.as_bytes(), off: RESERVED })
+    T::of(View::new(a.as_bytes(), RESERVED))
 }
 
 /// An arena with the documents `texts` as a `list<meta.schema>`.
@@ -65,7 +65,7 @@ fn built(out: &Built) -> Result<List<'_, Linked<'_>>, String> {
 }
 
 fn names(list: List<'_, Linked<'_>>) -> Vec<String> {
-    let name = |l: Linked<'_>| laze::formats::bundle::Compiled(View { mem: l.file().bytes(), off: RESERVED }).document().get().package().to_string();
+    let name = |l: Linked<'_>| laze::formats::bundle::Compiled(View::new(l.file().bytes(), RESERVED)).document().get().package().to_string();
     list.iter().map(name).collect()
 }
 

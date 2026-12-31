@@ -15,7 +15,7 @@ use core::fmt;
 use crate::formats::layout::NodeKind as Kind;
 use crate::link::{Sink, Source};
 use crate::view::Lease;
-use crate::view::{Arena, KeyRef, Keys, Staged, Str, View, MAX_BYTES, MAX_DEPTH};
+use crate::view::{Arena, KeyRef, Keys, Mem, Staged, Str, View, MAX_BYTES, MAX_DEPTH};
 
 mod base64;
 mod float;
@@ -210,7 +210,7 @@ pub(crate) fn decode_inside<I: Input>(ty: Type<'_>, level: u32, input: I, arena:
 /// no room.
 pub fn encode(work: &mut Arena, ty: Type<'_>, v: View<'_>, text: &mut Vec<u8>) -> Result<(), Error> {
     let len = text.len();
-    let r = emit(ty, v.mem, v.off, &mut Appended { out: text, start: len, work });
+    let r = emit(ty, v, &mut Appended { out: text, start: len, work });
     if r.is_err() {
         text.truncate(len);
     }
@@ -228,7 +228,7 @@ pub fn encode_to(work: &mut Arena, ty: Type<'_>, v: View<'_>, text: &mut dyn Sin
         return Err(Error::new(Code::TooLarge, 0));
     }
     let mut out = Pieces { at: work.lo, flushed: 0, last: None, text, refused: None, work };
-    let r = emit(ty, v.mem, v.off, &mut out);
+    let r = emit(ty, v, &mut out);
     out.flush();
     match out.refused {
         Some(at) => Err(Error::new(Code::Refused, at as u32)),
@@ -341,16 +341,16 @@ impl Output for Pieces<'_, '_> {
 /// This encodes the value again up to the error, into a new buffer.
 pub fn encode_pointer(work: &mut Arena, ty: Type<'_>, v: View<'_>, e: Error, out: &mut Vec<u8>) {
     let mut text = Vec::new();
-    let r = emit(ty, v.mem, v.off, &mut Appended { out: &mut text, start: 0, work });
+    let r = emit(ty, v, &mut Appended { out: &mut text, start: 0, work });
     assert_eq!(r, Err(e), "encode is deterministic");
     decode_pointer(&text, e, out);
 }
 
-pub(crate) fn emit(ty: Type<'_>, mem: &[u8], off: u32, out: &mut impl Output) -> Result<(), Error> {
+pub(crate) fn emit(ty: Type<'_>, v: View<'_>, out: &mut impl Output) -> Result<(), Error> {
     let mut frames = Frames { near: [EncFrame::default(); NEAR], far: None };
     let schemas = Schemas(ty.schemas);
     let root = schemas.at(ty.schema, ty.index);
-    Emit { schemas, mem, start: out.written(), out, frames: &mut frames, depth: 0 }.run(root, off)
+    Emit { schemas, mem: v.mem(), start: out.written(), out, frames: &mut frames, depth: 0 }.run(root, v.off())
 }
 
 pub(crate) trait Output {
@@ -2118,7 +2118,7 @@ impl core::ops::IndexMut<usize> for Frames {
 
 struct Emit<'e, 'm, 'v, O: Output> {
     schemas: Schemas<'m>,
-    mem: &'v [u8],
+    mem: Mem<'v>,
     out: &'e mut O,
     start: u64,
     frames: &'e mut Frames,
@@ -2147,7 +2147,7 @@ impl<'m, 'v, O: Output> Emit<'_, 'm, 'v, O> {
     }
 
     fn view(&self, off: u32) -> View<'v> {
-        View { mem: self.mem, off }
+        self.mem.at(off)
     }
 
     fn fail<T>(&self, code: Code) -> Result<T, Error> {
@@ -2224,7 +2224,7 @@ impl<'m, 'v, O: Output> Emit<'_, 'm, 'v, O> {
                 let v = self.view(off);
                 let (ptr, len) = if n.len() == 0 { (v.u32(0), v.u32(4)) } else { (off, n.len()) };
                 self.out.put(b"\"");
-                base64::encode(&self.mem[ptr as usize..][..len as usize], n.base64().unwrap(), self.out);
+                base64::encode(self.mem.region(ptr, len), n.base64().unwrap(), self.out);
                 self.out.put(b"\"");
             }
             Kind::List if !n.entries() => {
@@ -2354,7 +2354,7 @@ impl<'m, 'v, O: Output> Emit<'_, 'm, 'v, O> {
 
     fn entries_unique(&mut self, e: Ty, ptr: u32, n: u32, size: u32) -> Result<(), Error> {
         let keys =
-            Keys { mem: self.mem, bytes: self.mem, first: ptr as usize, stride: size as usize, path: self.schemas.key(e) };
+            Keys { mem: self.mem, bytes: self.mem.bytes(), first: ptr.wrapping_sub(self.mem.base()) as usize, stride: size as usize, path: self.schemas.key(e) };
         if keys.ascend(n) {
             return Ok(());
         }
@@ -2372,7 +2372,7 @@ impl<'m, 'v, O: Output> Emit<'_, 'm, 'v, O> {
     fn entry(&mut self, e: Ty, off: u32, rest: Option<(Ty, Ty)>) -> Result<(), Error> {
         let mem = self.mem;
         let mut buf = [0; 21];
-        let k = key_text(self.schemas.key(e).read(mem, &mem[off as usize..]), &mut buf);
+        let k = key_text(self.schemas.key(e).read(mem, mem.from(off)), &mut buf);
         self.write_key(k);
         if let Some((rec, variant)) = rest {
             let tag = variant != Ty::NONE && Some(k) == self.node(variant).tag();
@@ -2636,7 +2636,7 @@ mod tests {
         let u32_at = |at: u32| crate::linked::u32_at(mem, at as usize);
         assert_eq!((u32_at(list + 4), u32_at(u32_at(list))), (1, 7));
         let mut out = Vec::new();
-        super::encode(&mut work, t, View { mem, off }, &mut out).unwrap();
+        super::encode(&mut work, t, View::new(mem, off), &mut out).unwrap();
         assert_eq!(out, br#"["a","b"]"#);
     }
 
@@ -2767,7 +2767,7 @@ mod tests {
         let mut work = Arena::new();
         let off = super::decode(t, b"7", &mut a).unwrap();
         let mut out = Vec::new();
-        super::encode(&mut work, t, View { mem: a.as_bytes(), off }, &mut out).unwrap();
+        super::encode(&mut work, t, View::new(a.as_bytes(), off), &mut out).unwrap();
         assert_eq!(out, b"7");
     }
 }

@@ -27,7 +27,7 @@ fn run(c: &Value, work: &mut Arena) -> Result<(Vec<String>, Option<String>, Spen
         .map_err(|e| format!("decode: {e}"))?;
     a.alloc_raw(pad(1), 1).unwrap();
     let mut vs = Vec::new();
-    let r = Rules::new(t).unwrap().check(work, View { mem: a.as_bytes(), off }, &mut |v| {
+    let r = Rules::new(t).unwrap().check(work, View::new(a.as_bytes(), off), &mut |v| {
         vs.push(show(v));
         Ok(())
     }, Budget::Untrusted);

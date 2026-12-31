@@ -526,7 +526,7 @@ impl Arena {
     #[track_caller]
     pub fn get<T: Family>(&self, r: Ref<T>) -> ViewOf<'_, T> {
         same_arena(r.arena, self.id);
-        Elem::of(View { mem: self.as_bytes(), off: r.off })
+        Elem::of(View::new(self.as_bytes(), r.off))
     }
 
     /// The write view of the value at `r`.
@@ -557,13 +557,13 @@ impl Arena {
     #[track_caller]
     pub fn handle<'v, V: FamilyElem<'v, Family: Pointer>>(&self, v: V) -> HandleOf<V::Family> {
         let v = V::Family::view(v);
-        assert!(core::ptr::eq(v.mem.as_ptr(), self.buf.as_ptr()), "laze: a view of another arena");
+        assert!(core::ptr::eq(v.mem().bytes().as_ptr(), self.buf.as_ptr()), "laze: a view of another arena");
         V::Family::handle(v, self.id)
     }
 
     /// Validates the `T` at `off` as [`Type::validate`](crate::Type::validate) does.
     pub fn validate<T: Family + Typed>(&self, off: u32, work: &mut Arena) -> Result<Ref<T>, ValidateError> {
-        T::TYPE.validate(work, View { mem: self.as_bytes(), off })?;
+        T::TYPE.validate(work, View::new(self.as_bytes(), off))?;
         Ok(self.ref_at(off))
     }
 
@@ -775,8 +775,8 @@ impl Arena {
     #[inline(never)]
     fn staged_view(&self, off: u32) -> View<'_> {
         match (self.buf.len() as u32).checked_sub(!off) {
-            Some(at) if at >= self.hi => View { mem: &self.buf, off: at },
-            _ => View { mem: self.as_bytes(), off },
+            Some(at) if at >= self.hi => View::new(&self.buf, at),
+            _ => View::new(self.as_bytes(), off),
         }
     }
 
@@ -802,7 +802,7 @@ impl Arena {
         let (words, staged) = top.split_at_mut(4 * words as usize);
         let stride = (s.stride as usize).wrapping_neg();
         let first = (staged.len() - s.base as usize).wrapping_add(stride);
-        (Keys { mem: &vals[..self.lo as usize], bytes: staged, first, stride, path }, words.as_chunks_mut().0)
+        (Keys { mem: Mem::new(&vals[..self.lo as usize]), bytes: staged, first, stride, path }, words.as_chunks_mut().0)
     }
 
     /// Stages a zero element of `size` bytes, and returns its place. The builder started when the
@@ -892,7 +892,7 @@ impl<'a> Place<'a> {
     #[inline]
     pub fn view(&self) -> View<'_> {
         if self.off < self.arena.lo {
-            return View { mem: self.arena.as_bytes(), off: self.off };
+            return View::new(self.arena.as_bytes(), self.off);
         }
         self.arena.staged_view(self.off)
     }
@@ -1014,15 +1014,14 @@ impl<'a> Place<'a> {
     /// Copies the `size` bytes of `src` here.
     #[inline]
     pub fn put_raw(&mut self, src: View<'_>, size: u32) {
-        let (from, n) = (src.off as usize, size as usize);
-        self.slice(0, n).copy_from_slice(&src.mem[from..][..n]);
+        self.slice(0, size as usize).copy_from_slice(src.mem().region(src.off(), size));
     }
 
     /// Copies the valid value of `ty` at `src`, and what it points to, here, where the bytes are
     /// zero. Fails `too_large` if the arena has no room.
     pub fn copy(self, ty: Type<'_>, src: View<'_>) -> Result<(), Error> {
-        let c = &mut Copier { arena: self.arena, src: src.mem };
-        walk(c, ty, src.off, self.off)
+        let c = &mut Copier { arena: self.arena, src: src.mem() };
+        walk(c, ty, src.off(), self.off)
     }
 }
 
@@ -1063,7 +1062,7 @@ struct Relocate<'a> {
 
 impl Relocate<'_> {
     fn add(&mut self, at: u32, len: u32) -> u32 {
-        let ptr = View { mem: self.mem, off: at }.u32(0);
+        let ptr = View::new(self.mem, at).u32(0);
         if len != 0 {
             self.mem[at as usize..][..4].copy_from_slice(&ptr.wrapping_add(self.delta).to_le_bytes());
         }
@@ -1080,17 +1079,17 @@ impl<'m> Visit<'m> for Relocate<'_> {
     }
 
     fn string(&mut self, src: u32, _: u32) -> Result<(), Self::Error> {
-        let len = View { mem: self.mem, off: src }.u32(4);
+        let len = View::new(self.mem, src).u32(4);
         self.add(src, len);
         Ok(())
     }
 
     fn disc(&mut self, size: u32, _: u32, src: u32, _: u32) -> Result<u32, Self::Error> {
-        Ok(View { mem: self.mem, off: src }.uint(0, size) as u32)
+        Ok(View::new(self.mem, src).uint(0, size) as u32)
     }
 
     fn pointer(&mut self, n: LayoutNode<'m>, elem: LayoutNode<'m>, src: u32, _: u32) -> Result<Region, Self::Error> {
-        let len = if n.kind() == Kind::Box { 1 } else { View { mem: self.mem, off: src }.u32(4) };
+        let len = if n.kind() == Kind::Box { 1 } else { View::new(self.mem, src).u32(4) };
         let ptr = self.add(src, len);
         let k = elem.kind();
         if len == 0 || (k.is_primitive() || k == Kind::Enum) && k != Kind::String {
@@ -1102,7 +1101,7 @@ impl<'m> Visit<'m> for Relocate<'_> {
 
 struct Copier<'a, 's> {
     arena: &'a mut Arena,
-    src: &'s [u8],
+    src: Mem<'s>,
 }
 
 impl Copier<'_, '_> {
@@ -1117,27 +1116,27 @@ impl<'m> Visit<'m> for Copier<'_, '_> {
 
     fn leaf(&mut self, _: Kind, n: LayoutNode<'m>, src: u32, dst: u32) -> Result<(), Error> {
         let size = n.size();
-        let src = View { mem: self.src, off: src };
+        let src = self.src.at(src);
         self.place(dst).put_raw(src, size);
         Ok(())
     }
 
     fn string(&mut self, src: u32, dst: u32) -> Result<(), Error> {
-        let v = View { mem: self.src, off: src };
+        let v = self.src.at(src);
         let len = v.u32(4);
-        let ptr = self.arena.alloc_region(&self.src[v.u32(0) as usize..][..len as usize], 1)?;
+        let ptr = self.arena.alloc_region(self.src.region(v.u32(0), len), 1)?;
         self.place(dst).put_pair(0, ptr, len);
         Ok(())
     }
 
     fn disc(&mut self, size: u32, _: u32, src: u32, dst: u32) -> Result<u32, Error> {
-        let v = View { mem: self.src, off: src };
+        let v = self.src.at(src);
         self.place(dst).put_raw(v, size);
         Ok(v.uint(0, size) as u32)
     }
 
     fn pointer(&mut self, n: LayoutNode<'m>, elem: LayoutNode<'m>, src: u32, dst: u32) -> Result<Region, Error> {
-        let v = View { mem: self.src, off: src };
+        let v = self.src.at(src);
         let (ptr, size, align) = (v.u32(0), elem.size(), elem.align());
         if n.kind() == Kind::Box {
             let at = self.arena.alloc_raw(size, align)?;
@@ -1146,7 +1145,7 @@ impl<'m> Visit<'m> for Copier<'_, '_> {
         }
         let len = v.u32(4);
         if elem.kind() < Kind::String {
-            let at = self.arena.alloc_region(&self.src[ptr as usize..][..(len * size) as usize], align)?;
+            let at = self.arena.alloc_region(self.src.region(ptr, len * size), align)?;
             self.place(dst).put_pair(0, at, len);
             return Ok(None);
         }
@@ -1309,8 +1308,7 @@ impl<T: Family> Family for List<'static, T> {
     fn copy<'s>(src: List<'s, ViewOf<'s, T>>, mut dst: Place<'_>) -> Result<(), Error> {
         let (size, align, n) = (ViewOf::<T>::SIZE, ViewOf::<T>::ALIGN, src.len());
         if T::FLAT {
-            let from = src.0.u32(0) as usize;
-            let ptr = dst.arena.alloc_region(&src.0.mem[from..][..n.strict_mul(size) as usize], align)?;
+            let ptr = dst.arena.alloc_region(src.0.mem().region(src.0.u32(0), n.strict_mul(size)), align)?;
             dst.put_pair(0, ptr, n);
             return Ok(());
         }
@@ -1693,7 +1691,7 @@ mod tests {
             b
         };
         let mut b = chain(0);
-        node.validate(&mut crate::view::Arena::new(), View { mem: &b, off: 8 }).unwrap();
+        node.validate(&mut crate::view::Arena::new(), View::new(&b, 8)).unwrap();
         let b = std::thread::Builder::new()
             .stack_size(64 << 10)
             .spawn(move || {
@@ -1976,12 +1974,12 @@ mod copy_tests {
             src.extend(some.to_le_bytes());
             src.extend(next.to_le_bytes());
         }
-        node.validate(&mut Arena::new(), View { mem: &src, off: 8 }).unwrap();
+        node.validate(&mut Arena::new(), View::new(&src, 8)).unwrap();
         let dst = std::thread::Builder::new()
             .stack_size(64 << 10)
             .spawn(move || {
                 let mut dst = Arena::new();
-                assert_eq!(node.copy(View { mem: &src, off: 8 }, &mut dst).unwrap(), 8);
+                assert_eq!(node.copy(View::new(&src, 8), &mut dst).unwrap(), 8);
                 (dst, src)
             })
             .unwrap()

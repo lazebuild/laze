@@ -71,7 +71,7 @@
 //! let mut w = v.writer(item, r);
 //! w.field("name").unwrap().set_str(name);
 //! w.field("qty").unwrap().set(3u32);
-//! let pen = View { mem: v.as_bytes(), off: r.off() };
+//! let pen = View::new(v.as_bytes(), r.off());
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
@@ -102,7 +102,7 @@
 //! # let mut w = v.writer(item, r);
 //! # w.field("name").unwrap().set_str(name);
 //! # w.field("qty").unwrap().set(3u32);
-//! # let pen = View { mem: v.as_bytes(), off: r.off() };
+//! # let pen = View::new(v.as_bytes(), r.off());
 //! let mut work = Arena::new(); // working memory, kept for the next call
 //! let mut text = Vec::new();
 //! laze::json::encode(&mut work, item, pen, &mut text)?;
@@ -110,7 +110,7 @@
 //!
 //! let mut b = Arena::new();
 //! let off = laze::json::decode(item, &text, &mut b)?;
-//! # assert_eq!(b.as_bytes()[off as usize..], v.as_bytes()[pen.off as usize..]);
+//! # assert_eq!(b.as_bytes()[off as usize..], v.as_bytes()[pen.off() as usize..]);
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
@@ -141,7 +141,7 @@
 //! # let mut w = v.writer(item, r);
 //! # w.field("name").unwrap().set_str(name);
 //! # w.field("qty").unwrap().set(3u32);
-//! # let pen = View { mem: v.as_bytes(), off: r.off() };
+//! # let pen = View::new(v.as_bytes(), r.off());
 //! use laze::values::Rules;
 //!
 //! let rules = Rules::new(item)?; // once per type
@@ -150,7 +150,7 @@
 //! let r = v.alloc_value(item)?;
 //! let name = v.alloc_str("fountain pen")?;
 //! v.writer(item, r).field("name").unwrap().set_str(name);
-//! let long = View { mem: v.as_bytes(), off: r.off() };
+//! let long = View::new(v.as_bytes(), r.off());
 //! rules.check(&mut work, long, &mut |x| {
 //!     found.push(format!("{}: {}", x.path(), x.rule()));
 //!     Ok(())
@@ -189,7 +189,7 @@
 //! # let mut w = v.writer(item, r);
 //! # w.field("name").unwrap().set_str(name);
 //! # w.field("qty").unwrap().set(3u32);
-//! # let pen = View { mem: v.as_bytes(), off: r.off() };
+//! # let pen = View::new(v.as_bytes(), r.off());
 //! use laze::link::Arg;
 //! use laze::templates::{compile, Instance, Mode, Set};
 //!

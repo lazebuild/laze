@@ -159,7 +159,7 @@ impl Workload {
         let hosts: Vec<&'static dyn Implementation> = match host {
             true => {
                 let echo = encode(package.get("strs").unwrap(), json);
-                let names: List<'_, Str<'_>> = laze::view::Elem::of(laze::view::View { mem: &echo, off: RESERVED });
+                let names: List<'_, Str<'_>> = laze::view::Elem::of(laze::view::View::new(&echo, RESERVED));
                 let lens: Vec<String> = names.iter().map(|n| format!("{:?}:{}", n.as_str(), n.as_str().len())).collect();
                 let lens = encode(package.get("lens").unwrap(), &format!("{{{}}}", lens.join(",")));
                 vec![Box::leak(Box::new(Strings { interface: package.interface("t").unwrap(), echo, lens }))]
@@ -186,7 +186,7 @@ impl Workload {
             Ok(())
         };
         let mut reports = |_: View<'_>| -> Result<(), Refused> { Ok(()) };
-        let arg = Arg::Value(View { mem: black_box(&self.mem), off: self.arg });
+        let arg = Arg::Value(View::new(black_box(&self.mem), self.arg));
         let mut args = [arg, Arg::Sink(&mut sink), Arg::Values(&mut reports)];
         let n = if self.mode == Mode::Html { 3 } else { 2 };
         self.export.func("main").unwrap().render(work, &mut args[..n], Budget::Untrusted).unwrap();

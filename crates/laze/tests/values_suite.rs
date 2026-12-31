@@ -49,7 +49,7 @@ fn values_suite() {
         let name = str_of(c, "type");
         let t = schemas[u32_of(c, "schema") as usize].get(name).unwrap_or_else(|| panic!("case {i}: no {name}"));
         let (arena, root) = (hex(str_of(c, "arena")), u32_of(c, "root"));
-        let got = t.validate(&mut Arena::new(), View { mem: &arena, off: root }).map(drop).map_err(|e| match e {
+        let got = t.validate(&mut Arena::new(), View::new(&arena, root)).map(drop).map_err(|e| match e {
             ValidateError::Invalid(e) => (e.code.name(), e.offset),
             ValidateError::Arena => panic!("case {i}: a work arena without a maximum"),
         });
@@ -63,7 +63,7 @@ fn values_suite() {
         }
         let cp = get(c, "copy");
         let mut a = Arena::from_vec(hex(str_of(cp, "arenaBefore")));
-        let moved = t.copy(View { mem: &arena, off: root }, &mut a).unwrap();
+        let moved = t.copy(View::new(&arena, root), &mut a).unwrap();
         let (want_arena, want_root) = (str_of(cp, "arena"), u32_of(cp, "root"));
         if moved != want_root || to_hex(a.as_bytes()) != want_arena {
             errs.push(format!("case {i} ({name}): copy to {moved} {}, want {want_root} {want_arena}", to_hex(a.as_bytes())));

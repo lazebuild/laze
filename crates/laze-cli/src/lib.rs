@@ -188,7 +188,7 @@ impl TemplateSet {
             }
             let mut code = Vec::new();
             let g = generator.run(l, links, params, &mut code)?;
-            let embed = g.embed.map(|path| File { path, bytes: l.linked().schema.0.mem.to_vec() });
+            let embed = g.embed.map(|path| File { path, bytes: l.linked().file().to_vec() });
             for f in embed.into_iter().chain([File { path: g.path, bytes: code }]) {
                 if files.iter().any(|g| g.path == f.path) {
                     return Err(Error::plain(format!("two packages have the file {}", f.path)));
@@ -402,7 +402,7 @@ impl Implementation for Input<'_> {
             }
             "inline" => {
                 let r = out.alloc::<generator::Inline>()?;
-                let (hash, text) = (out.alloc_str(l.hash)?, out.alloc_str(&base64(l.schema.0.mem))?);
+                let (hash, text) = (out.alloc_str(l.hash)?, out.alloc_str(&base64(l.file()))?);
                 let mut m = out.at(r);
                 m.set_hash(hash);
                 m.set_base64(text);

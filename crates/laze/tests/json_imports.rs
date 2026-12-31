@@ -19,7 +19,7 @@ fn link(decls: &str, name: &str) -> Type<'static> {
 fn round_trip(t: Type<'_>, text: &str) {
     let (mut a, mut out) = (Arena::new(), Vec::new());
     let off = decode(t, text.as_bytes(), &mut a).unwrap();
-    encode(&mut Arena::new(), t, View { mem: a.as_bytes(), off }, &mut out).unwrap();
+    encode(&mut Arena::new(), t, View::new(a.as_bytes(), off), &mut out).unwrap();
     assert_eq!(String::from_utf8(out).unwrap(), text);
 }
 

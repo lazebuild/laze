@@ -39,7 +39,7 @@ struct Frame<'m> {
 
 impl Debug for Value<'_, '_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let mem = self.at.mem;
+        let mem = self.at.mem();
         let (mut ty, mut v) = (self.ty, self.at);
         let mut stack = [Frame { ty, off: 0, ptr: 0, size: 0, i: 0, n: 0, options: 0 }; MAX_DEPTH as usize + 1];
         let mut len = 0;
@@ -48,7 +48,7 @@ impl Debug for Value<'_, '_> {
             let mut options = 0;
             loop {
                 match ty.node().kind() {
-                    Kind::Box => v = View { mem, off: v.u32(0) },
+                    Kind::Box => v = mem.at(v.u32(0)),
                     Kind::Option if v.bool(0) && options <= MAX_DEPTH => {
                         f.write_str("Some(")?;
                         v = v.at(ty.node().payload_offset());
@@ -59,7 +59,7 @@ impl Debug for Value<'_, '_> {
                 ty = ty.child(ty.node().elem_ty());
             }
             let n = ty.node();
-            let mut fr = Frame { ty, off: v.off, ptr: 0, size: 0, i: 0, n: 0, options };
+            let mut fr = Frame { ty, off: v.off(), ptr: 0, size: 0, i: 0, n: 0, options };
             match n.kind() {
                 Kind::Bool => v.bool(0).fmt(f)?,
                 Kind::S8 => v.s8(0).fmt(f)?,
@@ -77,7 +77,7 @@ impl Debug for Value<'_, '_> {
                 Kind::Sink | Kind::Source => unreachable!("a sink or a source has no value"),
                 Kind::List => {
                     f.write_str("[")?;
-                    let (ptr, len) = if n.len() > 0 { (v.off, n.len()) } else { (v.u32(0), v.u32(4)) };
+                    let (ptr, len) = if n.len() > 0 { (v.off(), n.len()) } else { (v.u32(0), v.u32(4)) };
                     (fr.ptr, fr.size, fr.n) = (ptr, ty.at(n.elem_ty()).node().size(), len);
                 }
                 Kind::Map => {
@@ -155,7 +155,7 @@ impl Debug for Value<'_, '_> {
                     len -= 1;
                     continue;
                 }
-                let (i, at) = (fr.i, View { mem, off: fr.off });
+                let (i, at) = (fr.i, mem.at(fr.off));
                 fr.i += 1;
                 match n.kind() {
                     Kind::Map if i % 2 == 1 => f.write_str(": ")?,
@@ -163,11 +163,11 @@ impl Debug for Value<'_, '_> {
                     _ => gap(f, i, len)?,
                 }
                 (ty, v) = match n.kind() {
-                    Kind::List => (fr.ty.at(n.elem_ty()), View { mem, off: fr.ptr.saturating_add(i.saturating_mul(fr.size)) }),
+                    Kind::List => (fr.ty.at(n.elem_ty()), mem.at(fr.ptr.saturating_add(i.saturating_mul(fr.size)))),
                     Kind::Map => {
                         let x = fr.ty.at(n.elem_ty()).node().fields().get(i % 2);
                         let entry = fr.ptr.saturating_add((i / 2).saturating_mul(fr.size));
-                        (fr.ty.at(x.type_()), View { mem, off: entry.saturating_add(x.offset()) })
+                        (fr.ty.at(x.type_()), mem.at(entry.saturating_add(x.offset())))
                     }
                     Kind::Record | Kind::Tuple => {
                         if n.kind() == Kind::Record {

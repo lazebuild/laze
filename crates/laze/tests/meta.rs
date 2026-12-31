@@ -59,7 +59,7 @@ fn files_are_canonical() {
         let c = laze::formats::bundle::Compiled::open(file, &mut laze::view::Arena::new()).unwrap();
         assert_eq!(c.hash().as_str(), hash);
         let mut a = laze::view::Arena::new();
-        laze::formats::bundle::TYPE_COMPILED.copy(View { mem: file, off: laze::RESERVED }, &mut a).unwrap();
+        laze::formats::bundle::TYPE_COMPILED.copy(View::new(file, laze::RESERVED), &mut a).unwrap();
         assert!(a.as_bytes()[8..] == file[8..]);
     }
 }

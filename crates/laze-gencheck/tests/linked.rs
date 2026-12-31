@@ -104,29 +104,29 @@ fn codec_views_validate_copy() {
     let mut a = Arena::new();
     let off = decode(library::TYPE_SHELF, SHELF.as_bytes(), &mut a).unwrap();
     let mut out = Vec::new();
-    encode(&mut Arena::new(), library::TYPE_SHELF, View { mem: a.as_bytes(), off }, &mut out).unwrap();
+    encode(&mut Arena::new(), library::TYPE_SHELF, View::new(a.as_bytes(), off), &mut out).unwrap();
     assert_eq!(String::from_utf8_lossy(&out), SHELF);
 
-    library::TYPE_SHELF.validate(&mut Arena::new(), View { mem: a.as_bytes(), off }).unwrap();
-    let shelf: library::Shelf = view_validate(&mut Arena::new(), View { mem: a.as_bytes(), off }).unwrap();
+    library::TYPE_SHELF.validate(&mut Arena::new(), View::new(a.as_bytes(), off)).unwrap();
+    let shelf: library::Shelf = view_validate(&mut Arena::new(), View::new(a.as_bytes(), off)).unwrap();
     let b: api::Book = shelf.books().get(0);
     assert_eq!((b.title().as_str(), b.format()), ("Dune", api::Format::Paper));
     assert_eq!(shelf.by_isbn().get(9780441013593).unwrap().format(), api::Format::Ebook);
     assert!(shelf.featured().get().is_none());
 
     let mut dst = Arena::new();
-    let moved = library::TYPE_SHELF.copy(View { mem: a.as_bytes(), off }, &mut dst).unwrap();
+    let moved = library::TYPE_SHELF.copy(View::new(a.as_bytes(), off), &mut dst).unwrap();
     let mut again = Vec::new();
-    encode(&mut Arena::new(), library::TYPE_SHELF, View { mem: dst.as_bytes(), off: moved }, &mut again).unwrap();
+    encode(&mut Arena::new(), library::TYPE_SHELF, View::new(dst.as_bytes(), moved), &mut again).unwrap();
     assert_eq!(String::from_utf8(again).unwrap(), SHELF);
 
     let item = r#"{"kind":"book","title":"Dune","tags":[],"format":"paper"}"#;
     a.clear();
     let off = decode(library::TYPE_ITEM, item.as_bytes(), &mut a).unwrap();
-    let v: library::Item = view_validate(&mut Arena::new(), View { mem: a.as_bytes(), off }).unwrap();
+    let v: library::Item = view_validate(&mut Arena::new(), View::new(a.as_bytes(), off)).unwrap();
     assert!(matches!(v.case(), library::ItemCase::Book(b) if b.title().as_str() == "Dune"));
     out.clear();
-    encode(&mut Arena::new(), library::TYPE_ITEM, View { mem: a.as_bytes(), off }, &mut out).unwrap();
+    encode(&mut Arena::new(), library::TYPE_ITEM, View::new(a.as_bytes(), off), &mut out).unwrap();
     assert_eq!(String::from_utf8(out).unwrap(), item);
 }
 
@@ -136,12 +136,12 @@ fn option_of_imported_box() {
     for json in [r#"{"head":{"title":"Ubik","tags":[],"format":"ebook"}}"#, "{}"] {
         a.clear();
         let off = decode(library::TYPE_HOLDER, json.as_bytes(), &mut a).unwrap();
-        let h: library::Holder = view_validate(&mut Arena::new(), View { mem: a.as_bytes(), off }).unwrap();
+        let h: library::Holder = view_validate(&mut Arena::new(), View::new(a.as_bytes(), off)).unwrap();
         let head: Option<api::Book> = h.head().get().map(|b| b.get());
         let want = (json != "{}").then_some(("Ubik", api::Format::Ebook));
         assert_eq!(head.map(|b| (b.title().as_str(), b.format())), want);
         let mut out = Vec::new();
-        encode(&mut Arena::new(), library::TYPE_HOLDER, View { mem: a.as_bytes(), off }, &mut out).unwrap();
+        encode(&mut Arena::new(), library::TYPE_HOLDER, View::new(a.as_bytes(), off), &mut out).unwrap();
         assert_eq!(String::from_utf8(out).unwrap(), json);
     }
     assert_eq!(field(library::TYPE_HOLDER, "head").node().size(), 8);
@@ -159,7 +159,7 @@ fn imported_fixed_lists() {
     }
     let (mut a, mut out) = (Arena::new(), Arena::new());
     let off = decode(library::TYPE_PARCEL, br#"{"dims":[1,2,3],"labels":["box"]}"#, &mut a).unwrap();
-    let parcel = library::Parcel(View { mem: a.as_bytes(), off });
+    let parcel = library::Parcel(View::new(a.as_bytes(), off));
     let host = library::implement_packer(&Packer);
     let client = library::PackerClient::new(&host).unwrap();
     let mut call = Call::new(&mut out);
@@ -256,7 +256,7 @@ fn rules_need_each_linked_schema() {
 
 fn violations(r: &Rules<'static>, mem: &[u8], off: u32) -> Vec<(String, &'static str)> {
     let mut vs = Vec::new();
-    r.check(&mut Arena::new(), View { mem, off }, &mut |v| {
+    r.check(&mut Arena::new(), View::new(mem, off), &mut |v| {
         vs.push((v.to_string(), v.rule()));
         Ok(())
     }, Budget::Untrusted)

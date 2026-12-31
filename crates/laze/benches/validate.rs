@@ -37,13 +37,13 @@ fn main() {
     let shelf_ty = library.get("shelf").unwrap();
     let shelf = shelf(shelf_ty);
     let small = loader::link(br#"{"$schema":"laze:schema","$package":"example:case","p":{"$type":"record","x":"u8"}}"#);
-    let small_doc = small.linked().schema.0.off;
+    let small_doc = small.linked().schema.0.off();
 
     let cases: [(&str, Type<'_>, &[u8], u32); 4] = [
-        ("meta schema", meta::TYPE_SCHEMA, meta::BUNDLE, meta::PACKAGE.linked().schema.0.off),
-        ("layout", layout::TYPE_LAYOUT, layout::BUNDLE, layout::PACKAGE.linked().layout.0.off),
+        ("meta schema", meta::TYPE_SCHEMA, meta::BUNDLE, meta::PACKAGE.linked().schema.0.off()),
+        ("layout", layout::TYPE_LAYOUT, layout::BUNDLE, layout::PACKAGE.linked().layout.0.off()),
         ("linked shelf, 100 books", shelf_ty, shelf.as_bytes(), RESERVED),
-        ("small schema", meta::TYPE_SCHEMA, small.linked().schema.0.mem, small_doc),
+        ("small schema", meta::TYPE_SCHEMA, small.linked().file(), small_doc),
     ];
 
     let mut table = String::from("| value | bytes | ns |\n| --- | ---: | ---: |\n");
@@ -52,8 +52,8 @@ fn main() {
             continue;
         }
         let work = &mut Arena::new();
-        ty.validate(work, View { mem, off }).unwrap();
-        let s = best(|| assert!(ty.validate(work, View { mem: black_box(mem), off }).is_ok()));
+        ty.validate(work, View::new(mem, off)).unwrap();
+        let s = best(|| assert!(ty.validate(work, View::new(black_box(mem), off)).is_ok()));
         let _ = writeln!(table, "| {name} | {} | {s:.0} |", mem.len());
     }
     print!("{table}");

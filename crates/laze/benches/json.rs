@@ -105,7 +105,7 @@ fn run(w: &Workload<'_>, budget: Duration) -> (usize, Stat, Stat, Option<Stat>) 
             let mut a = Arena::new();
             let off = decode_once(c, &mut a);
             out.clear();
-            encode(&mut work, c.ty, View { mem: a.as_bytes(), off }, &mut out).unwrap();
+            encode(&mut work, c.ty, View::new(a.as_bytes(), off), &mut out).unwrap();
             assert!(!canonical || out == c.json, "{}: encodes as {}", w.name, String::from_utf8_lossy(&out));
             (a, off)
         })
@@ -113,7 +113,7 @@ fn run(w: &Workload<'_>, budget: Duration) -> (usize, Stat, Stat, Option<Stat>) 
     let enc = measure(bytes, budget, || {
         for (c, (a, off)) in w.decode.iter().zip(&decoded) {
             out.clear();
-            encode(&mut work, c.ty, View { mem: a.as_bytes(), off: *off }, &mut out).unwrap();
+            encode(&mut work, c.ty, View::new(a.as_bytes(), *off), &mut out).unwrap();
             black_box(&out);
         }
     });

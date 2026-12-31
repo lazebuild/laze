@@ -102,7 +102,7 @@ fn embedded_types_validate_as_resolved() {
     for c in cases(&corpus) {
         let t = schemas[c.root.schema].get(c.root.name).unwrap();
         let mut compare = |buf: &[u8], what: &dyn Fn() -> String| {
-            let want = t.validate(&mut Arena::new(), View { mem: buf, off: c.off }).map(drop);
+            let want = t.validate(&mut Arena::new(), View::new(buf, c.off)).map(drop);
             let got = (c.root.validate)(buf, c.off);
             compared += 1;
             if got != want && failures.len() < 20 {

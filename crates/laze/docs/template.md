@@ -87,7 +87,7 @@ let page = export.func("page").unwrap();
 // Per request: decode the values, then render a func of the export.
 let mut arena = Arena::new();
 let off = laze::json::decode(shop::TYPE_ORDER, body, &mut arena)?;
-let order = view::View { mem: arena.as_bytes(), off };
+let order = view::View::new(arena.as_bytes(), off);
 let mut html = Vec::new(); // the output, appended as it comes
 let mut reports = |v: view::View<'_>| -> Result<(), Refused> {
     eprintln!("{}", Report(v)); // a URL hole's value was replaced
@@ -146,7 +146,7 @@ sets needs no feature `compile`. One that compiles them itself calls these:
 - Calls of host code cost what docs/cel.md says, from the render's steps and bytes. Calls of
   defines cost only the work they do. Only define calls count toward `Limits::depth`, the func a
   render starts at among them.
-- `Arg::Value(View { mem, off })` is a value read in place. Every render validates its bytes first,
+- `Arg::Value(View::new(mem, off))` is a value read in place. Every render validates its bytes first,
   whatever its `Budget`, each time it is given. Each time, the bytes it spans, from its lowest
   region to the end of its highest, count toward the bytes limit. `laze::json::decode_pointer` gives the
   JSON Pointer of a decode error.

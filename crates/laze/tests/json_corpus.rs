@@ -28,7 +28,7 @@ fn str_of<'a>(v: &'a Value, key: &str) -> &'a str {
 fn decode_schema(doc: &[u8]) -> Result<(Arena, u32), laze::json::Error> {
     let mut a = Arena::new();
     let off = decode(meta::TYPE_SCHEMA, doc, &mut a)?;
-    validate::<meta::Schema>(&mut Arena::new(), View { mem: a.as_bytes(), off }).unwrap_or_else(|e| panic!("{e:?}"));
+    validate::<meta::Schema>(&mut Arena::new(), View::new(a.as_bytes(), off)).unwrap_or_else(|e| panic!("{e:?}"));
     Ok((a, off))
 }
 
@@ -67,7 +67,7 @@ fn values_round_trip() {
         let off = c.get("root").and_then(Value::as_u64).unwrap() as u32;
 
         let mut first = Vec::new();
-        if let Err(e) = encode(&mut Arena::new(), ty, View { mem: &buf, off }, &mut first) {
+        if let Err(e) = encode(&mut Arena::new(), ty, View::new(&buf, off), &mut first) {
             assert_eq!(e.code, Code::Unrepresentable, "case {i}: {e}");
             refused.push(e.code.name());
             continue;
@@ -75,9 +75,9 @@ fn values_round_trip() {
         let mut a = Arena::new();
         let text = String::from_utf8(first.clone()).unwrap();
         let got = decode(ty, &first, &mut a).unwrap_or_else(|e| panic!("case {i}: {e}: {text}"));
-        t.validate(&mut Arena::new(), View { mem: a.as_bytes(), off: got }).unwrap_or_else(|e| panic!("case {i}: {e}: {text}"));
+        t.validate(&mut Arena::new(), View::new(a.as_bytes(), got)).unwrap_or_else(|e| panic!("case {i}: {e}: {text}"));
         let mut second = Vec::new();
-        encode(&mut Arena::new(), ty, View { mem: a.as_bytes(), off: got }, &mut second).unwrap();
+        encode(&mut Arena::new(), ty, View::new(a.as_bytes(), got), &mut second).unwrap();
         assert_eq!(text, String::from_utf8(second).unwrap(), "case {i}");
         checked += 1;
     }
@@ -88,16 +88,16 @@ fn values_round_trip() {
 #[test]
 fn meta_decodes_itself() {
     let (a, off) = decode_schema(SCHEMA_JSON.as_bytes()).unwrap();
-    let s: meta::Schema = validate(&mut Arena::new(), View { mem: a.as_bytes(), off }).unwrap();
+    let s: meta::Schema = validate(&mut Arena::new(), View::new(a.as_bytes(), off)).unwrap();
     assert_eq!((s.schema().as_str(), s.package().as_str()), ("laze:schema", "laze:schema"));
     let Value::Object(members) = tree::parse(SCHEMA_JSON.as_bytes()).unwrap() else { panic!() };
     assert_eq!(s.declarations().len() as usize, members.iter().filter(|(k, _)| !k.starts_with('$')).count());
 
     let mut first = Vec::new();
-    encode(&mut Arena::new(), meta::TYPE_SCHEMA, View { mem: a.as_bytes(), off }, &mut first).unwrap();
+    encode(&mut Arena::new(), meta::TYPE_SCHEMA, View::new(a.as_bytes(), off), &mut first).unwrap();
     let (b, off) = decode_schema(&first).unwrap();
     let mut second = Vec::new();
-    encode(&mut Arena::new(), meta::TYPE_SCHEMA, View { mem: b.as_bytes(), off }, &mut second).unwrap();
+    encode(&mut Arena::new(), meta::TYPE_SCHEMA, View::new(b.as_bytes(), off), &mut second).unwrap();
     assert_eq!(String::from_utf8(first).unwrap(), String::from_utf8(second).unwrap());
 }
 
@@ -113,7 +113,7 @@ fn parse_corpus_decodes() {
         let r = decode_schema(&doc);
         if c.get("ok").and_then(Value::as_bool).unwrap() {
             let (a, off) = r.unwrap_or_else(|e| panic!("case {i}: {e}: {}", String::from_utf8_lossy(&doc)));
-            let d: meta::Schema = validate(&mut Arena::new(), View { mem: a.as_bytes(), off }).unwrap();
+            let d: meta::Schema = validate(&mut Arena::new(), View::new(a.as_bytes(), off)).unwrap();
             let got: Vec<&str> = d.declarations().into_iter().map(|e| e.key().as_str()).collect();
             let l = common::loader::link(&doc);
             for e in l.linked().schema.declarations() {
@@ -136,7 +136,7 @@ fn parse_corpus_decodes() {
 fn meta_tables_shared() {
     let (a, off) = decode_schema(SCHEMA_JSON.as_bytes()).unwrap();
     let mut want = Vec::new();
-    encode(&mut Arena::new(), meta::TYPE_SCHEMA, View { mem: a.as_bytes(), off }, &mut want).unwrap();
+    encode(&mut Arena::new(), meta::TYPE_SCHEMA, View::new(a.as_bytes(), off), &mut want).unwrap();
     std::thread::scope(|s| {
         for _ in 0..8 {
             s.spawn(|| {
@@ -144,7 +144,7 @@ fn meta_tables_shared() {
                 for _ in 0..20 {
                     let (a, off) = decode_schema(SCHEMA_JSON.as_bytes()).unwrap();
                     out.clear();
-                    encode(&mut Arena::new(), meta::TYPE_SCHEMA, View { mem: a.as_bytes(), off }, &mut out).unwrap();
+                    encode(&mut Arena::new(), meta::TYPE_SCHEMA, View::new(a.as_bytes(), off), &mut out).unwrap();
                     assert_eq!(out, want);
                 }
             });

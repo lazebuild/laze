@@ -43,7 +43,7 @@ fn run(c: &Value) -> Outcome {
     let docs = documents(c, "imports");
     let l = leak(text, &docs[1..]).map_err(parts)?;
     l.check().unwrap_or_else(|e| panic!("check: {e}"));
-    Ok(l.linked().schema.0.mem.iter().map(|b| format!("{b:02x}")).collect())
+    Ok(l.linked().file().iter().map(|b| format!("{b:02x}")).collect())
 }
 
 /// Compiles the document of the case against a build of the packages that it uses.

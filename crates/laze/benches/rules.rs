@@ -17,7 +17,7 @@ use timing::best;
 
 fn rules_only(r: &Rules<'_>, work: &mut Arena, mem: &[u8], off: u32, n: u64) -> usize {
     let mut count = 0;
-    r.violations(work, View { mem, off }, n, &mut |_| {
+    r.violations(work, View::new(mem, off), n, &mut |_| {
         count += 1;
         Ok(())
     }, Budget::Untrusted)
@@ -27,7 +27,7 @@ fn rules_only(r: &Rules<'_>, work: &mut Arena, mem: &[u8], off: u32, n: u64) -> 
 
 pub(crate) fn validate_rules(r: &Rules<'_>, work: &mut Arena, mem: &[u8], off: u32) -> usize {
     let mut count = 0;
-    r.check(work, View { mem, off }, &mut |_| {
+    r.check(work, View::new(mem, off), &mut |_| {
         count += 1;
         Ok(())
     }, Budget::Untrusted)
@@ -36,7 +36,7 @@ pub(crate) fn validate_rules(r: &Rules<'_>, work: &mut Arena, mem: &[u8], off: u
 }
 
 fn steps(r: &Rules<'_>, work: &mut Arena, mem: &[u8], off: u32, n: u64) -> u64 {
-    r.violations(work, View { mem, off }, n, &mut |_| Ok(()), Budget::Untrusted).unwrap().steps
+    r.violations(work, View::new(mem, off), n, &mut |_| Ok(()), Budget::Untrusted).unwrap().steps
 }
 
 const TYPES: &str = r#"{
@@ -197,7 +197,7 @@ fn main() {
         let mut a = Arena::new();
         let off = decode(w.ty, w.json.as_bytes(), &mut a).unwrap_or_else(|e| panic!("{e}"));
         let mem = a.as_bytes();
-        let n = w.ty.validate(&mut Arena::new(), View { mem, off }).unwrap();
+        let n = w.ty.validate(&mut Arena::new(), View::new(mem, off)).unwrap();
         let r = Rules::new(w.ty).unwrap();
         let mut work = Arena::new();
         assert_eq!(rules_only(&r, &mut work, mem, off, n), w.violations, "{}", w.name);

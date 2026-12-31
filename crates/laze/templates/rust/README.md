@@ -32,7 +32,7 @@ links the set to, and `<Interface>Client` calls an export, since a `laze::templa
 - `PACKAGE`, a `const laze::Package<'static>`: the schema, the last of `SCHEMAS`.
 - Per declared type `t`, `TYPE_T` (`TYPE_GIVEN_NAME` for `givenName`), a
   `const laze::Type<'static>`. It is the `Type` that `laze::json::decode(TYPE_BOOK, text, arena)`,
-  `TYPE_BOOK.validate(work, View { mem, off })` and `laze::values::Rules::new(TYPE_BOOK)` take.
+  `TYPE_BOOK.validate(work, View::new(mem, off))` and `laze::values::Rules::new(TYPE_BOOK)` take.
   `Rules::new` fails with a `LoadError` if `laze gen` wrote a file it needs with a program of
   another version. Declared names are camelCase, so these never collide.
 - Per import, `use <location> as <alias>;`, with `<location>` from `laze gen`'s `-L name=location`, or `super::<name>` for a package the run writes,
@@ -111,7 +111,7 @@ links the set to, and `<Interface>Client` calls an export, since a `laze::templa
   writes the core imports and `static IMPORT_X: laze::wasm::guest::Import`, an `Implementation`
   that an `XClient` calls. The macro names the views by `$crate`, so they must be at the root of
   their crate, and the guest depends on `laze` with the feature `guest`.
-- `Arena::validate::<T>(off, work)` and `laze::view::validate::<T>(work, View { mem, off })` check the
+- `Arena::validate::<T>(off, work)` and `laze::view::validate::<T>(work, View::new(mem, off))` check the
   bytes of a generated view's `T::TYPE`, returning a `Ref` or the view. Other types validate through
   their `TYPE_T`. `work` is the work `laze::view::Arena` the check marks bytes in, which the caller
   keeps for the next call.

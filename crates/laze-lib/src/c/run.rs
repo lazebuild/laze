@@ -164,7 +164,7 @@ unsafe extern "C" fn write_sink(ctx: *mut c_void, ptr: *const u8, len: usize) ->
 /// A `laze_put` whose `ctx` is a `&mut dyn Values`.
 unsafe extern "C" fn put_values(ctx: *mut c_void, memory: LazeBytes, off: u32) -> bool {
     let values = unsafe { &mut *ctx.cast::<&mut dyn Values>() };
-    values.put(View { mem: unsafe { memory.get() }, off }).is_ok()
+    values.put(View::new(unsafe { memory.get() }, off)).is_ok()
 }
 
 /// A `laze_read` whose `ctx` is a `&mut dyn Source`.
@@ -192,7 +192,7 @@ impl Implementation for Host {
                 Arg::Scalar(bits) => LazeArg { bits: *bits, ..LazeArg::ZERO },
                 Arg::Text(s) => LazeArg { kind: LAZE_STRING, bytes: LazeBytes::of(s.as_bytes()), ..LazeArg::ZERO },
                 Arg::Bytes(b) => LazeArg { kind: LAZE_LIST_U8, bytes: LazeBytes::of(b), ..LazeArg::ZERO },
-                Arg::Value(v) => LazeArg { kind: LAZE_VALUE, offset: v.off, bytes: LazeBytes::of(v.mem), ..LazeArg::ZERO },
+                Arg::Value(v) => LazeArg { kind: LAZE_VALUE, offset: v.off(), bytes: LazeBytes::of(v.mem().bytes()), ..LazeArg::ZERO },
                 Arg::Sink(s) => LazeArg { kind: LAZE_SINK, write: Some(write_sink), ctx: ptr::from_mut(s).cast(), ..LazeArg::ZERO },
                 Arg::Values(s) => LazeArg { kind: LAZE_VALUES, put: Some(put_values), ctx: ptr::from_mut(s).cast(), ..LazeArg::ZERO },
                 Arg::Source(s) => LazeArg { kind: LAZE_SOURCE, read: Some(read_source), ctx: ptr::from_mut(s).cast(), ..LazeArg::ZERO },
@@ -265,7 +265,7 @@ unsafe fn with_args<T>(args: *mut LazeArg, n: usize, f: impl FnOnce(&mut [Arg<'_
                     ""
                 })),
                 LAZE_LIST_U8 => Arg::Bytes(bytes()),
-                LAZE_VALUE => Arg::Value(View { mem: bytes(), off: a.offset }),
+                LAZE_VALUE => Arg::Value(View::new(bytes(), a.offset)),
                 kind => {
                     wrong = Some(format!("argument {} is of kind {kind} without its callback", j + 1));
                     Arg::Scalar(0)

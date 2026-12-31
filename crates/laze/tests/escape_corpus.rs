@@ -267,7 +267,7 @@ fn render(shop: &str, g: &Group) -> Vec<(String, bool)> {
             });
             let made = made.map(|r| arena.get(r).as_str());
             let arg = match (decl.zip(off), made, x) {
-                (Some((_, off)), ..) => Arg::Value(View { mem: arena.as_bytes(), off }),
+                (Some((_, off)), ..) => Arg::Value(View::new(arena.as_bytes(), off)),
                 (None, None, Value::String(s)) => Arg::Text(s),
                 (None, Some(m), _) if g.ty == "html.url" => Arg::Text(m),
                 (None, Some(m), _) => Arg::Text(m),

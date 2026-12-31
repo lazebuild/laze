@@ -362,7 +362,7 @@ impl State {
         self.free(ptr, len)?;
         lifted?;
         if t.arg_kind() == ArgKind::Value
-            && let Err(e) = t.validate(&mut self.work, View { mem: out.as_bytes(), off: RESERVED })
+            && let Err(e) = t.validate(&mut self.work, View::new(out.as_bytes(), RESERVED))
         {
             return Err(broke(&mut self.broken, format!("the result is not valid: {e}")));
         }
@@ -422,12 +422,12 @@ fn put(values: &mut dyn Values, ty: Type<'_>, bytes: &mut Vec<u8>, work: &mut Ar
         }
         let Some(value) = bytes.get_mut(at..at + len as usize) else { break };
         value[..4].fill(0);
-        match wasm::validate_contained(ty, work, View { mem: value, off: RESERVED }) {
+        match wasm::validate_contained(ty, work, View::new(value, RESERVED)) {
             Ok(true) => {}
             Ok(false) => return Err("a value that is not contained".into()),
             Err(e) => return Err(format!("a value that is not valid: {e}")),
         }
-        if values.put(View { mem: value, off: RESERVED }).is_err() {
+        if values.put(View::new(value, RESERVED)).is_err() {
             bytes.clear();
             return Ok(Err(Refused));
         }

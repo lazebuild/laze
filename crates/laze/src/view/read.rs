@@ -2,37 +2,113 @@ use core::marker::PhantomData;
 
 use super::{Family, KeyKind, KeyRef};
 
+/// Bytes of an arena to read values in, from an offset on.
+///
+/// A file, and a value that was sent, are the bytes from offset 0. A func that runs in the arena of
+/// its caller has those from where its own values start. The offsets of both count from the start of
+/// the arena, so a pointer means the same in each.
+#[derive(Clone, Copy)]
+pub struct Mem<'a> {
+    bytes: &'a [u8],
+    base: u32,
+}
+
+impl<'a> Mem<'a> {
+    /// The bytes of an arena from offset 0, at most `u32::MAX` of them.
+    #[inline]
+    pub const fn new(bytes: &'a [u8]) -> Self {
+        Mem { bytes, base: 0 }
+    }
+
+    /// The offset of the first byte.
+    #[inline]
+    pub fn base(self) -> u32 {
+        self.base
+    }
+
+    /// The bytes, from [`Mem::base`] on.
+    #[inline]
+    pub const fn bytes(self) -> &'a [u8] {
+        self.bytes
+    }
+
+    /// The position at the offset `off`.
+    #[inline(always)]
+    pub fn at(self, off: u32) -> View<'a> {
+        View { bytes: self.bytes, base: self.base, at: off.wrapping_sub(self.base) }
+    }
+
+    /// The bytes from the offset `off` on. Panics if there are none.
+    #[inline(always)]
+    pub(crate) fn from(self, off: u32) -> &'a [u8] {
+        &self.bytes[off.wrapping_sub(self.base) as usize..]
+    }
+
+    /// The `len` bytes at the offset `ptr`. Panics if they are not all here.
+    #[inline(always)]
+    pub fn region(self, ptr: u32, len: u32) -> &'a [u8] {
+        // An empty region is at an offset that may be before the base.
+        if len == 0 {
+            return &[];
+        }
+        &self.bytes[ptr.wrapping_sub(self.base) as usize..][..len as usize]
+    }
+}
+
 /// A position in an arena to read from.
 #[derive(Clone, Copy)]
 pub struct View<'a> {
-    /// The bytes of the arena, at most `u32::MAX` of them.
-    pub mem: &'a [u8],
-    /// The offset in `mem`.
-    pub off: u32,
+    bytes: &'a [u8],
+    base: u32,
+    /// The index in `bytes`. That of an offset before the base wraps, so it is past the end.
+    at: u32,
 }
 
 impl<'a> View<'a> {
-    /// The position `n` bytes on, or `u32::MAX` if that is less. No arena holds a byte there, so a
-    /// read panics.
+    /// The position at the offset `off` in the bytes of an arena from offset 0.
+    #[inline]
+    pub const fn new(bytes: &'a [u8], off: u32) -> Self {
+        View { bytes, base: 0, at: off }
+    }
+
+    /// The bytes that this is a position in.
+    #[inline(always)]
+    pub const fn mem(self) -> Mem<'a> {
+        Mem { bytes: self.bytes, base: self.base }
+    }
+
+    /// The offset in the arena.
+    #[inline]
+    pub fn off(self) -> u32 {
+        self.at.wrapping_add(self.base)
+    }
+
+    /// The position `n` bytes on, or one past the end of any arena. A read there panics.
     #[inline]
     pub fn at(self, n: u32) -> Self {
-        View { mem: self.mem, off: self.off.saturating_add(n) }
+        View { at: self.at.saturating_add(n), ..self }
     }
 
     #[inline(always)]
     fn index(self, n: u32) -> usize {
-        (self.off as usize).saturating_add(n as usize)
+        (self.at as usize).saturating_add(n as usize)
     }
 
     #[inline(always)]
     fn array<const N: usize>(self, n: u32) -> [u8; N] {
-        self.mem[self.index(n)..][..N].try_into().unwrap()
+        self.bytes[self.index(n)..][..N].try_into().unwrap()
+    }
+
+    /// The bytes of the string or the list of `u8` here.
+    #[inline(always)]
+    fn text(self) -> &'a [u8] {
+        self.mem().region(self.u32(0), self.u32(4))
     }
 
     /// The `u8` at byte `n`. Every read panics past the end of the arena.
     #[inline]
     pub fn u8(self, n: u32) -> u8 {
-        self.mem[self.index(n)]
+        self.bytes[self.index(n)]
     }
 
     /// The little-endian `u16` at byte `n`.
@@ -192,8 +268,7 @@ impl<'a> Str<'a> {
     /// The string's bytes, borrowed from the arena.
     #[inline]
     pub fn bytes(self) -> &'a [u8] {
-        let ptr = self.0.u32(0) as usize;
-        &self.0.mem[ptr..][..self.0.u32(4) as usize]
+        self.0.text()
     }
 }
 
@@ -205,8 +280,7 @@ impl<'a> List<'a, u8> {
     /// The list's bytes, borrowed from the arena.
     #[inline]
     pub fn bytes(self) -> &'a [u8] {
-        let ptr = self.0.u32(0) as usize;
-        &self.0.mem[ptr..][..self.0.u32(4) as usize]
+        self.0.text()
     }
 }
 
@@ -239,8 +313,7 @@ impl<'a, T: Elem<'a>> List<'a, T> {
     #[inline]
     pub fn get(self, i: u32) -> T {
         assert!(i < self.len(), "list index out of range");
-        let off = self.0.u32(0) as u64 + i as u64 * T::SIZE as u64;
-        T::of(View { mem: self.0.mem, off: off.min(u32::MAX as u64) as u32 })
+        T::of(self.0.mem().at(self.0.u32(0)).at(i.saturating_mul(T::SIZE)))
     }
 
     /// The elements, in order.
@@ -257,7 +330,7 @@ impl<'a, const N: u32> FixedList<'a, u8, N> {
     /// The list's `N` bytes, borrowed from the arena.
     #[inline]
     pub fn bytes(self) -> &'a [u8] {
-        &self.0.mem[self.0.off as usize..][..N as usize]
+        self.0.mem().region(self.0.off(), N)
     }
 }
 
@@ -319,7 +392,7 @@ impl<'a, T: Elem<'a>> Boxed<'a, T> {
     /// The value that the box points to.
     #[inline]
     pub fn get(self) -> T {
-        T::of(View { mem: self.0.mem, off: self.0.u32(0) })
+        T::of(self.0.mem().at(self.0.u32(0)))
     }
 }
 
@@ -460,7 +533,7 @@ impl<'a, K: Key<'a>, V: Elem<'a>> Map<'a, K, V> {
 
     /// The index of the entry of `key`, or as an error the index where it would go.
     pub fn find(self, key: K::Arg<'_>) -> Result<u32, u32> {
-        K::KIND.search(self.0.mem, self.0.u32(0), Pair::<K, V>::SIZE, self.len(), key.into())
+        K::KIND.search(self.0.mem(), self.0.u32(0), Pair::<K, V>::SIZE, self.len(), key.into())
     }
 }
 
@@ -530,7 +603,7 @@ impl<'a, T: Elem<'a>> IntoIterator for List<'a, T> {
     type IntoIter = Iter<'a, T>;
 
     fn into_iter(self) -> Iter<'a, T> {
-        Iter::new(self.0.mem, self.0.u32(0), self.len())
+        Iter { next: self.0.mem().at(self.0.u32(0)), left: self.len(), elem: PhantomData }
     }
 }
 
@@ -539,25 +612,15 @@ impl<'a, T: Elem<'a>, const N: u32> IntoIterator for FixedList<'a, T, N> {
     type IntoIter = Iter<'a, T>;
 
     fn into_iter(self) -> Iter<'a, T> {
-        Iter::new(self.0.mem, self.0.off, N)
+        Iter { next: self.0, left: N, elem: PhantomData }
     }
 }
 
 /// The elements of a list, in order.
 pub struct Iter<'a, T> {
-    mem: &'a [u8],
-    next: u32,
+    next: View<'a>,
     left: u32,
-    _t: PhantomData<T>,
-}
-
-impl<'a, T: Elem<'a>> Iter<'a, T> {
-    #[inline]
-    fn new(mem: &'a [u8], first: u32, len: u32) -> Self {
-        let end = first as u64 + len as u64 * T::SIZE as u64;
-        assert!(end <= u32::MAX as u64, "list ends past the arena");
-        Iter { mem, next: first, left: len, _t: PhantomData }
-    }
+    elem: PhantomData<T>,
 }
 
 impl<'a, T: Elem<'a>> Iterator for Iter<'a, T> {
@@ -568,8 +631,8 @@ impl<'a, T: Elem<'a>> Iterator for Iter<'a, T> {
         if self.left == 0 {
             return None;
         }
-        let v = T::of(View { mem: self.mem, off: self.next });
-        self.next += T::SIZE;
+        let v = T::of(self.next);
+        self.next = self.next.at(T::SIZE);
         self.left -= 1;
         Some(v)
     }
@@ -629,14 +692,14 @@ mod tests {
         mem[..8].copy_from_slice(&[0xfc, 0xff, 0xff, 0xff, 2, 0, 0, 0]);
         mem[8..16].copy_from_slice(&[16, 0, 0, 0, 0xff, 0xff, 0xff, 0xff]);
         mem[16..].copy_from_slice(&7u64.to_le_bytes());
-        let strs = List::<Str>::of(View { mem: &mem, off: 0 });
-        let list = List::<u64>::of(View { mem: &mem, off: 8 });
+        let strs = List::<Str>::of(View::new(&mem, 0));
+        let list = List::<u64>::of(View::new(&mem, 8));
         assert_eq!(list.get(0), 7);
-        let end = View { mem: &mem, off: u32::MAX - 3 };
+        let end = View::new(&mem, u32::MAX - 3);
         assert!(catch_unwind(|| list.get(1 << 29)).is_err());
         assert!(catch_unwind(|| strs.iter().nth(1).map(Str::len)).is_err());
         assert!(catch_unwind(|| end.u32(8)).is_err());
         assert!(catch_unwind(|| end.u8(8)).is_err());
-        assert_eq!(end.at(8).off, u32::MAX);
+        assert_eq!(end.at(8).off(), u32::MAX);
     }
 }

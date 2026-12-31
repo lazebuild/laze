@@ -6,6 +6,7 @@ use super::render::validated;
 use super::{kind, Bundles, Frame, Machine, Run, Slot, Stop, MAX_COMPARE_DEPTH};
 use crate::formats::layout::NodeKind as Kind;
 use crate::formats::program::{Builtin, Error};
+use crate::view::View;
 use crate::Spent;
 use alloc::{format, string::String};
 use core::cmp::Ordering;
@@ -92,8 +93,8 @@ impl Machine<'_> {
         if k == Kind::Flags || !k.is_scalar() && !k.is_text() {
             let (grown, layout) = above.finish();
             self.memory.adopt(grown, layout);
-            self.memory.share(run.args.last().expect("the render's results").len() + mem.len())?;
-            return match validated(d.validate_in(mem, crate::RESERVED, self.memory.claims()))? {
+            self.memory.share(run.args.last().expect("the render's results").bytes().len() + mem.len())?;
+            return match validated(d.validate_in(View::new(mem, crate::RESERVED), self.memory.claims()))? {
                 Ok(valid) => Ok(Answer::Memory(valid)),
                 Err(e) => Err(invalid((func, offset), e)),
             };
@@ -174,7 +175,7 @@ impl Machine<'_> {
                 match s.tag() {
                     kind::STR => self.counters.read_bytes(s.a as u64)?,
                     kind::OBJECT => {
-                        let (_, span) = run.bundles.schemas.type_of(s.a).measure(run.mem(s.mem()), s.b as u32);
+                        let (_, span) = run.bundles.schemas.type_of(s.a).measure(run.mem(s.mem()).at(s.b as u32));
                         self.counters.read_bytes(span)?;
                     }
                     _ if width(s) > 0 => {

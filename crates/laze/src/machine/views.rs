@@ -168,14 +168,14 @@ impl<'v> ListRef<'v> {
 
 fn in_memory<'v>(at: At<'v>, s: Slot, k: u8, t: Type<'_>) -> Option<View<'v>> {
     let b = at.run.bundles;
-    (s.kind == k && (s.b >> 32) as u32 == b.deref(b.schemas.id(t))).then(|| View { mem: at.run.mem(s.mem()), off: start(&at.run, s) })
+    (s.kind == k && (s.b >> 32) as u32 == b.deref(b.schemas.id(t))).then(|| at.run.mem(s.mem()).at(start(&at.run, s)))
 }
 
 fn value_in_memory<'v>(at: At<'v>, s: Slot, k: u8, t: Type<'_>) -> Option<View<'v>> {
     let t = t.deref();
     let n = t.node();
     let fits = (n.len() > 0) == (s.mark & HEADER == 0) && (n.len() == 0 || n.len() == s.a);
-    in_memory(at, s, k, t.at(n.elem_ty())).filter(|_| fits).map(|v| View { off: s.b as u32, ..v })
+    in_memory(at, s, k, t.at(n.elem_ty())).filter(|_| fits).map(|v| v.mem().at(s.b as u32))
 }
 
 impl fmt::Debug for ListRef<'_> {
@@ -260,7 +260,7 @@ impl<'v> ObjectRef<'v> {
 
     /// The view that a generated type reads.
     pub fn view(&self) -> View<'v> {
-        View { mem: self.at.run.mem(self.s.mem()), off: self.s.b as u32 }
+        self.at.run.mem(self.s.mem()).at(self.s.b as u32)
     }
 }
 

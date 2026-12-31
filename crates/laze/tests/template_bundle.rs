@@ -78,7 +78,7 @@ fn load_refuses_an_old_schema() {
     let at = u32::from_le_bytes(old[28..32].try_into().unwrap()) as usize;
     old[40..].fill(0xff);
     old[at..at + 4].copy_from_slice(&3u32.to_le_bytes());
-    let program = laze::formats::program::Program(laze::view::View { mem: &old, off: at as u32 });
+    let program = laze::formats::program::Program(laze::view::View::new(&old, at as u32));
     let l = [Linked { program, hash: "sha256:00", ..Linked::embed(laze::formats::program::BUNDLE, laze::formats::program::SCHEMA_HASH, &[]) }];
     let l = Package::new(&l, 0);
     let want = format!("the program of sha256:00 is of version 3, and this runtime reads version {v}: run laze gen on its schema again, with a laze that writes version {v}");

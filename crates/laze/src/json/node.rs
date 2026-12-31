@@ -22,7 +22,7 @@ fn text<'m>(mem: &'m [u8], s: Str<'m>) -> &'m [u8] {
 
 #[inline(always)]
 fn fixed<'m, T: Elem<'m>>(mem: &'m [u8], off: u32) -> T {
-    T::of(View { mem: &mem[off as usize..][..T::SIZE as usize], off: 0 })
+    T::of(View::new(&mem[off as usize..][..T::SIZE as usize], 0))
 }
 
 #[inline(always)]

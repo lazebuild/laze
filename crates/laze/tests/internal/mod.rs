@@ -14,7 +14,7 @@ use crate::formats::layout::{NodeBaseCase, NodeKind, NodeShapeCase};
 use crate::formats::meta::TypeCase;
 use crate::formats::program::Program;
 use crate::machine::{Bound, Bundles, Machine, Run, Slot, Stop, REGIONS};
-use crate::view::{Arena, View};
+use crate::view::{Arena, Mem, View};
 use crate::{Limits, Package, Spent, Type};
 
 pub struct TNode {
@@ -270,7 +270,7 @@ impl Harness {
     pub fn run(&self, code: &[u8], this: Option<(Type<'_>, u32)>, mem: &[u8]) -> (Result<Slot, Stop>, Spent) {
         let program = program_of(code);
         let bound = Bound::new(&self.bundles, program, None, Vec::new());
-        let run = Run { bundles: &self.bundles, program, bound: &bound, mem, args: &[], values: &[], bounds: &[] };
+        let run = Run { bundles: &self.bundles, program, bound: &bound, mem: Mem::new(mem), args: &[], values: &[], bounds: &[] };
         let mut work = Arena::new();
         let mut m = Machine::new(&mut work);
         let limits = Limits { steps: u64::MAX, bytes: Limits::MAX_BYTES, output: 0, depth: 0 };
@@ -284,5 +284,5 @@ impl Harness {
 }
 
 pub fn program_of(code: &[u8]) -> Program<'_> {
-    Program(View { mem: code, off: crate::RESERVED })
+    Program(View::new(code, crate::RESERVED))
 }
