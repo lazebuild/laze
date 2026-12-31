@@ -24,14 +24,14 @@ has one, and whether its result is in `memory`.
 
 ## guests.json
 
-A host against small guests, each a WAT module. The interface `interface` of the schema is the one
-that the host takes from the guest and calls. A case may name another with an `interface` of its
-own.
+A host against small guests. The interface `interface` of the schema is the one that the host takes
+from the guest and calls. A case may name another with an `interface` of its own.
 
-A case gives `wat`, and `info`, the guest's link info, if it has one. Each entry of `info` is a
-`funcInfo`, whose `hash` is the name of the member of `interface` whose func hash it is, or `zero`
-for 32 zero bytes. A host makes the bytes of the list as those of an argument (`spec/abi.md`
-Values), and adds to the module, before its last `)`:
+A case gives `wasm`, the guest's module in hex, which a host instantiates. `wat` is the text that the
+module is compiled from, and `info` is the guest's link info, if it has one. Each entry of `info` is
+a `funcInfo`, whose `hash` is the name of the member of `interface` whose func hash it is, or `zero`
+for 32 zero bytes. The bytes of the list are those of an argument (`spec/abi.md` Values), and the
+module has them as if `wat` had, before its last `)`:
 
 ```wat
   (func (export "laze:guest/info#funcs") (result i32) (i32.const 4088))
