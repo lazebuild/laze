@@ -196,12 +196,12 @@ checked value writes (`json.md`). The root is `""`. Each value inside another ad
 
 ## Cost
 
-A schema's rules compile to a program (`program.json`) that the schema's `.laze` file holds, so
-every implementation runs the same instructions. A check counts its work in steps, and takes them
-from its arena. `program.md` Cost gives the charges. An instruction costs 1 step, and more if it
-reads or builds long strings, visits the elements of a list or a map, or matches a pattern. The code
-that runs each rule, and that reaches the values inside a value, is in the program too (`program.md`
-Checks) and costs no steps of its own.
+A check validates its value first, and pays for that (`interface.md` Steps). Then it runs the rules.
+They compile to a program (`program.json`) that the schema's `.laze` file holds, so every
+implementation runs the same instructions, for the charges that `program.md` Cost gives. An
+instruction costs 1 step, and more if it reads or builds long strings, visits the elements of a list
+or a map, or matches a pattern. The code that runs each rule, and that reaches the values inside a
+value, is in the program too (`program.md` Checks) and costs no steps of its own.
 
 A violation costs 1 step per 8 bytes of its path, rounded up. The bytes are counted before `~` and
 `/` are escaped: 1 for the `/` of each step that adds a token, and the UTF-8 bytes of the token,

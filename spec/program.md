@@ -220,10 +220,10 @@ A run counts its work in steps, by these charges:
 - **R3**: an instruction that visits the elements, entries or field pairs of a value costs 1 step
   for each, at the visit. It costs 1 step for each element, entry or part that it builds at once.
   These instructions are equality of lists, maps and objects, `in` of a list, list `+`, `split`,
-  `join`, `mapSeal` and the walks of host calls.
+  `join`, `mapSeal`, and a host call that builds an argument (Host calls).
 - **Reads**: a read from memory costs 1 step per box and option that it follows (Reading from
   memory), at the point where the instruction reads. An instruction that visits elements reads each
-  one after the visit's step, and so do a JSON hole and the walk of a host call's arguments. List
+  one after the visit's step, and so do a JSON hole and a host call that builds an argument. List
   `+` reads its elements once its steps are paid. `join` reads each element once, after the steps
   for all of them.
 - **matches** costs (n + 1) x p steps after R1 for a subject of n bytes and a regex of p
@@ -434,41 +434,51 @@ that is linear in the bytes of their operands in the worst case, such as Two-Way
 `callHost` calls a function that the embedder declares, such as a template's host functions. A rule
 calls none.
 
-A value in memory that passes whole, as an argument or as a result, is validated and may be copied.
-It **pays for its bytes**: 1 step for each byte of its regions (`layout.md` Validation), and 1 step
-per 1,024 bytes that they span, rounded up, as one charge. They span the bytes from the start of the
-lowest region of a byte or more to the end of the highest, without the free bytes of the arena. The
-first part bounds the walk of the values in it, and the second the marks of the validation.
-
 1. The arguments are on the stack, evaluated left to right. An error argument is the result, and the
    host is not called.
 2. The checker made sure that each argument is assignable to the type of its param (`rules.md`
    Types), so the call does not check types. A list or map in memory has the type that its schema
    gives it, however many boxes its elements are in and whether or not it is empty.
-3. A walk of the arguments, in order, charges for them. It visits each value before the values in
-   it, elements in order and a key before its value. A value costs 1 step. Then a string pays R2, and
-   an object pays for its bytes.
+3. Each argument, in order, pays 1 step. These pass in place, for no more than that:
 
-   A list or map in memory passes as it is if its elements are of the type of the param's elements.
-   After its 1 step it pays for its bytes, those of its elements and of the regions they lead to, and
-   the walk does not enter it. The walk enters every other list and map, in memory or built, because
-   each of its elements is converted.
+   - a scalar, a string or an object
+   - a list or map in memory whose elements are of the type of the param's elements, and as many as
+     the param has if its length is fixed
 
-   The walk takes a frame for each list, map or optional that it is inside, at most 512. If a charge
-   can't be paid, the run stops with `cost_limit` and the host is not called.
-4. The host is called, and the call checks the result (`interface.md` Calling a member): one value
-   of the declared type, which is a scalar, a string, or an object, list or map in memory, and any
-   of them in an optional. A call that fails, also for its result, stops the run with `host_error`
-   at its source offset, and the run pays nothing for the result. In a render the code is that of
-   the failed call (`template.md` Errors).
-5. A valid result pays 1 step, and 1 more for each optional that it is in. Then a string pays R2. An
-   object, list or map in memory pays once for its bytes, which include its inline part and the boxes
-   and options that it is read through. Its elements pay no step of their own. An option in memory
-   that is set is an optional, and pays as one. A box is not a value of its own, and pays nothing. A
-   charge that can't be paid stops the run with `cost_limit`. A string in memory is never of a
-   trusted type, so no list or map in memory is of a type that holds one, such as `list<html>`.
+   Any other value is built in the arena as a value of the param's type (Building an argument). So is
+   every value for a param that is an option, and a list or map for one that is a box.
+4. The call checks the arguments and pays for that (`interface.md` Steps). Then the host runs.
+5. The call checks the result: one value of the declared type, which is a scalar, a string, or an
+   object, list or map in memory, and any of them in an optional. A call that fails, also for its
+   result, stops the run with `host_error` at its source offset. In a render the code is that of the
+   failed call (`template.md` Errors). If too few steps were left, the run stops with `cost_limit`.
+6. The result pays 1 step, and 1 more for each optional that it is in. An option in memory that is
+   set is an optional, and pays as one. A box is not a value of its own, and pays nothing. A string in
+   memory is never of a trusted type, so no list or map in memory is of a type that holds one, such as
+   `list<html>`.
+
+If a charge can't be paid, the run stops with `cost_limit`, and the host is not called if it has not
+run yet.
+
+A func that renders has a result if the call does not stream it: the text that it writes to its sink
+(`template.md` Calls). The arena holds that text, which pays 1 step and then R2.
 
 The arguments of a render are checked and bound as `template.md` Cost states.
+
+### Building an argument
+
+A walk writes the value into the arena, each value before the values in it, elements in order and a
+key before its value:
+
+- Each region pays 1 step per 8 bytes, rounded up, before it is added. The first is the inline part
+  of the argument. The others are the bytes of a string, the elements of a list, the entries of a map
+  and the target of a box.
+- Each element, key and value of a map pays 1 step when the walk comes to it. Then it is read (Reading
+  from memory).
+- An object pays for one copy, its inline part included. So does a list or map in memory whose
+  elements are of the type that is needed. The walk does not enter these.
+
+The walk takes a frame for each list, map or optional that it is inside, at most 512.
 
 ## Templates
 
@@ -540,7 +550,7 @@ The escapers of `program.json#escaper` are those of `template.md` Escapers: 0 `t
 1 `verbatim` the bytes as they are, 2 `url` the scheme filter then Normalised, 3 `normalise`
 Normalised, 4 `component` Component, 5 `resourceComponent` Resource component, 6 `json` JSON. When
 `url` or `resourceComponent` replaces a value, it puts a report to the render's sink of reports
-(`template.md` Reports). A report takes no steps, and is in the arena until the sink has it.
+(`template.md` Reports).
 
 A string, or the text of a number, is one write. While the output of a call is held as a value, it
 is in the arena, and a write without room there stops the render with `too_large`. How much of the
@@ -551,7 +561,8 @@ A JSON hole walks its value, each value before the values in it, inside at most 
 
 1. Pays 1 step.
 2. Stops with the value's own error, if it has one.
-3. Pays R2 over a string, or 1 step for each byte of an object's inline part and regions.
+3. Pays R2 over a string. An object pays what an encode of it takes (`interface.md` Steps), for the
+   text with its five escapes.
 4. Writes the value, after `template.md` JSON scripts and its five escapes. A schema object is one
    write for each piece that the codec gives, and any other value is one write.
 
@@ -566,11 +577,11 @@ its closing bracket. The commas and colons between the items are writes of their
 pays R2 over it.
 
 The JSON codec writes an object as one value, in two runs. The first run finds the codec's error, if
-there is one, and writes nothing. To find a repeated key, it sorts the offsets of an entries list
-whose keys are out of order, 4 bytes each, at the end of the arena. The second run writes the text
-straight to the output, once the object has paid. So a codec error comes before the object pays, and
-no part of an object with an error is written. If the arena has room for the text, a render may run
-the codec once instead, hold the text there, and write it once the object has paid.
+there is one, and the steps that the object pays, and writes nothing. The second run writes the text
+straight to the output, once the object has paid. The object pays for one run, and one with an error
+pays for none. So no part of an object that has an error, or that can't pay, is written. If the arena
+has room for the text, a render may run the codec once instead, hold the text there, and write it
+once the object has paid.
 
 `callDefine` with a = the define's func and w = the call's position:
 
@@ -647,10 +658,10 @@ A violation's path is the steps of the frames, from the root's (`rules.md` Paths
 | `each` of a map, or of an `entries` list | the key's member key. The key and value of the entry below it add none. |
 
 A check's own code costs no step. It pays for the rules it runs, the values it reads and the paths
-of its violations. A violation costs 1 step per byte of its path, before escaping (`rules.md` Cost),
-charged after the rule's func has returned. Then the violation is reported, and the caller may end
-the check there. A stop ends the check with `cost_limit` at the path of the innermost frame, or with
-`too_large`, which has no path (Cost).
+of its violations. A violation costs 1 step per 8 bytes of its path, before escaping (`rules.md`
+Cost), charged after the rule's func has returned. Then the violation is reported, and the caller may
+end the check there. A stop ends the check with `cost_limit` at the path of the innermost frame, or
+with `too_large`, which has no path (Cost).
 
 ## Regular expressions
 

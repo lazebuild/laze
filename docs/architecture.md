@@ -206,7 +206,8 @@ never grows, so a warm operation allocates nothing.
 The arena also holds the steps that are left. Memory alone does not bound a request, because a small
 rule can loop for a very long time in a few bytes. A render may call host code that checks a value or
 renders again, and the arena is the one thing that reaches all of it. So one count covers the
-request, and nothing has to be handed on or added up.
+request, and nothing has to be handed on or added up. Every operation takes a step for each 8 bytes
+that it reads or writes (`spec/interface.md` Steps).
 
 One arena serves a request. The caller makes it once, and resets it after each request, which gives
 the steps back. An operation that runs out of room fails `too_large`, which says nothing about the
@@ -418,7 +419,7 @@ Rust runner.
 | Linking | Units are linked at whole interfaces, with no linker object. | An instance needs its implementations first, so there are no cycles. |
 | Values | A value member of an imported interface replaces globals. | A template set reads and validates it once, at instantiate. |
 | Memory | One arena for each request: a fixed block with values at the front and working state at the end. | One size to choose. Nested calls need no memory of their own, and nothing moves. |
-| Steps | Part of the arena. | One count bounds all that a request runs, however its calls nest. |
+| Steps | Part of the arena. Text and values cost a step for each 8 bytes in every operation. | One count bounds all that a request runs, however its calls nest. |
 | Shared memory | A value whose fields share memory is refused everywhere. | Validation takes one pass, and no operation has a rule of its own. |
 | Reading | A render reads values and arguments where they are. | No copy of an argument, and a list crosses to a host call in place. |
 | Call contract | A call adds its result to the arena and returns the offset. If it fails, all that it added is dropped. | A call treats its output as a decode and a copy do, and the same way in every language. |

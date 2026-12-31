@@ -8,18 +8,18 @@ A check, a render, a decode and an encode allocate nothing in Rust and Go once w
 
 ## Rules
 
-Each check validates the bytes of the value and then runs its rules. Steps are those that the rules take
-from the arena.
+Each check validates the bytes of the value and then runs its rules. Steps are those that both take from
+the arena.
 
 | Workload | Value bytes | Steps | Rust µs | Go µs | TypeScript µs |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| book, 100 isbns and authors | 3236 | 16 | 2.00 | 4.04 | 5.36 |
-| user | 25 | 25 | 0.26 | 0.33 | 1.04 |
-| linked shelf, 100 books | 5291 | 832 | 13.8 | 19.5 | 30.0 |
-| startsWith && contains | 37 | 11 | 0.17 | 0.26 | 0.56 |
-| matches | 50 | 648 | 0.78 | 1.34 | 2.04 |
-| all, 1000 elements | 8008 | 5007 | 17.8 | 21.6 | 45.3 |
-| in, 1000 elements | 8008 | 5007 | 17.4 | 19.1 | 38.2 |
+| book, 100 isbns and authors | 3236 | 420 | 2.00 | 4.04 | 5.36 |
+| user | 25 | 26 | 0.26 | 0.33 | 1.04 |
+| linked shelf, 100 books | 5291 | 1500 | 13.8 | 19.5 | 30.0 |
+| startsWith && contains | 37 | 25 | 0.17 | 0.26 | 0.56 |
+| matches | 50 | 655 | 0.78 | 1.34 | 2.04 |
+| all, 1000 elements | 8008 | 6015 | 17.8 | 21.6 | 45.3 |
+| in, 1000 elements | 8008 | 6015 | 17.4 | 19.1 | 38.2 |
 
 The `book` of Go and TypeScript is the bookstore's, which Rust's copies.
 

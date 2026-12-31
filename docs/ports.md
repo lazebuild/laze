@@ -50,7 +50,9 @@ decode. This is most of what makes a port simple and safe, so build it first.
 - Allocate nothing else once warm, and test that. A test with an arena one byte too small, then one byte
   larger until the operation succeeds, finds most mistakes.
 
-How many bytes an operation needs is a port's own choice, so document it. How many steps it takes is not.
+How many bytes an operation needs is a port's own choice, so document it. How many steps it takes is not
+(`spec/interface.md` Steps). Count bytes where a region is claimed or a piece is read, and pay for them at the
+end of a validation or a copy, and after each piece of a codec.
 
 ## Run a program fast
 

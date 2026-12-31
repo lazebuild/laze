@@ -8,7 +8,7 @@ Cases for `spec/rules.md`: the violations a check of a value reports, and its er
 | `{"name", "schema", "imports"?, "type", "input", "limits"?, "violations", "error"?, "steps"}` | `schema` resolves, with the text of each package it uses in `imports`. `input`, JSON text, decodes as its declaration `type`. Checking the value reports `violations`, each `{"path", "rule", "message"}`, in Check order, then `error`, `{"code", "path"}`, if present. The check takes `steps` (`spec/rules.md` Cost). |
 
 `limits` is `{"steps"}`, the steps of the arena that the check runs in. Without it, the arena has
-2^24 steps. The arena has the bytes that the runtime needs, so no case gives `too_large`. `steps`
+2^25 steps. The arena has the bytes that the runtime needs, so no case gives `too_large`. `steps`
 counts the program the reference compiler emits (`spec/program.md`), and changes with its `version`.
 
 | File | Covers |

@@ -79,6 +79,9 @@ for a value that is not valid the end of the message, `<code> at offset <offset>
 fails without `error` ends its list with that error, as code does that returns the error of what it
 calls. In the outer list, that fails the case.
 
+The cases with `steps` give what each operation takes (`spec/interface.md` Steps): the last step that
+it needs, and the error with one less.
+
 The file has no case for a truncate to a length above `len`. That is a programmer error, which each
 language reports in its own way.
 

@@ -112,7 +112,7 @@ render that calls host code that renders again, and code that is called can't ad
 | `base` | the end of the values that the code that runs can't drop |
 | `len` | the end of the values. A new value goes here. |
 | `end` | the start of the working state, which fills the rest of the block. The bytes from `len` to `end` are free. |
-| `steps` | the work that is left, in steps (`program.md` Cost) |
+| `steps` | the work that is left (Steps) |
 | `depth` | how many calls the code that runs is in |
 
 An empty arena has `base` and `len` 8, because bytes 0 to 7 hold no value (`layout.md` Arena). Its
@@ -131,8 +131,7 @@ instantiate. It takes one arena:
 - It works at the end, and sets `end` back when it returns or fails.
 - If it fails, it truncates to the `len` that it started at. It does not give steps back.
 - If it needs more bytes than are free, it fails with `too_large`. It may succeed in a larger arena.
-- If it needs more steps than are left, it fails with `cost_limit`. Only a check and a render take
-  steps.
+- If it needs more steps than are left, it takes them all and fails with `cost_limit`.
 
 A decode and an encode call no code. The caller gives a decode its text and takes that of an encode,
 a piece at a time (`json.md` Steps), and runs between two pieces. The operation keeps its state in
@@ -158,9 +157,45 @@ violations of a check. While it runs, the arena of the operation is full: nothin
 dropped or called there, and its values can be read. If the code needs memory, it has its language's
 or another arena. So an operation finds its arena as it left it, and a write is no call.
 
-Every implementation counts the same steps, so a run that takes too many stops at the same place on
-each. The bytes that an operation needs differ, and an implementation documents its own. For
-requests from untrusted senders, 2^20 steps and 2^6 more for each byte of the block keep the work
+The bytes that an operation needs differ between implementations, and each documents its own. The
+steps do not.
+
+## Steps
+
+Steps bound the time of a request, as the block bounds its memory. An operation takes a step for each
+8 bytes that it reads or writes, so text and values have one price everywhere. A program also takes
+one for each instruction (`program.md` Cost). Every implementation counts the same steps, so a run
+that takes too many stops at the same place on each.
+
+The bytes of a value are those of its regions (`layout.md` Validation), without the free bytes
+between them. A string, list, map or box that is a whole value has no inline part: its bytes start at
+what its pointer leads to. A number, `bool`, `char`, enum or flags value that is a whole value has no
+bytes.
+
+| Operation | Takes |
+| --- | --- |
+| a validation | 1 step for each 8 bytes of the value, and 1 for each 1,024 bytes that it spans, each rounded up |
+| a copy | 1 step for each 8 bytes of the value, rounded up |
+| a decode or an encode | 1 step for each 8 bytes of the JSON text and of the value, added and rounded up once |
+| a call | the validation of each argument and of the result, and what the code takes |
+| a put to a sink of values | the validation of the value |
+| a check | the validation of the value, and what the rules take (`rules.md` Cost) |
+| a render | what its call takes, where the code is that of the template (`template.md` Cost) |
+| an instantiate | what the call of each value member takes |
+
+- A value spans the bytes from the start of its lowest region to the end of its highest. Regions of no
+  bytes don't count. This bounds the marks of a validation.
+- A validation pays once, at its end. One that finds an error pays for the regions that it claimed
+  before the error, in the order that `layout.md` Validation gives. If it can't pay, it fails with
+  `cost_limit`, whether the value is valid or not.
+- A decode and an encode pay as they go, so they do no more work than the steps allow, but for a fixed
+  number of bytes. How many steps one that fails takes is up to the implementation. So is its error,
+  if the steps left are fewer than what the whole text and value take: it may be `cost_limit`, or the
+  error that it has with more steps.
+- What code does itself takes no steps: a call but for its checks, a value that it adds, a text, a
+  truncate, a write and a read.
+
+For requests from untrusted senders, 2^20 steps and 2^6 more for each byte of the block keep the work
 linear in the largest request that fits.
 
 ## Sinks and sources

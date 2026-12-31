@@ -146,6 +146,9 @@ may copy a value into the guest's memory once, such as a list of schemas, and pa
 | 8 | host | Frees each region it is done with: `cabi_realloc(ptr, len, 1, 0)`, with the pointer and length of an argument, or those of the result's pair. |
 
 - Steps 6 and 7 are only for a result in memory.
+- The host pays from its arena for each value that it validates, and for each copy that it makes into
+  the guest's memory or out of it (`interface.md` Steps). So it does for an import and for a value
+  that the guest writes to a sink.
 - An argument in memory is a whole buffer that the guest holds, with its pointer and length. The
   guest traps on any other pointer or length.
 - A func has at most 8 arguments in memory.
@@ -235,6 +238,7 @@ whatever it returns.
 | a func is missing or does not match | an error when the module is instantiated, or when the host takes an interface that it exports |
 | the guest traps, breaks the ABI, or gives a result or a buffer that fails a check | an error of the call. The instance is broken, and every later call fails `call_failed` with `the instance is broken: ` and the first error. |
 | the host's arena has no room for the call or its result | `too_large`. The instance stays usable. |
+| the host's arena has too few steps | `cost_limit`. The instance stays usable. |
 | the guest has no buffer for an argument | `too_large`. The instance stays usable. |
 | the guest has no room for what its func does | the guest traps |
 | an implementation fails in the guest | the guest traps |

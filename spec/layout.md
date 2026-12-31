@@ -190,7 +190,9 @@ Validation takes an arena, and works at its end (`interface.md` Arenas). The val
 arena or in any other memory. Validation marks there each byte of the regions that it has claimed.
 The marks take at most 2 bits for each byte that the value's regions span. If the arena has no room
 for the marks, validation stops with the arena's `too_large`, which an implementation reports apart
-from the codes above.
+from the codes above. So is `cost_limit`, for a validation that the arena has too few steps for
+(`interface.md` Steps). A region counts as claimed once it is aligned, in the values and overlaps no
+other.
 
 A reader may read bytes that were not validated. It computes each offset and each region's size,
 such as a pointer plus an index times an element's size, without wrapping, so a bad pointer or

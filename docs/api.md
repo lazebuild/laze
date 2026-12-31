@@ -381,7 +381,8 @@ Rejected:
    small rule or template can loop for a very long time in a few bytes. So the steps are in the arena
    too, and a render that calls code that renders again shares one count with it.
 3. **Two errors say that the arena ran out.** `too_large` is for its memory and `cost_limit` for its
-   steps. Neither says anything about the value.
+   steps. Neither says anything about the value. Text and values cost one step for each 8 bytes in every
+   operation (`spec/interface.md` Steps).
 4. **An operation adds its result, and never resets the arena.** The caller resets it after each
    request, which gives back the memory and the steps.
 5. **Code can drop only what it added itself.** A func can't drop what its caller added. A reset in a

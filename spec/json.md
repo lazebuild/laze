@@ -165,6 +165,11 @@ the caller added between its pieces. A decode that ended takes no more text, and
 end is a programmer error. To give a decode up, the caller ends it. An encode that is given up keeps
 its state in the arena until the arena is reset.
 
+A decode and an encode take steps from the arena for the text and the value together
+(`interface.md` Steps). So the decode of a text that an encode wrote takes what the encode did. In
+an arena with too few, either fails with `cost_limit`, which has no offset and no pointer. An encode
+pays for a piece before it gives it.
+
 A library may have a loop that gives a decode what a source reads, or that writes each piece of an
 encode to a sink. The loop is a caller, and no part of the decode or the encode.
 

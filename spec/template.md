@@ -332,15 +332,14 @@ A call of a host function:
 
 1. Evaluates its arguments left to right. The first error is the call's result, without calling
    the host.
-2. Pays for the arguments (`program.md` Host calls). If the render can't pay, it stops with
-   `cost_limit` without calling the host. An object, list or map in memory passes in place if its
-   layout is that of the param, and pays a step for each of its bytes. A list of fixed length in
-   memory passes as a list of that length. Any other list or map is written into the arena with a
-   copy of each value in it, and pays for each. So no argument shares memory (`layout.md` Writing).
+2. Pays for the arguments, and for the call's check of them (`program.md` Host calls). If the render
+   can't pay, it stops with `cost_limit` without calling the host. An object, list or map in memory
+   passes in place if its layout is that of the param. Any other list or map is built in the arena
+   with a copy of each value in it. So no argument shares memory (`layout.md` Writing).
 3. Calls the host. An expression calls the host each time it is evaluated, in order, and no result
    is remembered. So a host may record results and replay them in order. Calls are synchronous, and
    host time is not counted.
-4. Pays for the bytes of the result, once the call has checked it (`program.md` Host calls).
+4. Pays for the call's check of the result, and for the result (`program.md` Host calls).
 
 The arguments hold no `any`, as for a call of a define (Defines).
 
@@ -366,9 +365,9 @@ that depends on the runtime. What a render builds, the output of each call that 
 state of each open define call take bytes. So the arena also bounds how deep define calls nest.
 
 Steps bound the output too, but loosely. A step writes up to 8 bytes of a string, and up to 6 bytes
-for each of them once escaped. The JSON of an object also has names, which take no steps. A caller
-that needs a closer bound gives a sink that counts the bytes, and refuses the write that goes past
-it (Output).
+for each of them once escaped. So a render writes at most 48 bytes for each step, beside what its
+host functions write. A caller that needs a closer bound gives a sink that counts the bytes, and
+refuses the write that goes past it (Output).
 
 `laze gen`, over trusted templates and input, renders with 2^30 steps.
 
@@ -401,13 +400,13 @@ A render runs its set's program, and pays rules R1 to R3 as any run does (`progr
 calls those of a host call. A render starts in this order:
 
 1. The func is found.
-2. The call checks the arguments (`interface.md` Calling a member), for no steps. The work is linear
-   in their bytes.
-3. The arguments are bound, in order. Each pays 1 step. A string or a trusted text then pays R2. A
-   value in memory is a reference, and pays nothing for the values in it.
+2. The call checks the arguments, and pays for that (`interface.md` Steps). A render without the steps
+   for it fails with `cost_limit` at no place.
+3. The arguments are bound, in order. Each pays 1 step, and then for the boxes and options that a read
+   of it follows (`program.md` Reading from memory).
 
-Then the export runs. The output of a call costs no steps beyond the instructions that wrote it, and
-the hole of a streamed call pays R1.
+Then the export runs. The output of a call of a define costs no steps beyond the instructions that
+wrote it, and the hole of a streamed call pays R1.
 
 In this example of a text-mode set, `items` is a param of the type `list<string>`, given n strings
 of b bytes each in memory:
@@ -429,20 +428,23 @@ of b bytes each in memory:
 9  end                  1
 ```
 
-These instructions take 3 + n(7 + ceil(b/8)) + 2 steps. Binding `items`, a reference, takes 1 step
-more. The output is n(10 + b) bytes.
+These instructions take 3 + n(7 + ceil(b/8)) + 2 steps. Before them, binding `items` takes 1 step.
+The check of its n(8 + b) bytes takes ceil(n(8 + b)/8), and ceil(n(8 + b)/1024) if nothing is between
+them. The output is n(10 + b) bytes.
 
 Two more examples follow. Each is the body of an export of an HTML-mode set, and each is a case of
 `conformance/template/html.json`:
 
-- `<p>{{ s }}</p>`, with `s` a param given the 32 bytes `<b> is 32 bytes with one escape.`. Binding
-  `s` pays 1 step and R2, which is 4. Then `<p>` pays 2 steps, reading `s` 1, `</p>` 2 and the end
-  1. The hole pays 1 and R2 over the 32 bytes of `s`, though it writes 38. The total is 16 steps.
+- `<p>{{ s }}</p>`, with `s` a param given the 32 bytes `<b> is 32 bytes with one escape.`. The
+  check of `s` pays 4 steps for its bytes and 1 for their span, and binding it pays 1. Then `<p>` pays
+  2 steps, reading `s` 1, `</p>` 2 and the end 1. The hole pays 1 and R2 over the 32 bytes of `s`,
+  though it writes 38. The total is 17 steps.
 - `{{ a() }}{{ a() }}`, beside `{% define a() %}<a href="{{ site.s }}">x</a>{% end %}`, with
   `site.s` a value of the 12 bytes `javascript:x`. Each hole streams its call. The call pays 1. Then
   the define runs: `<a href="` pays 3, reading `site.s` 1, its hole 3, `">x</a>` 2 and its end 1.
-  The hole of the call pays 1. So each of the two holes pays 12, and the export's end pays 1. The
-  total is 25 steps. Each hole puts a report.
+  The hole of the call pays 1. Each hole also puts a report. Its label `main.tmpl` is 9 bytes and the
+  rest of it 20, so its check pays 4 steps for them and 1 for their span. So each of the two holes of
+  the export pays 17, and its end pays 1. The total is 35 steps.
 
 ## Output
 
@@ -799,8 +801,10 @@ can't end the script or open a comment, and `JSON.parse` of the body gives the s
 
 A filter that replaces a value doesn't stop the render. The render puts a report to its sink of
 reports, so the application can log it. A report is a value of `html.report` (`html.json`). It holds
-the label, line and column of the hole, as in the place of an error, and the filter. The message of
-each filter is:
+the label, line and column of the hole, as in the place of an error, and the filter. The render adds
+it to the arena, puts it to the sink, which checks it and pays for that (`interface.md` Steps), and
+drops it. A render without a caller that reads the reports pays the same. The message of each filter
+is:
 
 | Filter | Message |
 | --- | --- |
