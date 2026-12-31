@@ -56,12 +56,12 @@ A runner also checks, for every case:
 
 - A decoded value is valid (`encoding.md`).
 - A failed decode leaves the arena as it was, and an encode always does.
-- A source that gives the input a byte at a time, or in parts of 7 bytes or of 1000, gives the same
-  arena bytes, and the same error at the same offset.
+- A decode that is given the input a byte at a time, or in pieces of 3 bytes, of 7 or of 1000, gives
+  the same arena bytes, and the same error at the same offset (`json.md` Steps).
 - An arena with less room gives the same too, or fails with `too_large`. Its window is smaller, so
   short inputs reach the window's edge there.
-- An encode whose sink refuses the first write, or the second, and so on, fails with that refusal.
-  What the sink took is the start of the text.
+- Each piece of an encode has a byte at least, and an arena with less room gives the same text in
+  smaller pieces.
 - `output` decodes as `type` and encodes to itself, when there is no `encodeAs`.
 - Every proper prefix of an input that is an array, object or string fails to decode, unless the
   case fails with `syntax` or `too_large`, or its input is over 1000 bytes. Each prefix decodes into

@@ -18,9 +18,10 @@ tests one behaviour and the benchmarks compare the same work.
 - Values are written as bytes at arena offsets, by little-endian stores into byte slices. Decode
   and encode use no `unsafe`, no host structs and no reflection.
 - The codec makes one pass over the input. It has no token buffer, no DOM and no second parse.
-- The codec never holds a text. Decode reads a source through a window, and encode writes a sink in
-  pieces. Text in memory is a source, and a text in the arena is a sink. So there is one decode and
-  one encode.
+- The codec never holds a text, and calls no code. A decode is given the text in pieces, which go
+  through a window, and an encode gives its text in pieces (`json.md` Steps). Text in memory is one
+  piece. A source or a sink is a loop around the steps. So there is one decode and one encode. Go
+  has the steps. Rust and TypeScript still read a source and write a sink inside the codec.
 - Control flow is a loop over an explicit stack of at most 64 frames. The frames are on the arena's
   top, except that Rust keeps the encoder's in a fixed array. Nothing recurses. Skipping a value and
   computing a pointer are loops with a depth counter, bounded by the same 64.
@@ -31,7 +32,7 @@ tests one behaviour and the benchmarks compare the same work.
 
 | Quantity | Limit | Checked | Fails with |
 | --- | --- | --- | --- |
-| text that is read | 2^32 - 1 bytes. One that is written has no limit. | each read | `too_large` at 2^32 - 1 |
+| text that is read | 2^32 - 1 bytes. One that is written has no limit. | each piece | `too_large` at 2^32 - 1 |
 | window of a decode | 2^14 + 1 bytes, or a quarter of the free bytes if that is less | on entry | `too_large` at 0, if it is under the port's least |
 | number | 2^14 bytes, so it fits in a whole window with the byte after it | when the window is full | `too_large` at the number |
 | key, name of a case or flag | the free bytes | each one, also if it lies whole in the window | `too_large` at the string |
@@ -44,7 +45,7 @@ tests one behaviour and the benchmarks compare the same work.
 
 The arena doesn't bound the length of a text. A decode of a small value after a gigabyte of spaces
 needs no more memory than one without them. So a server that wants a limit on that counts the bytes
-in its source, and refuses a read past it.
+that it gives the decode, and stops.
 
 Where a decode without room stops depends on the size of the arena and on the port. So a suite can
 compare the code of that `too_large`, but not its offset.
@@ -138,11 +139,17 @@ The only memory is the caller's arena, so a call allocates nothing.
 
 ### The window
 
-The window is the first item on the arena's top, so it is there for the whole call and gone after
+The window is the first item on the arena's top, so it is there for the whole decode and gone after
 it. It never grows. Positions are byte offsets in the text, and one number maps them to the memory.
-When the decoder needs more text and the window is full, it moves the bytes that it still needs to
-the start of the window, and reads on. Those are the token in progress: a literal, a number, an
-escape, or a character that the window cuts.
+A piece goes in behind what the window still has, and the decoder reads as far as it can. What it
+has not read is the token in progress: a literal, a number, an escape, or a character that the
+piece cuts. When the window is full, those bytes move to its start.
+
+A cut token is not read again from its start. A number keeps how many of its bytes are scanned, and
+which part of the grammar it is in. A string keeps where its bytes are in the values, and how many.
+A literal has at most 5 bytes, so it waits until the window has them or the text ends. One phase
+says what comes next: an item or a close, a comma, a key, a colon or a value. With the open frame,
+that is all that a step starts from.
 
 - A string that is a value goes to the arena's values in the pieces that the window has, so its
   length has no other cost.
@@ -152,11 +159,11 @@ escape, or a character that the window cuts.
   in the window, without escapes, it is compared there. Otherwise it goes to the arena's values
   until the lookup is done.
 
-The result must not depend on how the source cuts its reads. So where a read could end inside a
-token, the decoder reads on before it decides. It also asks for the room that the worst cut would
-take, whether or not this read took it. The suites run each case with reads of one byte and in
-arenas of many sizes, and compare the value, the code and the offset. Only `too_large` differs, as
-what an arena has room for depends on its size.
+The result must not depend on how the text is cut. So where a piece ends inside a token, the decoder
+waits for more before it decides. It also asks for the room that the worst cut would take, whether
+or not this cut took it. The suites run each case in pieces of one byte and in arenas of many sizes,
+and compare the value, the code and the offset. Only `too_large` differs, as what an arena has room
+for depends on its size.
 
 ### Where bytes go
 
@@ -425,8 +432,9 @@ rescan never meets more than 64 open containers.
 
 One function, the same in every library, reads a string body from the input and appends it unescaped
 to the arena's values at `lo`. The codec allocates nothing else while the string is open. This is
-the loop for a text that is all in memory. For a source, the loop reads on at the end of the window,
-and a character or an escape that the window cuts waits for its rest.
+the loop for a text that is all in memory. In pieces, the loop ends where the window does and goes
+on with the next piece, and a character or an escape that the window cuts waits for its rest. If the
+caller added values between two pieces, the string moves behind them first.
 
 ```rust
 // Appends the body of the string whose `"` is at `at`; returns the offset after the closing `"`.
@@ -492,10 +500,11 @@ for each level. Rust has the frames in a fixed array on the native stack, 64 of 
 zeroes only the first 8 of them on each call, because zeroing all took a tenth of the encode of a
 small value.
 
-- The encoder fills a piece on the arena's top, and writes it to the sink when it is full. A string
-  leaves in as many pieces as it takes. The sink may add values to the arena, so the encoder keeps
-  nothing in the free bytes across a write. It uses no intermediate string, no `fmt` and no token
-  writer that re-validates.
+- The encoder fills a piece on the arena's top, and gives it to the caller when it is full. A string
+  leaves in as many pieces as it takes. An open string keeps what is left of it, and the step that
+  wrote it goes on once it is closed. The caller may add values to the arena between two pieces, so
+  the encoder keeps nothing at the start of the free bytes. It uses no intermediate string, no `fmt`
+  and no token writer that re-validates.
 - A record's leaf fields, primitives and enums, are written in its frame step, one after another,
   as a list's leaves are, through any boxes. Only a field that opens a value, or holds an option or
   an untagged variant, ends the step.
@@ -526,7 +535,7 @@ small value.
 - Entries lists, as values or rest fields, are checked for a repeat before any member is written.
   The check is the ascending pass, else the entries' indexes sorted by `(key, index)` in the free
   space of the arena. An arena without the 4 bytes for each entry fails `too_large`. The sort is
-  done before the next write, so it never meets what a sink adds. The reported entry is the first to
+  done within a step, so it never meets what the caller adds. The reported entry is the first to
   repeat an earlier key, as in decoding. Then each entry, in list order, is checked for a name or
   tag collision.
 - A tagged variant runs the fallback check, then the shorthand check, both before `{`. A shorthand
@@ -573,7 +582,7 @@ Result<Ref<Str<'static>>, Error>
   unwinding, no per-branch bookkeeping and no allocation.
 - Decode records where the arena's values and top end on entry. It restores the top on return, and
   the values too on failure, so a failed decode leaves the arena as it was.
-- An encode that fails leaves the start of the text in its sink, and the caller drops it. A caller
+- An encode that fails has given the start of the text, and the caller drops it. A caller
   that must send nothing before the encode succeeds writes to a text in the arena: `alloc_text` in
   Rust, `NewText` in Go and `newText` in TypeScript.
 - `decode_pointer` takes the text again, since the decode did not keep it. `encode_pointer` encodes
@@ -616,7 +625,7 @@ segment names the value about to be read:
 So `[,"a"]` is `/0`, `["a",]` is `/1`, and `["a" "b"]` and `{"a" 1}` are `""`.
 `[1.` and `[1` (end of input) are `/0` and `""`. A bad escape inside a key points at its object, and
 one inside a value at its member. The text up to an error is valid JSON so far and at most 64 deep.
-So the scan fails only if the arena has no room for the pointer or the source refuses a read.
+So the scan fails only if the arena has no room for the pointer, or if its reader fails.
 
 ## Reuse and zero allocation
 
@@ -645,9 +654,9 @@ few bytes:
 
 | Body | Text | Value | Decode, Rust and Go | Encode, Rust / Go / TypeScript |
 | --- | --- | --- | --- | --- |
-| 1,000 records | 89,671 | 91,968 | 136,384 | 28 / 268 / 179 |
-| 100,000 records | 9,566,671 | 9,595,968 | 12.4 million | 28 / 268 / 179 |
-| one string | 4,194,308 | 4,194,320 | 4.21 million | 28 / 268 / 104 |
+| 1,000 records | 89,671 | 91,968 | 136,384 | 28 / 296 / 179 |
+| 100,000 records | 9,566,671 | 9,595,968 | 12.4 million | 28 / 296 / 179 |
+| one string | 4,194,308 | 4,194,320 | 4.21 million | 28 / 296 / 104 |
 
 ## Assertions
 

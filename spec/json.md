@@ -102,12 +102,12 @@ Encoding writes the entries in stored order, which is ascending.
 
 ## Decoding and encoding
 
-Decoding reads the text from a source, and encoding writes it to a sink (`interface.md` Sinks and
-sources). Both work in one arena (`interface.md` Arenas). Neither holds the text there, so the arena
-does not bound its length. A text that is read has at most 2^32 - 1 bytes, and one that is written
-has no limit. For a lower bound, the caller refuses a read or a write.
+Decoding and encoding work in one arena, and call no code (`interface.md` Arenas). The caller has
+the text, and gives or takes it a piece at a time (Steps). Neither holds the text in the arena, so
+the arena does not bound its length. A text that is read has at most 2^32 - 1 bytes, and one that is
+written has no limit. For a lower bound, the caller counts the bytes of the pieces, and stops.
 
-Decoding adds the value to the arena. Until it returns, the arena also holds:
+Decoding adds the value to the arena. Until it ends, the arena also holds:
 
 - at most a fixed number of bytes of the text
 - the items of each open list and map
@@ -117,25 +117,56 @@ Decoding adds the value to the arena. Until it returns, the arena also holds:
   it is matched
 
 A `string` goes into the value as it is read, so it needs no room but its own length. A number of up
-to 2^14 bytes is held whole, and a longer one fails with `too_large` in any arena. The value, and
-the code and offset of an error, do not depend on how the source cuts its reads.
+to 2^14 bytes is held whole, and a longer one fails with `too_large` in any arena.
 
 Decoding validates as it writes, so the value that it returns is valid (`layout.md` Validation),
 with every map sorted. Decoding does not check `$rules`. It allocates each string, list, map and box
 once, at its final size.
 
-Encoding adds nothing to the arena. Until it returns, the arena holds:
+Encoding adds nothing to the arena. Until it ends, the arena holds:
 
 - at most a fixed number of bytes of the text, so a long string leaves in pieces
 - a state of a fixed size for each open array and object
 - 4 bytes for each entry of an `entries` list whose keys do not ascend, while encoding looks for a
   repeated key
 
-If encoding fails, the sink has the start of the text, and the caller discards it. To send nothing
-before the encode succeeds, the caller has the arena hold the text first (`interface.md` Texts).
+If encoding fails, the caller has the start of the text, and discards it. To send nothing before the
+encode succeeds, the caller has the arena hold the text first (`interface.md` Texts).
 
 Encoding takes a valid value and does not validate it. A string that is not UTF-8 is the caller's
 error, and is written as it is.
+
+### Steps
+
+A decode is a start, a step for each piece of the text, and an end:
+
+- The start takes the arena and the type.
+- A step takes the next piece, of any length, and reads all of it. It returns nothing, or the error
+  that the decode fails with. It never waits for more of the text. A caller whose text comes later,
+  as from a read that it awaits, gives each piece when it has it.
+- The end says that the text has no more bytes. It returns the value, or the error.
+
+A piece may end anywhere: in a number, a literal, a string, an escape or a character. What a piece
+ends in is read on from there in the next step, not again from its start. So the work of a decode is
+linear in the length of the text, however it is cut, also into single bytes.
+
+The value, and the code and offset of an error, do not depend on how the text is cut. Neither does
+what an arena has room for. So a key or a name needs its room in the arena also where one piece has
+all of it.
+
+An encode is a start, which takes the arena and the value, and steps. Each step returns the next
+piece of the text, of 1 byte or more and at most a fixed number, or the end of the text, or the
+error that the encode fails with. A piece is good until the next step. The pieces before an error
+are the start of the text, and the offset of the error is their length.
+
+A decode or an encode that failed is over, and every later step returns the same error. So does the
+end of a decode. Once a decode fails, the arena's values are as they were at its start, without what
+the caller added between its pieces. A decode that ended takes no more text, and a step after its
+end is a programmer error. To give a decode up, the caller ends it. An encode that is given up keeps
+its state in the arena until the arena is reset.
+
+A library may have a loop that gives a decode what a source reads, or that writes each piece of an
+encode to a sink. The loop is a caller, and no part of the decode or the encode.
 
 ## JSON mapping
 

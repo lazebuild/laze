@@ -134,8 +134,16 @@ instantiate. It takes one arena:
 - If it needs more steps than are left, it fails with `cost_limit`. Only a check and a render take
   steps.
 
-An operation may call code: a func, a sink, a source, the code that writes a text (Texts), or the
-code that takes the violations of a check. Each is a call in the same arena:
+A decode and an encode call no code. The caller gives a decode its text and takes that of an encode,
+a piece at a time (`json.md` Steps), and runs between two pieces. The operation keeps its state in
+the arena meanwhile, and sets `end` back when it ends. So between two pieces:
+
+- The caller may add values. It does not truncate below the `len` that the operation started at, and
+  does not reset.
+- What the caller starts at the end, such as another operation, it ends before the next piece.
+
+Any other operation may call code: a func, a sink, a source, the code that writes a text (Texts), or
+the code that takes the violations of a check. Each is a call in the same arena:
 
 - A call has a `base` of its own, which starts at `len`. The block ends at `end` for it, and `depth`
   is 1 more. When the code returns, its caller goes on with its own three.
