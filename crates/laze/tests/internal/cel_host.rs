@@ -444,10 +444,10 @@ fn host_call_arguments_are_charged() {
         });
         (v, spent.steps, called)
     };
-    assert_eq!(used(100), (Ok("1".into()), 14, true));
-    assert_eq!(used(13), (Err("cost_limit".into()), 13, true));
-    assert_eq!(used(12), (Err("cost_limit".into()), 12, true));
-    assert_eq!(used(11), (Err("cost_limit".into()), 11, false));
+    assert_eq!(used(100), (Ok("1".into()), 18, true));
+    assert_eq!(used(17), (Err("cost_limit".into()), 17, true));
+    assert_eq!(used(16), (Err("cost_limit".into()), 16, true));
+    assert_eq!(used(15), (Err("cost_limit".into()), 15, false));
 }
 
 #[test]
@@ -469,7 +469,7 @@ fn a_reference_given_back_pays_its_span() {
     });
     assert_eq!(v, Ok("\"ab\"".into()));
     let span = (title + 2 - off) as u64;
-    assert_eq!(spent.steps, 7 + 2 * span.div_ceil(64), "it pays as an argument and as the result");
+    assert_eq!(spent.steps, 7 + 2 * span.div_ceil(8), "it pays as an argument and as the result");
 }
 
 #[test]
@@ -572,17 +572,17 @@ fn cost_budget() {
     };
     let all = Limits::MAX_BYTES;
     let x20 = format!("{:?}", "x".repeat(20));
-    assert_eq!(run("s + s", u64::MAX, all), (x20.clone(), 2 + 1 + 1 + 3 + 1, 18 + 28));
-    assert_eq!(run("s + s", 8, all), (x20, 8, 46));
-    assert_eq!(run("s + s", 7, all), ("cost_limit".into(), 7, 46));
-    assert_eq!(run("size([s, s, s][0])", u64::MAX, all), ("10".into(), 2 + 7 + 4 + 1 + 1, 18 + 8 + 3 * 8));
-    assert_eq!(run("s + s + s", u64::MAX, all).1, 2 + 1 + 1 + 3 + 1 + 1 + 3 + 1);
-    assert_eq!(run("s + s + s", u64::MAX, 83), ("memory_limit".into(), 12, 18 + 28));
-    assert_eq!(run("s.replace('x', s + s + s + s)", u64::MAX, all), ("\"".to_string() + &"x".repeat(400) + "\"", 29, 540));
+    assert_eq!(run("s + s", u64::MAX, all), (x20.clone(), 3 + 1 + 1 + 7 + 1, 18 + 28));
+    assert_eq!(run("s + s", 13, all), (x20, 13, 46));
+    assert_eq!(run("s + s", 12, all), ("cost_limit".into(), 12, 46));
+    assert_eq!(run("size([s, s, s][0])", u64::MAX, all), ("10".into(), 3 + 7 + 4 + 2 + 1, 18 + 8 + 3 * 8));
+    assert_eq!(run("s + s + s", u64::MAX, all).1, 3 + 1 + 1 + 7 + 1 + 1 + 9 + 1);
+    assert_eq!(run("s + s + s", u64::MAX, 83), ("memory_limit".into(), 23, 18 + 28));
+    assert_eq!(run("s.replace('x', s + s + s + s)", u64::MAX, all), ("\"".to_string() + &"x".repeat(400) + "\"", 97, 540));
     assert_eq!(run("s.replace('x', s + s + s + s)", u64::MAX, 539).0, "memory_limit");
-    assert_eq!(run("[s, s, s, s, s].join(s)", u64::MAX, all).1, 2 + 11 + 1 + 1 + 1 + 5 + 2 + 2 + 1);
+    assert_eq!(run("[s, s, s, s, s].join(s)", u64::MAX, all).1, 3 + 11 + 1 + 1 + 1 + 5 + 12 + 12 + 1);
     assert_eq!(run("[s, s, s, s, s].join(s)", u64::MAX, all).2, 18 + 8 + 5 * 8 + 8 + 90);
-    assert_eq!(run("s.split('').size()", u64::MAX, all), ("10".into(), 2 + 2 + 1 + 1 + 10 + 1 + 1 + 1, 18 + 8 + 16 * 10 + 10));
-    assert_eq!(run("[1, 2].map(x, [x, x]).size()", u64::MAX, all), ("2".into(), 2 + 5 + 3 + 2 * 10 + 2 + 1 + 1, 18 + 24 + 8 + 2 * 32));
+    assert_eq!(run("s.split('').size()", u64::MAX, all), ("10".into(), 3 + 2 + 1 + 2 + 10 + 2 + 1 + 1, 18 + 8 + 16 * 10 + 10));
+    assert_eq!(run("[1, 2].map(x, [x, x]).size()", u64::MAX, all), ("2".into(), 3 + 5 + 3 + 2 * 10 + 2 + 1 + 1, 18 + 24 + 8 + 2 * 32));
     assert_eq!(run("[1, 2].map(x, [x, x]).size()", 10, all).0, "cost_limit");
 }

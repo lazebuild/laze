@@ -90,7 +90,7 @@ impl<'c> Out<'c> {
     }
 
     /// Validates and writes the value of schema type `ty` at `off` in `mem`, a memory that the call
-    /// reads. It costs a step for each 64 bytes of the span of the value.
+    /// reads. It costs a step for each 8 bytes of the span of the value.
     ///
     /// If the value is not valid, the call fails even if the host function returns no error.
     ///
