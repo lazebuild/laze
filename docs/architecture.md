@@ -209,9 +209,28 @@ renders again, and the arena is the one thing that reaches all of it. So one cou
 request, and nothing has to be handed on or added up. Every operation takes a step for each 8 bytes
 that it reads or writes (`spec/interface.md` Steps).
 
-One arena serves a request. The caller makes it once, and resets it after each request, which gives
-the steps back. An operation that runs out of room fails `too_large`, which says nothing about the
-input: the same run in a larger arena gives what every runtime gives.
+One arena serves a request. The caller makes it once, and resets it after each request, which
+empties it and gives the steps back. An operation that runs out of room fails `too_large`, which
+says nothing about the input: the same run in a larger arena gives what every runtime gives.
+
+### Set-up and run
+
+Work is done in the first of three phases that knows enough to do it:
+
+| Phase | Runs | Does | Works in |
+| --- | --- | --- | --- |
+| compile | once, for all languages | resolves the types, lays them out, and lowers rules and templates to programs | the compiler's memory |
+| set-up | once in a process | loads packages, takes the rules of types from them, loads template sets, and instantiates them | the language's memory |
+| run | for each request | decodes, validates, checks, renders, encodes and calls | an arena, and its steps |
+
+Set-up may be slow and allocate, so that a run does neither. It reads the tables of a program once,
+and a run finds each type, field and func by its index. What set-up makes never changes, so every
+thread shares it. Packages are loaded once, and the rules of any type and any number of sets use that
+one load.
+
+An arena is for runs. What set-up makes is never in one, so a reset empties the arena and nothing
+depends on what was there. Only an instantiate takes one, as scratch, because it calls host code for
+the values of a set.
 
 ### Bounds
 

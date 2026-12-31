@@ -173,13 +173,13 @@ starts with `_` is for generated code.
 | A value that is not valid | `view::Error` | `laze.ValidateError` | `ValidateError` | `ValidationError` |
 | Build a package from documents | `schemas::build` | `lazeschema.Build` | `Compiler.build` | `build(_:with:)` |
 | Why a build failed | `schemas::Error` | `lazeschema.Error` | `SchemaError` | `BuildError` |
-| Load rules | `Rules::new` | `lazeprogram.NewRules` | `new Rules` | `Rules(_:)` |
+| Load rules | `Rules::new` | `lazeprogram.Load` for the packages, once, then `Packages.Rules` | `new Rules` | `Rules(_:)` |
 | Check a value | `Rules::check`, to a closure | `Rules.Check`, an iterator | `Rules.check`, an iterable `Check` | `Rules.check`, to a closure |
 | A broken rule | `values::Violation` | `lazeprogram.Violation` | `Violation` | `Violation` |
 | Decode and encode JSON | `json::decode`, `encode` | `lazejson.Decode` and `Unmarshal`, `Marshal` | `Decoder.decode`, `encode` | `Value(reading:as:in:work:)`, `Value.json(to:work:)` |
 | JSON error | `json::Error` | `lazejson.Error` | `JsonError` | `JSONError` |
 | Compile a template set | `templates::compile` | `lazeschema.CompileSet` | `Compiler.compileSet` | `compile(_:as:for:)` |
-| A loaded template set | `templates::Set` | `lazeprogram.Set`, by `LoadSet` | `TemplateSet` | `TemplateSet` |
+| A loaded template set | `templates::Set` | `lazeprogram.Set`, by `Packages.LoadSet` | `TemplateSet` | `TemplateSet` |
 | Link a set to the code it imports | `Instance::new` | `lazeprogram.Instantiate` | `instantiate` | `TemplateSet.instantiate` |
 | An interface that an instance exports | `templates::Export` | `lazeprogram.Export` | `Export` | `Export` |
 | Render with generated code | `XClient` over the export | `NewX` of the export, which gives an `X` | `XClient` over the export | `XClient` over the export |

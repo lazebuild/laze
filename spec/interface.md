@@ -39,11 +39,10 @@ For each import of the unit, in order:
    instantiation fails with `missing_func`. If the hashes differ, it fails with `incompatible_func`.
 3. Keep the index of each member in the implementation's interface. A call then uses the index, not
    the name.
-4. Make an empty arena over the free bytes of the given one, with its steps and its depth (Arenas).
-   The given arena has no room meanwhile. Call each value member that the unit uses there, once. If a
-   call fails, instantiation fails. A unit that uses none runs no code, so it instantiates at any depth.
-5. Copy the values to memory of the instance. Then the empty arena ends, and code that kept it finds
-   no room there. So an instance leaves nothing in the given arena, and does not depend on it.
+4. Call each value member that the unit uses, once, in the given arena (Arenas). If a call fails,
+   instantiation fails. A unit that uses none runs no code, so it instantiates at any depth.
+5. Copy the values to memory of the instance, and truncate the arena to the `len` that it started
+   at. So an instance leaves nothing in the arena, and does not depend on it.
 
 If no import uses an implementation, instantiation fails with `unused_interface`. Each error names
 the package and the interface. The two errors of step 2 also name the member.
