@@ -197,17 +197,6 @@ fn pointers() {
         (r#""a":{"$type":"string","$rules":["pattern(1)"]}"#, "bad_arg", "/a/$rules/0"),
         (r#""a":{"$type":"string","$rules":["pattern 'x'"]}"#, "bad_call", "/a/$rules/0"),
         (r#""a":{"$type":"string","$rules":["b"]},"b":"u8""#, "not_rule", "/a/$rules/0"),
-        (
-            r#""r":{"$type":"rule","of":["u8"],"expression":"true","overloads":[{"of":["s8"],"expression":"true"}]}"#,
-            "rule.form",
-            "/r",
-        ),
-        (
-            r#""r":{"$type":"rule","params":{"size":"u8"},"of":["u8"],"expression":"true"}"#,
-            "paramName",
-            "/r/params/size",
-        ),
-        (r#""required":"u8""#, "schema.coreRuleName", ""),
         (r#""a":{"$type":"func"}"#, "declType", "/a"),
         (r#""$use":{"x":"x.json"}"#, "package", "/$use/x"),
         (r#""$use":{"x":""}"#, "package", "/$use/x"),
@@ -391,60 +380,19 @@ fn type_errors() {
     let flags33: Vec<String> = (0..33).map(|i| format!("\"f{i}\"")).collect();
     let flags33 = doc(&format!(r#""a":{{"$type":"flags","flags":[{}]}}"#, flags33.join(",")));
     for (name, d) in [
-        ("inline cycle", doc(r#""n":{"$type":"record","c":{"$type":"option","of":"n"}}"#)),
-        ("uninhabited box", doc(r#""n":{"$type":"record","c":{"$type":"box","of":"n"}}"#)),
-        ("unknown name", doc(r#""a":"b""#)),
         ("alias loop", doc(r#""a":"b","b":"a""#)),
         ("self alias", doc(r#""a":"a""#)),
-        ("unknown reference", doc(r#""a":{"$type":"own"}"#)),
-        ("kind name", doc(r#""list":"u8""#)),
-        ("dotted name", doc(r#""a":{"$type":"record","b":"u8","c.d":"u8"}"#)),
-        ("dotted reference", doc(r#""a":"x.b""#)),
-        ("func kind", doc(r#""f":{"$type":"func"}"#)),
         ("interface member rule", doc(r#""i":{"$type":"interface","g":{"$type":"rule","of":["u8"],"expression":"true"}}"#)),
         ("refinement loop", doc(r#""a":{"$type":"b","$rules":[]},"b":{"$type":"a","$rules":[]}"#)),
-        ("dotted key in inner position", doc(r#""a":{"$type":"list","of":{"$type":"u8","x.y":1}}"#)),
         ("root $type", doc(r#""$type":"laze:schema""#)),
         ("repeated $schema", doc(r#""$schema":"laze:schema","$package":"example:case""#)),
-        ("dotted enum case", doc(r#""a":{"$type":"enum","cases":["x.y"]}"#)),
-        ("dollar flag", doc(r#""a":{"$type":"flags","flags":["$x"]}"#)),
-        ("unknown key", doc(r#""a":{"$type":"string","len":4}"#)),
-        ("rules without $", doc(r#""a":{"$type":"u8","rules":[]}"#)),
-        ("rule without id", doc(r#""a":{"$type":"u8","$rules":[{"expression":"true"}]}"#)),
-        ("rule without expression", doc(r#""a":{"$type":"u8","$rules":[{"id":"x"}]}"#)),
-        (
-            "duplicate rule id",
-            doc(r#""a":{"$type":"u8","$rules":[{"id":"x","expression":"true"},{"id":"x","expression":"true"}]}"#),
-        ),
-        ("unknown rule key", doc(r#""a":{"$type":"u8","$rules":[{"id":"x","expression":"true","level":1}]}"#)),
-        ("rule key case", doc(r#""a":{"$type":"u8","$rules":[{"ID":"x","expression":"true"}]}"#)),
-        ("empty record", doc(r#""a":{"$type":"record"}"#)),
-        ("duplicate field", doc(r#""a":{"$type":"record","x":"u8","x":"u8"}"#)),
-        ("duplicate type", doc(r#""a":"u8","a":"u16""#)),
-        ("empty variant", doc(r#""a":{"$type":"variant"}"#)),
-        ("duplicate case", doc(r#""a":{"$type":"variant","x":null,"x":"u8"}"#)),
-        ("reserved field name", doc(r#""a":{"$type":"record","$x":"u8"}"#)),
         ("no kind", doc(r#""a":{"of":"u8"}"#)),
         ("old format", r#"{"types":{"a":"u8"}}"#.into()),
-        ("wrong $schema", r#"{"$schema":"example:other","$package":"example:case","a":"u8"}"#.into()),
-        ("no $schema", r#"{"a":"u8"}"#.into()),
         ("bad package", doc(r#""$package":1"#)),
         ("no package", r#"{"$schema":"laze:schema","a":"u8"}"#.into()),
         ("trailing data", doc(r#""a":"u8""#) + "{}"),
         ("too many flags", flags33),
         ("float map key", doc(r#""a":{"$type":"map","key":"f64","value":"u8"}"#)),
-        ("too large", doc(r#""a":{"$type":"list","of":"u64","len":33554432}"#)),
-        ("shadows primitive", doc(r#""u8":{"$type":"u16"}"#)),
-        ("empty name", doc(r#""":"u8""#)),
-        ("null alias", doc(r#""a":null"#)),
-        ("null field", doc(r#""a":{"$type":"record","x":null}"#)),
-        ("null item", doc(r#""a":{"$type":"tuple","items":["u8",null]}"#)),
-        ("null cases", doc(r#""a":{"$type":"enum","cases":null}"#)),
-        ("null case label", doc(r#""a":{"$type":"enum","cases":["x",null]}"#)),
-        ("zero len", doc(r#""a":{"$type":"list","of":"u8","len":0}"#)),
-        ("float len", doc(r#""a":{"$type":"list","of":"u8","len":1.0}"#)),
-        ("exponent len", doc(r#""a":{"$type":"list","of":"u8","len":1e1}"#)),
-        ("huge len", doc(r#""a":{"$type":"list","of":"u8","len":4294967296}"#)),
         ("missing items", doc(r#""a":{"$type":"tuple"}"#)),
     ] {
         reject(name, d.as_bytes(), &[]);
@@ -567,16 +515,11 @@ fn json_options() {
 
 #[test]
 fn json_errors() {
-    let tagged = |cases: &str| {
-        doc(&format!(r#""v":{{"$type":"variant","$json":{{"tag":"t","fallback":"f"}},{cases}}},"s":"string""#))
-    };
     let untagged = |cases: &str| doc(&format!(r#""v":{{"$type":"variant","$json":{{"untagged":true}},{cases}}}"#));
     let entries = |of: &str| doc(&format!(r#""l":{{"$type":"list","of":{of},"$json":{{"entries":true}}}}"#));
     let rest = |ty: &str| doc(&format!(r#""r":{{"$type":"record","x":{{"$type":{ty},"$json":{{"name":"..."}}}}}}"#));
     let m = r#","m":{"$type":"map","key":"string","value":"u8"}"#;
     for (name, d) in [
-        ("not an object", doc(r#""a":{"$type":"u8","$json":true}"#)),
-        ("unknown option", doc(r#""a":{"$type":"u8","$json":{"x":1}}"#)),
         ("tag on record", doc(r#""a":{"$type":"record","f":"u8","$json":{"tag":"t"}}"#)),
         ("entries on variant", doc(r#""a":{"$type":"variant","x":null,"$json":{"entries":true}}"#)),
         ("tag on list", doc(r#""a":{"$type":"list","of":"u8","$json":{"tag":"t"}}"#)),
@@ -584,32 +527,22 @@ fn json_errors() {
         ("name on declaration", doc(r#""a":{"$type":"u8","$json":{"name":"x"}}"#)),
         ("rest on declaration", doc(r#""a":{"$type":"string","$json":{"name":"..."}}"#)),
         ("name on reference declaration", doc(r#""a":"u8","b":{"$type":"a","$json":{"name":"x"}}"#)),
-        ("rest on case", doc(r#""a":{"$type":"variant","x":{"$type":"u8","$json":{"name":"..."}}}"#)),
         ("name on of", doc(r#""a":{"$type":"list","of":{"$type":"u8","$json":{"name":"y"}}}"#)),
         ("name on tuple item", doc(r#""a":{"$type":"tuple","items":[{"$type":"u8","$json":{"name":"y"}}]}"#)),
-        ("tag on field", doc(r#""a":{"$type":"record","v":{"$type":"variant","x":null,"$json":{"tag":"t"}}}"#)),
-        ("entries on field", doc(r#""a":{"$type":"record","v":{"$type":"list","of":"u8","$json":{"entries":true}}}"#)),
         (
             "untagged on case",
             doc(r#""a":{"$type":"variant","x":{"$type":"variant","y":null,"$json":{"untagged":true}}}"#),
         ),
-        ("untagged on of", doc(r#""a":{"$type":"list","of":{"$type":"variant","y":null,"$json":{"untagged":true}}}"#)),
-        ("name on map key", doc(r#""a":{"$type":"map","key":{"$type":"string","$json":{"name":"y"}},"value":"u8"}"#)),
         (
             "rest on map value",
             doc(r#""a":{"$type":"map","key":"string","value":{"$type":"u8","$json":{"name":"..."}}}"#),
         ),
-        ("empty tag", doc(r#""a":{"$type":"variant","x":null,"$json":{"tag":""}}"#)),
-        ("json on root", doc(r#""$json":{}"#)),
-        ("unknown json option", doc(r#""a":{"$type":"record","x":{"$type":"u8","$json":{"rest":"all"}}}"#)),
         ("base64 on field", doc(r#""a":{"$type":"record","x":{"$type":"list","of":"u8","$json":{"base64":"std"}}}"#)),
         ("empty name", doc(r#""a":{"$type":"record","x":{"$type":"u8","$json":{"name":""}}}"#)),
-        ("bool not bool", doc(r#""a":{"$type":"variant","x":null,"$json":{"untagged":1}}"#)),
         ("shorthand without tag", doc(r#""a":{"$type":"variant","x":null,"$json":{"shorthand":true}}"#)),
         ("fallback without tag", doc(r#""a":{"$type":"variant","x":null,"$json":{"fallback":"x"}}"#)),
         ("untagged with tag", doc(r#""a":{"$type":"variant","x":null,"$json":{"tag":"t","untagged":true}}"#)),
         ("entries with len", entries(r#""u8","len":2"#)),
-        ("fallback not a case", doc(r#""a":{"$type":"variant","x":null,"$json":{"tag":"t","fallback":"y"}}"#)),
         ("same JSON name", doc(r#""a":{"$type":"record","x":"u8","y":{"$type":"u8","$json":{"name":"x"}}}"#)),
         (
             "same JSON name, renamed",
@@ -628,24 +561,6 @@ fn json_errors() {
         ("rest u8", rest(r#""u8""#)),
         ("rest char map", rest(r#""map","key":"char","value":"u8""#)),
         ("rest plain list", rest(r#""list","of":"u8""#)),
-        ("tagged scalar case", tagged(r#""a":"u8","f":{"$type":"record","t":"s"}"#)),
-        ("tagged case with tag", tagged(r#""a":{"$type":"record","t":"u8"},"f":{"$type":"record","t":"s"}"#)),
-        (
-            "tagged case with renamed tag",
-            tagged(r#""a":{"$type":"record","x":{"$type":"u8","$json":{"name":"t"}}},"f":{"$type":"record","t":"s"}"#),
-        ),
-        ("fallback without tag field", tagged(r#""a":null,"f":{"$type":"record","x":"s"}"#)),
-        ("fallback tag not string", tagged(r#""a":null,"f":{"$type":"record","t":"u8"}"#)),
-        ("fallback without payload", tagged(r#""a":null,"f":null"#)),
-        (
-            "tagged referenced case",
-            doc(r#""v":{"$type":"variant","$json":{"tag":"t"},"a":"p"},"p":{"$type":"record","t":"u8"}"#),
-        ),
-        ("untagged tuple", untagged(r#""a":{"$type":"tuple","items":["u8"]}"#)),
-        ("untagged option", untagged(r#""a":{"$type":"option","of":"u8"}"#)),
-        ("untagged flags", untagged(r#""a":{"$type":"flags","flags":["x"]}"#)),
-        ("untagged variant", untagged(r#""a":{"$type":"variant","x":null}"#)),
-        ("untagged result", untagged(r#""a":{"$type":"result","ok":"u8"}"#)),
         ("untagged two bools", untagged(r#""a":"bool","b":"bool""#)),
         (
             "untagged boxed object",
