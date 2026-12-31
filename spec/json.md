@@ -97,8 +97,8 @@ Encoding writes the entries in stored order, which is ascending.
 | Value | One JSON value, with whitespace around it and nothing else. |
 | Duplicate keys | An error in every object, keys compared after unescaping. Map, `...` and `entries` members included. It is reported when the object closes, so an error at any of its members or in any of its values comes first, and it comes before a missing field. The member reported is the first, in input order, whose key repeats an earlier one in the object. A variant's one-member object fails at its second member, with `duplicate_key` if that repeats the case's key. |
 | Depth | A value is at most 64 levels deep (`layout.md` Validation). Decoding a deeper one fails `depth_limit` at the region root where validation would fail, and a valid value always encodes. JSON that decoding reads past, such as an unknown member or a value of the wrong type, counts each array and object as one level more than the value it is in, and fails `depth_limit` at one past level 64. A tagged variant's members, its tag included, are in its payload. |
-| Order | Record members, variant members and map entries decode in any order. Encoding writes record fields in declaration order. |
-| Tag | A tagged variant's object is searched for its tag first, and the members before the tag are read as JSON only, as skipped JSON is. So a `syntax`, `bad_utf8` or `depth_limit` error in those members, a missing tag, or an error in the tag's value comes before any other error in those members. Then the members decode in order. |
+| Order | Record members and map entries decode in any order. Only the tag of a tagged variant has a place: first (Tag). Encoding writes a tag, and then record fields in declaration order. |
+| Tag | The first member of a tagged variant's object is its tag, as encoding writes it. So a decoder knows the case before it reads a member of the payload, and never reads a member twice. An object that starts with another member, or has none, fails with `missing_field`. It is read to its end first, as JSON only, as skipped JSON is, so a `syntax`, `bad_utf8` or `depth_limit` error in it comes before that. A later member with the tag's key repeats a key. |
 
 ## Decoding and encoding
 
@@ -115,8 +115,6 @@ Decoding adds the value to the arena. Until it returns, the arena also holds:
   type
 - each key, and each string that is not a `string` of the value, such as the name of a case, until
   it is matched
-- for a tagged variant whose tag is not its first member, the text of the object up to its tag,
-  until the object closes. A variant inside that text reads it there, so no text is held twice.
 
 A `string` goes into the value as it is read, so it needs no room but its own length. A number of up
 to 2^14 bytes is held whole, and a longer one fails with `too_large` in any arena. The value, and
@@ -146,7 +144,7 @@ error, and is written as it is.
 | Option | Encoding |
 | --- | --- |
 | `name` | the field's member key, or the case's name in place of its case name. For `...`, a map with `string` keys or an `entries` list, whose members are written among the record's. |
-| `tag`, `shorthand`, `fallback` | an object with the case's JSON name at key `tag`, merged with the payload record's members. A string when that member is the only one. |
+| `tag`, `shorthand`, `fallback` | an object whose first member has the key `tag` and the case's JSON name, and then the payload record's members. A string when that member is the only one. |
 | `untagged` | the payload alone, or `null` |
 | `entries` | an object, one member per element, in list order |
 | `base64` | a string, the bytes in base64 (`schema.md` Base64) |
@@ -188,7 +186,7 @@ library finds it for a caller that still has the text or can read it again.
 | `duplicate_flag` | a repeated flag name | |
 | `unknown_key` | a member that no field takes, in a record without a `...` field | |
 | `unknown_case` | a variant, enum or tag case, or a flag, not of the type | |
-| `missing_field` | a field that is not an `option` and has no member, or an object without its tag | |
+| `missing_field` | a field that is not an `option` and has no member, or a tagged variant's object whose first member is not its tag | |
 | `bad_key` | a map key that is not its key kind's text. An integer key out of range is `out_of_range`. | |
 | `bad_base64` | a `base64` list's string that encoding would not write | |
 | `unrepresentable` | | a value with no JSON encoding (see Kinds, Options, JSON mapping) |

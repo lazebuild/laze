@@ -26,7 +26,8 @@ as an RPC or a JSON Schema, is described by values of a type that some schema de
 `$schema` names the meta-schema, `schema.json` (see Meta-schema), whose root type is the record
 `schema`. `$schema` is that record's `schema` field, which the rule `schema.schema` requires to be
 `laze:schema`. Inside a schema, a type expression's `$type` is its kind, a case of the meta-schema's
-`type`, or a reference.
+`type`, or a reference. It is the tag of a tagged variant, so it is the first member of the
+expression's object (`json.md` Documents).
 
 ### Packages
 
@@ -581,7 +582,8 @@ field whose JSON name is `t`. The `fallback` case's payload is a record with a f
 Decoding:
 
 1. With `shorthand`, a JSON string `s` decodes as the object `{t: s}`.
-2. The value is an object with a member `t` whose value is a string `c`, or decoding fails.
+2. The value is an object whose first member is `t`, with a string `c` as its value, or decoding
+   fails.
 3. If `c` is the JSON name of a case other than the `fallback`, the value is of that case. Its
    payload decodes from the object without `t`. A case without a payload requires no other members.
 4. Otherwise, with `fallback` `f`, the case is `f`, and its payload decodes from the whole object,

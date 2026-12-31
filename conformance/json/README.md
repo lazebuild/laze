@@ -72,7 +72,7 @@ A runner also checks, for every case:
 | `scalars.json` | `bool`, integer and float kinds, `char`, `string`, trusted types, whitespace. A string and a number that lie across the end of a window of 16 KiB. The longest number, and one that is longer. |
 | `errors.json` | the byte offset of each code (`docs/json-codec.md` Errors) |
 | `containers.json` | lists, records, tuples, maps, options, boxes, sizes. A key and a list longer than a window, and the pointer of an item past it. |
-| `variants.json` | variants, enums, results, flags, `untagged`, `tag`. A tag after more members than a window holds, and an error in one of them. |
+| `variants.json` | variants, enums, results, flags, `untagged`, `tag`. An object whose first member is not its tag, also one longer than a window. |
 | `mapping.json` | `entries`, `...`, `base64`, case and dotted JSON names |
 | `documents.json` | depth (`layout.md` Validation): for each kind that is a level, and for options, a value 64 levels deep, then one 65 levels deep that fails `depth_limit`, decoded and, in the case after it, as arena bytes at the offset of the region root the decoder's pointer names. Skipped JSON at the limit, and in a tagged variant whose members start past it. |
 | `arena.json` | decoded layout, alignment after existing bytes, encoding from bytes |

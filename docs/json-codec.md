@@ -17,8 +17,7 @@ tests one behaviour and the benchmarks compare the same work.
   and options). It builds nothing, reads no schema document and caches nothing.
 - Values are written as bytes at arena offsets, by little-endian stores into byte slices. Decode
   and encode use no `unsafe`, no host structs and no reflection.
-- The codec makes one pass over the input. It has no token buffer, no DOM and no second parse,
-  except the tagged read-ahead (Variants), which is bounded.
+- The codec makes one pass over the input. It has no token buffer, no DOM and no second parse.
 - The codec never holds a text. Decode reads a source through a window, and encode writes a sink in
   pieces. Text in memory is a source, and a text in the arena is a sink. So there is one decode and
   one encode.
@@ -36,7 +35,6 @@ tests one behaviour and the benchmarks compare the same work.
 | window of a decode | 2^14 + 1 bytes, or a quarter of the free bytes if that is less | on entry | `too_large` at 0, if it is under the port's least |
 | number | 2^14 bytes, so it fits in a whole window with the byte after it | when the window is full | `too_large` at the number |
 | key, name of a case or flag | the free bytes | each one, also if it lies whole in the window | `too_large` at the string |
-| text of an object up to its tag | the free bytes | when it leaves the window | `too_large` at the `{` |
 | piece of an encode | 4 KiB, or a quarter of the free bytes if that is less | on entry | `too_large` at 0, if it is under the port's least |
 | levels (`layout.md` Validation), including skipped values | 64 | each value, by its node's `height`, and each skipped `[` or `{` | `depth_limit` |
 | string, or list inline bytes | 2^28 - 1 bytes | each append or staged item | `too_large` at the string or item |
@@ -125,7 +123,6 @@ struct Frame {      // 48 bytes
     next: u32,      // Record: predicted field; List, Map, fixed list: element size; Cased: 1 once read
     aux: Ty,        // List, Map, fixed list: element type; Tagged: the variant; Cased: the case
     dup: u32,       // Record, Tagged: input offset of the first repeated field's value, or 0
-    held: u32,      // Tagged: the bytes of the text before its tag, below `base`
 }
 ```
 
@@ -154,7 +151,6 @@ escape, or a character that the window cuts.
 - A key, and the name of a case or a flag, is looked up before anything is placed. If it lies whole
   in the window, without escapes, it is compared there. Otherwise it goes to the arena's values
   until the lookup is done.
-- The text of an object whose tag is late is held outside the window (Variants).
 
 The result must not depend on how the source cuts its reads. So where a read could end inside a
 token, the decoder reads on before it decides. It also asks for the room that the worst cut would
@@ -221,9 +217,8 @@ by item from the last, or through the sorted indexes for a map whose keys did no
 | Push | When | Popped |
 | --- | --- | --- |
 | window | the decode starts | the decode ends |
-| text of an object up to its tag, if it doesn't lie whole in the window | a tagged object whose first member isn't the tag opens | the object closes |
 | parent frame, 48 bytes, or 36 in Go | a container opens inside another | the container closes, after reloading it |
-| seen bitset, `⌈fields/8⌉` bytes, or `⌈(fields+1)/8⌉` for a tagged payload, where bit `fields` is the tag | record or tagged payload opens | record closes |
+| seen bitset, `⌈fields/8⌉` bytes | record or tagged payload opens | record closes |
 | rest, map or entries element, then a `u32`, the offset of its value in the text | each member of a map or entries list, and each that matched no name of a record | container closes, after the copy |
 | list element | each item | list closes, after the copy |
 | `u32` indexes of the entries, to sort | map, entries or rest close, when the keys do not ascend | right after the copy, or for an entries list after the check |
@@ -402,31 +397,25 @@ Cased, member by member:
 
 Tagged:
 
-1. If the first member's key is the tag, its value must be a string (`wrong_type` at it), looked up
-   in `names`, else the fallback, else `unknown_case` at it.
-2. Otherwise read ahead: scan this object's members, skipping values, until the tag. An object
-   without the tag is `missing_field` at `{`. What leaves the window meanwhile is held in the arena,
-   from the first member on. If it doesn't fit, the decode fails `too_large` at `{`. Then the
-   decoder returns to the first member and reads the held text, and after it the window. An object
-   inside the held text whose own tag is late reads the same bytes, so nesting never holds a text
-   twice.
-3. Push the payload record's bitset with one extra bit. The tag bit is bit `fields`, or for the
-   fallback case the tag field's bit. Set it if the tag was consumed in step 1. The fallback case
-   opens a plain `Record` frame, because its tag is one of its fields, found through `names`.
-4. Decode the members as a record. A member whose key is the tag tests and sets the tag bit. A bit
-   already set is noted in `dup`, as for a field. The member's value is skipped, or for the
-   fallback decoded as the tag field.
+1. The first member's key is the tag. Its value must be a string (`wrong_type` at it), looked up in
+   `names`, else the fallback, else `unknown_case` at it.
+2. An object that starts with another member, or has none, is `missing_field` at `{`. Its other
+   members are skipped first (Skipping), so an error in their JSON wins.
+3. Push the payload record's bitset. The fallback case opens a plain `Record` frame with the bit of
+   its tag field set, because its tag is one of its fields, found through `names`.
+4. Decode the members as a record. A member whose key is the tag repeats it, which is noted in
+   `dup`, as for a field. The member's value is skipped, or for the fallback decoded as the tag
+   field.
 5. A case without a payload has an empty record, with no names and no rest. Any member other than
    the tag is `unknown_key` at it.
 
-Read-ahead runs only on foreign input, since encoders write the tag first. Its cost is bounded:
-each tagged object rescans its own members once, so nested tag-last objects cost at most 64 times
-the input. Benchmark tag-first against tag-last.
+The tag comes first so that a decoder knows the case before it reads a member. A decoder that took
+a later tag would hold the text up to the tag, and read it twice.
 
 ### Skipping
 
-A value is skipped where its class is wrong, in read-ahead, and in a tagged object's repeat check. A
-value of the wrong class is skipped before `wrong_type`, so a syntax error inside it wins. Skipping
+A value is skipped where its class is wrong, in a tagged object whose first member is not its tag,
+and in a tagged object's repeat check. A value of the wrong class is skipped before `wrong_type`, so a syntax error inside it wins. Skipping
 is a loop with a counter. The counter starts at the level of the value that holds the skipped one,
 and the loop fails `depth_limit` at the `[` or `{` that would open level 65. Every byte is validated
 as in decoding, strings included. So any value past level 64 fails, skipped or not, and the pointer
@@ -645,7 +634,7 @@ call that fails. Per-language notes has what TypeScript does.
 
 The arena's peak for a decode is its values plus the top's peak. The top holds the window, the
 staged bytes of the open containers, 4 bytes per staged entry and per permutation entry, one bitset
-per open record, a frame per level, and the text before a late tag. The staged bytes of a list are
+per open record and a frame per level. The staged bytes of a list are
 the bytes that its elements get on close, so for a moment the arena has them twice. The peak of an
 encode is a piece, the frames, and the indexes of an entries list whose keys do not ascend. Neither
 grows with the text.
@@ -723,9 +712,9 @@ The suite must cover:
 - members in declaration order, reversed and shuffled
 - keys with escapes that equal a name (`"\u0061"` for `a`), and the empty key
 - records of 63, 64, 65 and 130 fields (bitset widths)
-- depth 63, 64, 65, for decoded and skipped values (a wrong-type value nested 70 deep, a tag-last
-  object whose skipped member nests 70 deep), and a shorthand string at depth 64
-- tag first, last, missing, repeated, repeated in the fallback
+- depth 63, 64, 65, for decoded and skipped values (a wrong-type value nested 70 deep, an object
+  without its tag first whose member nests 70 deep), and a shorthand string at depth 64
+- tag first, not first, missing, repeated, repeated in the fallback
 - shorthand and fallback with rest fields
 - untagged per class, a string as the 64-bit case, NaN and ±Inf payloads
 - option and box chains, `box<option<T>>` absent and `null`, `cyc`
