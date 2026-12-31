@@ -500,18 +500,20 @@ for each level. Rust has the frames in a fixed array on the native stack, 64 of 
 zeroes only the first 8 of them on each call, because zeroing all took a tenth of the encode of a
 small value.
 
-- The encoder fills a piece on the arena's top, and gives it to the caller when it is full. A string
-  leaves in as many pieces as it takes. An open string keeps what is left of it, and the step that
-  wrote it goes on once it is closed. The caller may add values to the arena between two pieces, so
-  the encoder keeps nothing at the start of the free bytes. It uses no intermediate string, no `fmt`
-  and no token writer that re-validates.
+- The encoder writes to a slice that the caller gives, so the text is not copied. Only a slice too
+  short for a number or a short key gets it from a small spill on the arena's top. A func that
+  writes to a sink gives it a piece on the arena's top. A string leaves in as many pieces as it
+  takes. An open string keeps what is left of it, and the step that wrote it goes on once it is
+  closed. The caller may add values to the arena between two pieces, so the encoder keeps nothing at
+  the start of the free bytes. It uses no intermediate string, no `fmt` and no token writer that
+  re-validates.
 - A record's leaf fields, primitives and enums, are written in its frame step, one after another,
   as a list's leaves are, through any boxes. Only a field that opens a value, or holds an option or
   an untagged variant, ends the step.
 - A comma is written before an item or member unless the last byte of the text is `[` or `{`. A
-  finished value never ends in either, so this needs no state, and it stays right when none options
-  and empty rest fields write nothing. That byte is always in the piece: Rust writes a full piece
-  only once more text follows, and Go keeps the last byte back.
+  finished value never ends in either, so this needs only that byte, and it stays right when none
+  options and empty rest fields write nothing. Rust writes a full piece only once more text follows,
+  so that byte is always in it. Go keeps a copy of it for the next piece.
 - The value is trusted as valid, because it was decoded or validated, so lengths and maps need no
   checks. A valid value is at most 64 levels deep, and each frame is a level, so encoding needs no
   depth check.
