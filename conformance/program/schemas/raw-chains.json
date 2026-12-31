@@ -1,0 +1,15 @@
+{
+  "$schema": "laze:schema",
+
+  "$package": "example:case",
+
+  "link": { "$type": "box", "of": { "$type": "option", "of": "link" } },
+  "chain": { "$type": "record", "a": "link", "$rules": [{ "id": "same", "expression": "this == this" }] },
+  "pair": { "$type": "record", "a": "link", "b": "link" },
+  "holder": { "$type": "record", "l": { "$type": "list", "of": "link" }, "m": { "$type": "map", "key": "u8", "value": "link" }, "v": { "$type": "variant", "x": "link", "y": null } },
+  "box20": { "$type": "box", "of": { "$type": "box", "of": { "$type": "box", "of": { "$type": "box", "of": { "$type": "box", "of": { "$type": "box", "of": { "$type": "box", "of": { "$type": "box", "of": { "$type": "box", "of": { "$type": "box", "of": { "$type": "box", "of": { "$type": "box", "of": { "$type": "box", "of": { "$type": "box", "of": { "$type": "box", "of": { "$type": "box", "of": { "$type": "box", "of": { "$type": "box", "of": { "$type": "box", "of": { "$type": "box", "of": "string" } } } } } } } } } } } } } } } } } } } },
+  "box40": { "$type": "box", "of": { "$type": "box", "of": { "$type": "box", "of": { "$type": "box", "of": { "$type": "box", "of": { "$type": "box", "of": { "$type": "box", "of": { "$type": "box", "of": { "$type": "box", "of": { "$type": "box", "of": { "$type": "box", "of": { "$type": "box", "of": { "$type": "box", "of": { "$type": "box", "of": { "$type": "box", "of": { "$type": "box", "of": { "$type": "box", "of": { "$type": "box", "of": { "$type": "box", "of": { "$type": "box", "of": "box20" } } } } } } } } } } } } } } } } } } } },
+  "box59": { "$type": "box", "of": { "$type": "box", "of": { "$type": "box", "of": { "$type": "box", "of": { "$type": "box", "of": { "$type": "box", "of": { "$type": "box", "of": { "$type": "box", "of": { "$type": "box", "of": { "$type": "box", "of": { "$type": "box", "of": { "$type": "box", "of": { "$type": "box", "of": { "$type": "box", "of": { "$type": "box", "of": { "$type": "box", "of": { "$type": "box", "of": { "$type": "box", "of": { "$type": "box", "of": "box40" } } } } } } } } } } } } } } } } } } },
+  "box60": { "$type": "box", "of": "box59", "$rules": [{ "id": "a", "expression": "this != 'a'" }, { "id": "b", "expression": "this != 'b'" }] },
+  "texts": { "$type": "record", "t": { "$type": "list", "of": "box60" } }
+}

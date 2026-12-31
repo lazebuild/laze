@@ -138,6 +138,21 @@ spec's text, apart from the reference (Oracle, below).
 - a host function's empty string
 - an object as a map literal's key
 
+`expressions.json` covers one CEL expression per define. A define renders `true` if the expression
+gives the result its case is for, and else `false` (`conformance/program` Expression cases):
+
+- the string functions that only a template has, at their edges and over a value of each kind:
+  `charAt`, `indexOf`, `lastIndexOf`, `lowerAscii`, `upperAscii`, `replace`, `split`, `substring`,
+  `trim`, `join` and `strings.quote`
+- the errors of those functions, each with cel-go's message, and the uses of them that do not
+  compile
+- host functions: a call type-checked, an argument of type `any`, a variable and a macro variable
+  that shadow a function, a list and a map as an argument and as a result, a string in 60 boxes as a
+  result, and a call with no answer
+- the steps that exactly pay for a read in 60 boxes, for a `join` and for a call, and one step fewer
+- a map literal at the 24 bytes it needs and a byte under, and a `matches` that 20 steps can't pay
+- a step limit that stops a call before the host is called, and one step more, which calls it
+
 `escape-corpus.json` is a corpus of generated values. The reference writes it from a fixed seed and
 checks that it holds what the reference renders. It has this form:
 
