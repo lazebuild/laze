@@ -1,7 +1,9 @@
 # CEL
 
 A small CEL implementation that reads laze values in place, with cel-go's semantics for the
-subset below. `tests/cel` holds each case's expected compile outcome and results.
+subset below. Its cases are conformance: `conformance/program` (Expression cases) holds what an
+expression gives over a value, `conformance/resolve/expressions.json` the expressions that do not
+compile, and `conformance/template/expressions.json` those only a template set compiles.
 
 ## Pipeline
 
@@ -153,8 +155,7 @@ its semantics (indexes count code points):
 `charAt`, `indexOf`, `lastIndexOf` (one and two argument forms), `lowerAscii`,
 `upperAscii`, `replace` (two and three argument forms), `split` (one and two),
 `substring` (one and two), `trim`, `join` on `list<string>` (zero and one
-argument), and `strings.quote`. Their cases are those of `tests/cel` with
-`"strings": true`. The other functions that library declares, `format` and `reverse`, are
+argument), and `strings.quote`. The other functions that library declares, `format` and `reverse`, are
 rejected. A template set has them, and `$rules` do not.
 
 ## Host variables and functions
@@ -163,6 +164,6 @@ The crate's tests evaluate one expression with `Env`, which is private to the cr
 `Env::compile_with` checks an expression with named variables of given types in scope instead of
 `this`, and `Env::eval_with` binds them to values, given in the same order, and runs the calls of
 the functions the test declares. cel-go has no counterpart, so they're tested by unit tests
-(`tests/internal/cel_host.rs`) and the cases of `tests/cel/host.json`. A template set's
+(`tests/internal/cel_host.rs`). A template set's
 host functions are the members of its world's imports instead (`spec/template.md` Host functions).
 

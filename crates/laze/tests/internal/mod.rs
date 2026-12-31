@@ -2,7 +2,6 @@
 
 mod cel_eval;
 mod cel_host;
-mod cel_suite;
 mod chains;
 mod link_check;
 mod resolve_suite;
