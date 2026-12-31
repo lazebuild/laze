@@ -465,7 +465,7 @@ mod tests {
         let (vs, res) = check(&r, &mut Arena::new(), a.as_bytes(), off, usize::MAX);
         let Err(CheckError::Limit { limit: Limit::Cost, path, spent }) = res else { panic!("{res:?}") };
         assert_eq!(path.len(), 2 * key.len() + "//".len() + vs.len().to_string().len());
-        assert!(vs.len() > 80 && vs.len() as u64 * (key.len() as u64) < spent.steps, "{} violations", vs.len());
+        assert!(vs.len() > 80 && vs.len() as u64 * (key.len() as u64 / 8) < spent.steps, "{} violations", vs.len());
     }
 
     #[test]

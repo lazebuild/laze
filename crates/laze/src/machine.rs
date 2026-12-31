@@ -468,12 +468,15 @@ impl Counters {
                 self.steps = s;
                 Ok(())
             }
-            _ => Err(Stop::Limit(Limit::Cost)),
+            _ => {
+                self.steps = self.limits.steps;
+                Err(Stop::Limit(Limit::Cost))
+            }
         }
     }
 
     pub(crate) fn read_bytes(&mut self, n: u64) -> Result<(), Stop> {
-        self.steps(n.div_ceil(64))
+        self.steps(n.div_ceil(8))
     }
 
     pub(crate) fn unlimited() -> Counters {
@@ -623,7 +626,7 @@ mod exec {
                         code = Words::code(funcs.get(func));
                         self.reset();
                         if !r.is(true) {
-                            self.counters.steps(check::path_bytes(run.bundles, self.memory.record_cells(CHECKS), run.mem))?;
+                            self.counters.read_bytes(check::path_bytes(run.bundles, self.memory.record_cells(CHECKS), run.mem))?;
                             self.paused = Paused { func, base, sp, pc, ..Paused::default() };
                             return Ok(Exit::Violation { rule: f.next, error: r.is_error() });
                         }

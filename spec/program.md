@@ -210,8 +210,8 @@ A run counts its work in steps, by these charges:
 
 - **R1**: each executed instruction costs 1 step, charged first. The instructions of a check's own
   code (Checks) cost none.
-- **R2**: an instruction that inspects or builds string bytes costs 1 step per 64 bytes of its
-  string operands, rounded up, before the work. Then it costs 1 step per 64 bytes of the string it
+- **R2**: an instruction that inspects or builds string bytes costs 1 step per 8 bytes of its
+  string operands, rounded up, before the work. Then it costs 1 step per 8 bytes of the string it
   builds, rounded up, once the length is known and before the string is written. Loads, stores,
   constants, optional wraps, a push of a string onto a list, and a select of an object of the
   select's type inspect no bytes. A select of an object by name, and of a map by a string, pay R2
@@ -231,7 +231,7 @@ A run counts its work in steps, by these charges:
 
 An instruction pays R1, then the charge for its operands, then the charges of its work in order,
 then the charge for its result. It takes each charge from the `steps` of the run's arena
-(`interface.md` Arenas). A charge of more steps than are left is not paid, and the run stops with
+(`interface.md` Arenas). A charge of more steps than are left takes them all, and the run stops with
 `cost_limit`. A stop ends the run. No instruction sees it, and no operator absorbs it. A strict
 instruction with an error operand pays R1 only, and its result is the first error.
 
@@ -816,16 +816,16 @@ The values are of this schema:
 ```
 
 **1.** `this.startsWith('publishers/') && this.contains('/books/')` on the `text`
-`"publishers/1/books/2"` (20 bytes): 11 steps.
+`"publishers/1/books/2"` (20 bytes): 17 steps.
 
 ```
 0 load 0                     1
 1 const 0                    1
-2 call startsWith            1 + ceil(31 / 64) = 2
+2 call startsWith            1 + ceil(31 / 8) = 5
 3 andLeft 8                  1
 4 load 0                     1
 5 const 1                    1
-6 call contains              1 + ceil(27 / 64) = 2
+6 call contains              1 + ceil(27 / 8) = 5
 7 andJoin                    1
 8 ret                        1
 ```
@@ -849,7 +849,7 @@ end, 7 + 5n = 22 steps.
 
 **3.** `this.map(s, s + s)` on the `names` `["abc", "de"]`: 27 steps. Each element takes 8
 instructions and `add`'s R2: 1 over the 2b bytes read and 1 over the 2b bytes built, for strings of
-b bytes up to 32. That is 4 + 2 x 10 + 3 steps.
+b bytes up to 4. That is 4 + 2 x 10 + 3 steps.
 
 ```
 0 load 0

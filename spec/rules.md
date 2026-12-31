@@ -203,12 +203,12 @@ reads or builds long strings, visits the elements of a list or a map, or matches
 that runs each rule, and that reaches the values inside a value, is in the program too (`program.md`
 Checks) and costs no steps of its own.
 
-A violation costs 1 step per byte of its path. The bytes are counted before `~` and `/` are escaped:
-1 for the `/` of each step that adds a token, and the UTF-8 bytes of the token, which is a name, a
-key's text or an index's digits. An implementation has these lengths without reading the names and
-keys.
+A violation costs 1 step per 8 bytes of its path, rounded up. The bytes are counted before `~` and
+`/` are escaped: 1 for the `/` of each step that adds a token, and the UTF-8 bytes of the token,
+which is a name, a key's text or an index's digits. An implementation has these lengths without
+reading the names and keys.
 
 A violation is charged before it is reported, and whether or not the caller reads its path. So a
 check costs the same however it is reported. If too few steps are left for it, the check stops at
-that path and does not report the violation. So the paths that a check reports hold at most 2 bytes
+that path and does not report the violation. So the paths that a check reports hold at most 16 bytes
 for each step it takes. A long key above many values that break a rule stops the check.

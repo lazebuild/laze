@@ -365,7 +365,7 @@ every runtime. One whose arena has too few free bytes stops with `too_large`, at
 that depends on the runtime. What a render builds, the output of each call that is a value, and the
 state of each open define call take bytes. So the arena also bounds how deep define calls nest.
 
-Steps bound the output too, but loosely. A step writes up to 64 bytes of a string, and up to 6 bytes
+Steps bound the output too, but loosely. A step writes up to 8 bytes of a string, and up to 6 bytes
 for each of them once escaped. The JSON of an object also has names, which take no steps. A caller
 that needs a closer bound gives a sink that counts the bytes, and refuses the write that goes past
 it (Output).
@@ -423,26 +423,26 @@ of b bytes each in memory:
 2  jump 7               1
 3  text #0  "<li>"      2                per iteration
 4  load 3               1                per iteration
-5  emit verbatim        1 + ceil(b/64)   per iteration
+5  emit verbatim        1 + ceil(b/8)    per iteration
 6  text #1  "</li>\n"   2                per iteration
 7  forNext 1, 3         1                per iteration, and once more at the end
 9  end                  1
 ```
 
-These instructions take 3 + n(7 + ceil(b/64)) + 2 steps. Binding `items`, a reference, takes 1 step
+These instructions take 3 + n(7 + ceil(b/8)) + 2 steps. Binding `items`, a reference, takes 1 step
 more. The output is n(10 + b) bytes.
 
 Two more examples follow. Each is the body of an export of an HTML-mode set, and each is a case of
 `conformance/template/html.json`:
 
 - `<p>{{ s }}</p>`, with `s` a param given the 32 bytes `<b> is 32 bytes with one escape.`. Binding
-  `s` pays 1 step and R2, which is 1. Then `<p>` pays 2 steps, reading `s` 1, `</p>` 2 and the end
-  1. The hole pays 1 and R2 over the 32 bytes of `s`, though it writes 38. The total is 10 steps.
+  `s` pays 1 step and R2, which is 4. Then `<p>` pays 2 steps, reading `s` 1, `</p>` 2 and the end
+  1. The hole pays 1 and R2 over the 32 bytes of `s`, though it writes 38. The total is 16 steps.
 - `{{ a() }}{{ a() }}`, beside `{% define a() %}<a href="{{ site.s }}">x</a>{% end %}`, with
   `site.s` a value of the 12 bytes `javascript:x`. Each hole streams its call. The call pays 1. Then
-  the define runs: `<a href="` pays 2, reading `site.s` 1, its hole 2, `">x</a>` 2 and its end 1.
-  The hole of the call pays 1. So each of the two holes pays 10, and the export's end pays 1. The
-  total is 21 steps. Each hole puts a report.
+  the define runs: `<a href="` pays 3, reading `site.s` 1, its hole 3, `">x</a>` 2 and its end 1.
+  The hole of the call pays 1. So each of the two holes pays 12, and the export's end pays 1. The
+  total is 25 steps. Each hole puts a report.
 
 ## Output
 
