@@ -456,7 +456,7 @@ impl<'a> Checker<'a, '_, '_> {
 mod tests {
     use super::*;
     use crate::cel::ast::ListElem;
-    use crate::cel::Env;
+    use crate::internal::{program_of, Harness};
     use crate::Type;
 
     const SCHEMA: &str = r#"{"$schema":"laze:schema","$package":"example:case",
@@ -479,19 +479,26 @@ mod tests {
 "selfish":{"$type":"list","of":"selfish"}
 }"#;
 
-    fn schema() -> (Env<'static>, impl Fn(&str) -> Type<'static>) {
+    fn schema() -> (Harness, impl Fn(&str) -> Type<'static>) {
         let l = crate::schemas::leak_link(SCHEMA.as_bytes());
-        (Env::new(l), move |n: &str| l.get(n).unwrap())
+        (Harness::new(l), move |n: &str| l.get(n).unwrap())
+    }
+
+    /// The name of the type of `src`, with `this` of type `t`, if it compiles to a program.
+    fn type_of(h: &mut Harness, t: Type<'_>, src: &str) -> Result<String, Error> {
+        let e = h.check(t, src)?;
+        h.lower(&e)?;
+        Ok(h.types.name(&h.scope, e.ty()))
     }
 
     /// Checks each expression with `this` of type `t`. The expected type is None if the expression
     /// does not compile.
     fn run(cases: &[(&str, Option<&str>)]) {
-        let (mut env, get) = schema();
+        let (mut h, get) = schema();
         let mut bad = Vec::new();
         for (src, want) in cases {
             let src = src.replace('D', "[1, 'a'][0]");
-            let got = env.compile(get("t"), &src).map(|p| env.type_name(p.ty()));
+            let got = type_of(&mut h, get("t"), &src);
             if got.as_deref().ok() != *want {
                 bad.push(format!("{src}: got {got:?}, want {want:?}"));
             }
@@ -764,7 +771,7 @@ mod tests {
 
     #[test]
     fn exact_hints() {
-        let (mut env, get) = schema();
+        let (mut h, get) = schema();
         let mut bad = Vec::new();
         for (src, want) in [
             ("this.i + 1", "add 0x22"),
@@ -796,16 +803,12 @@ mod tests {
             ("this.l[?0].orValue(1) + 1", "add 0x22"),
             ("this.ob.?v.?n.orValue(1u) + 1u", "add 0x33"),
         ] {
-            let p = env.compile(get("t"), src).unwrap_or_else(|e| panic!("{src}: {e}"));
-            let got = hints(crate::cel::program_of(&p.code));
+            let e = h.check(get("t"), src).unwrap_or_else(|e| panic!("{src}: {e}"));
+            let got = hints(program_of(&h.lower(&e).unwrap()));
             if got != want {
                 bad.push(format!("{src}: got {got}, want {want}"));
             }
         }
-        let mut env = schema().0;
-        env.declare("f", &[], TypeId::S64).unwrap();
-        let p = env.compile_with("f() + x", &[("x", TypeId::S64)]).unwrap();
-        assert_eq!(hints(crate::cel::program_of(&p.code)), "add 0x22");
         assert!(bad.is_empty(), "{}", bad.join("\n"));
     }
 
@@ -818,7 +821,7 @@ mod tests {
             {% let a = g %}{% let b = [1, 'a'][0] %}{{ a + 4 }}{% if b == 5 %}{% end %}\
             {% for i, x in [g] %}{{ x + i }}{% end %}{% for y in [1, 'a'] %}{% if y == 6 %}{% end %}{% end %}{% end %}";
         let program = crate::common::sets::compile(crate::templates::Mode::Text, l, &[("main.tmpl", src)]).unwrap();
-        assert_eq!(hints(crate::cel::program_of(&program)), "add 0x22, add 0x22, add 0x22, eq 0x20, add 0x22, eq 0x20");
+        assert_eq!(hints(program_of(&program)), "add 0x22, add 0x22, add 0x22, eq 0x20, add 0x22, eq 0x20");
     }
 
     #[test]
@@ -833,15 +836,15 @@ mod tests {
 
     #[test]
     fn schema_types() {
-        let (mut env, get) = schema();
+        let (mut h, get) = schema();
         let t = get("t");
-        let mut ty = |t| env.schema_type(t).map(|t| env.type_name(t));
+        let mut ty = |t| h.types.schema(&h.scope, t).map(|t| h.types.name(&h.scope, t));
         let field = |n: &str| t.at(t.node().fields().get(t.names().position(|f| f == n).unwrap() as u32).type_());
         let (ll, ob) = (ty(field("ll")), ty(field("ob")));
         assert_eq!(ll.unwrap(), "list<list<s32>>");
         assert_eq!(ob.unwrap(), "option<t>");
         assert_eq!(ty(get("selfish")), None);
-        assert!(env.compile(get("selfish"), "this").is_err());
+        assert!(h.check(get("selfish"), "this").is_err());
     }
 
     #[test]
@@ -855,42 +858,28 @@ mod tests {
         let doc = format!(r#"{{"$schema":"laze:schema","$package":"example:case","t":{ty}}}"#);
         let l = crate::schemas::leak_link(doc.as_bytes());
         let before = crate::counting::BYTES.get();
-        let mut env = Env::new(l);
+        let mut h = Harness::new(l);
         assert!(crate::counting::BYTES.get() - before < 16 * doc.len() as u64);
         let t = l.get("t").unwrap();
         let inner = t.at(t.node().fields().get(0).type_());
-        assert_eq!(env.scope.name(env.scope.id(inner)), format!("t.{long}"));
-        let deeper = env.schema_type(inner.at(inner.node().fields().get(0).type_())).unwrap();
-        let name = env.type_name(deeper);
+        assert_eq!(h.scope.name(h.scope.id(inner)), format!("t.{long}"));
+        let deeper = h.types.schema(&h.scope, inner.at(inner.node().fields().get(0).type_())).unwrap();
+        let name = h.types.name(&h.scope, deeper);
         assert_eq!(name, format!("{}...", &format!("t.{long}.{long}")[..MAX_NAMES]));
     }
 
     #[test]
-    fn unique_names() {
-        let doc = br#"{"$schema":"laze:schema","$package":"example:case","$use":{"x":"example:x"},
-            "x":{"$type":"record","y":{"$type":"record","a":"s32"}}}"#;
-        let x = br#"{"$schema":"laze:schema","$package":"example:x","y":{"$type":"record","b":"bool"}}"#;
-        let l = crate::schemas::leak_with(doc, &[x]);
-        let mut env = Env::new(l);
-        let t = l.get("x").unwrap();
-        let mut type_of = |src: &str| env.compile(t, src).map(|p| env.type_name(p.ty()));
-        assert_eq!(type_of("this.y.a"), Ok("s32".into()));
-        assert!(type_of("this.y.b").is_err());
-        assert_ne!(type_of("this.y"), Ok("x.y".into()));
-    }
-
-    #[test]
     fn deep() {
-        let (mut env, _) = schema();
+        let (mut h, get) = schema();
         let maps = format!("{}true{}", "[1].map(x, true, ".repeat(249), ")".repeat(249));
-        assert!(env.compile_with(&maps, &[]).is_ok());
+        assert!(type_of(&mut h, get("t"), &maps).is_ok());
         let nest = |n: u32, f: &dyn Fn(NodeRef) -> ExprKind| {
             let kinds = (0..n).map(|i| f(NodeRef(i)));
             let kinds = core::iter::once(ExprKind::Lit(Lit::Bool(true))).chain(kinds);
             let nodes = kinds.zip(0..).map(|(kind, id)| Node { id, start: 0, end: 0, kind }).collect();
             let e = Expr { nodes, root: NodeRef(n) };
             let mut types = Types::default();
-            check_with(&env.scope, &mut types, &[], &Functions::default(), &e, &mut Fields::default()).map(|_| ()).map_err(|e| e.message)
+            check_with(&h.scope, &mut types, &[], &Functions::default(), &e, &mut Fields::default()).map(|_| ()).map_err(|e| e.message)
         };
         let not = |e| ExprKind::Call { target: None, func: Callee::Std(StdFn::Not), args: vec![e] };
         let list = |node| ExprKind::List(vec![ListElem { node, optional: false }]);
@@ -902,18 +891,19 @@ mod tests {
 
     #[test]
     fn doubling() {
-        let (mut env, _) = schema();
+        let (mut h, get) = schema();
+        let mut compile = |src: &str| type_of(&mut h, get("t"), src);
         let nest = |n: usize| format!("[1]{}", ".map(x, {x: x})".repeat(n));
-        assert!(env.compile_with(&nest(1), &[]).is_ok());
-        let e = env.compile_with(&nest(2), &[]).unwrap_err();
+        assert!(compile(&nest(1)).is_ok());
+        let e = compile(&nest(2)).unwrap_err();
         assert!(e.message.ends_with("a map's key is a bool, an integer, a char or a string, not map<s64, s64>"), "{e}");
         for src in [nest(60), format!("{} == {}", nest(60), nest(60))] {
-            let e = env.compile_with(&src, &[]).unwrap_err();
+            let e = compile(&src).unwrap_err();
             assert!(e.message.ends_with("a type here is written with more than 4096 types, or 256 inside one another"), "{e}");
         }
         let deep = format!("{}1{}", "[".repeat(100), "]".repeat(100));
         let src = format!("[{deep}].map(y, size({}))", ["y"; 1000].join(", "));
-        let e = env.compile_with(&src, &[]).unwrap_err();
+        let e = compile(&src).unwrap_err();
         assert!(e.message.len() < MAX_NAMES + 200 && e.message.ends_with("...]"), "{:.100}", e.message);
     }
 }

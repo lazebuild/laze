@@ -322,12 +322,12 @@ fn elem_step(d: Type<'_>) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cel::Env;
+    use crate::internal::Harness;
     use crate::machine::check::{CheckError, Rules};
     use crate::link::Limit;
     use crate::view::View;
-    use crate::{Budget, Limits};
-    use crate::machine::{Bound, Machine, NoCalls, Run, Slot, Stop};
+    use crate::Budget;
+    use crate::machine::Slot;
 
     #[test]
     fn patterns() {
@@ -460,37 +460,19 @@ mod tests {
         assert_eq!(e.to_string(), "bad_char at offset 8");
     }
 
-    fn run_one(env: &Env, program: &(Vec<u8>, Bound), f: u32, this: Option<(Type<'static>, u32)>, mem: &[u8]) -> (Result<Slot, Stop>, u64) {
-        let (code, bound) = program;
-        let run = Run { bundles: &env.bundles, program: crate::cel::program_of(code), bound, mem, args: &[], values: &[], bounds: &[] };
-        let mut work = crate::view::Arena::new();
-        let mut m = Machine::new(&mut work);
-        let plan = Machine::plan(&bound.sizes, 1, [0; crate::machine::REGIONS], [0; crate::machine::REGIONS]);
-        m.ready(&plan, Limits { steps: u64::MAX, ..Limits::untrusted(0) }).unwrap();
-        if let Some((ty, off)) = this {
-            m.push_value(&run, crate::machine::host::global(&env.bundles, ty), off).unwrap();
-        }
-        let r = m.run(&run, f, &mut NoCalls);
-        (r, m.spent().steps)
-    }
-
     #[test]
     fn compare_depth_skips_item() {
         let schema = br#"{"$schema":"laze:schema","$package":"example:case","t":{"$type":"record","next":{"$type":"option","of":"b"},"v":"s64"},"b":{"$type":"box","of":"t"}}"#;
         let l = crate::schemas::leak_link(schema);
-        let env = Env::new(l);
+        let mut h = Harness::new(l);
         let ty = l.get("t").unwrap();
         let next = ty.node().fields().get(ty.names().position(|n| n == "next").unwrap() as u32);
         assert_eq!(ty.child(next.type_()).node().disc_size(), 1);
         let mut mem = [0; 64];
         mem[next.offset() as usize] = 1;
-        let mut types = Types::default();
-        let this = types.schema(&env.scope, ty).unwrap();
         let mut eval = |src: &str| {
-            let p = env.scope.check(&mut types, src, &[("this", this)], &mut Fields::default()).unwrap();
-            let mut b = Builder::new(&env.scope, None);
-            let f = b.lower(&types, &p, &[("this", Var::Local(0))]).unwrap().0;
-            run_one(&env, &env.bind(b).unwrap(), f, Some((ty, 0)), &mem).0.unwrap()
+            let e = h.check(ty, src).unwrap();
+            h.run(&h.lower(&e).unwrap(), Some((ty, 0)), &mem).0.unwrap()
         };
         let depth = eval("this == this");
         assert!(depth.is_error() && depth.mark == crate::formats::program::Error::CompareDepth as u8);
@@ -504,18 +486,14 @@ mod tests {
     fn box_this_costs_as_its_record() {
         let schema = br#"{"$schema":"laze:schema","$package":"example:case","t":{"$type":"record","v":"s64"},"b":{"$type":"box","of":"t"}}"#;
         let l = crate::schemas::leak_link(schema);
-        let env = Env::new(l);
+        let mut h = Harness::new(l);
         let mem = [4, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0];
-        let mut types = Types::default();
         let mut steps = |name: &str, off: u32| {
             let ty = l.get(name).unwrap();
-            let this = types.schema(&env.scope, ty).unwrap();
-            let p = env.scope.check(&mut types, "this.v", &[("this", this)], &mut Fields::default()).unwrap();
-            let mut b = Builder::new(&env.scope, None);
-            let f = b.lower(&types, &p, &[("this", Var::Local(0))]).unwrap().0;
-            let (v, steps) = run_one(&env, &env.bind(b).unwrap(), f, Some((ty, off)), &mem);
+            let e = h.check(ty, "this.v").unwrap();
+            let (v, spent) = h.run(&h.lower(&e).unwrap(), Some((ty, off)), &mem);
             assert_eq!(v.unwrap(), Slot::int(7));
-            steps
+            spent.steps
         };
         assert_eq!(steps("b", 0), steps("t", 4) + 1);
     }

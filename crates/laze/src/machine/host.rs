@@ -15,13 +15,7 @@ use core::ops::Range;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Refused {
     Type,
-    #[cfg(all(test, feature = "compile"))]
-    Depth,
-    #[cfg(all(test, feature = "compile"))]
-    Unlinked,
     Invalid(u32, crate::view::Error),
-    #[cfg(all(test, feature = "compile"))]
-    Twice,
 }
 
 impl Refused {

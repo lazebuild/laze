@@ -206,12 +206,6 @@ impl<'v> MapRef<'v> {
         (i < self.len()).then(|| (part(0), part(1)))
     }
 
-    #[cfg(all(test, feature = "compile"))]
-    /// The entries, in ascending order of key.
-    pub fn iter(&self) -> impl Iterator<Item = (ValueRef<'v>, ValueRef<'v>)> + 'v {
-        let m = *self;
-        (0..m.len()).map(move |i| m.entry(i).expect("an entry in range"))
-    }
 
     pub(crate) fn entries(&self, t: Type<'_>) -> Option<View<'v>> {
         in_memory(self.at, self.s, kind::MAP_MEM, t)

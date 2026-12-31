@@ -79,11 +79,6 @@ pub(crate) struct Scope<'s> {
 }
 
 impl<'s> Scope<'s> {
-    #[cfg(test)]
-    pub(crate) fn of(package: Package<'s>) -> Scope<'s> {
-        Scope::named(&[(None, package)])
-    }
-
     pub(crate) fn for_package(package: Package<'s>) -> Scope<'s> {
         let aliases = package.linked().schema.uses().get().into_iter().flatten().map(|e| Some(e.key().as_str()));
         let imports = (0..package.linked().imports.len() as u32).map(|i| package.import(i));

@@ -17,7 +17,7 @@ counts the program the reference compiler emits (`spec/program.md`), and changes
 | `chains.json` | a string in 60 boxes, with the rules of the outermost box |
 | `drawing.json` | rules on a record, on a variant in its list and on the records in a case's list, over an enum, flags, an option and `has` of a case |
 | `employee.json` | rules with messages on a record and on its fields, reached again through an option of a box of the same type, and a list macro |
-| `maps.json` | `maxLength`, `pattern` and `required` called on the fields of a record of maps |
+| `maps.json` | `maxLength`, `pattern` and `required` called on the fields of a record of maps. A number from a list of mixed kinds looked up in a map of `u64`, of `s64` and in a new map: it converts without loss to the kind of the keys, or is in no entry. |
 | `record.json` | a rule on a record with a field of each kind, on a record that reaches itself through an option of a box, and on a variant's case |
 | `user.json` | string sizes, and a rule across fields |
 | `meta.json` | `schema.json`'s rules on documents of 2^16 fields, cases or declarations, which a check runs within its steps, and on a rule's `of` and `overloads` that repeat a kind. |

@@ -601,8 +601,6 @@ impl<'i> Export<'i> {
             Stop::Call { func, offset, code, message } => {
                 (offset, format!("{code}: {}: {message}", self.instance.callees[func as usize].name))
             }
-            #[cfg(all(test, feature = "compile"))]
-            Stop::Host { .. } => unreachable!("a set calls members"),
         };
         Stopped::Failed(Error { at: place(at), message })
     }

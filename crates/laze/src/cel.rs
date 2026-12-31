@@ -13,12 +13,7 @@ pub(crate) mod rules;
 pub(crate) mod scope;
 
 #[cfg(test)]
-mod eval;
-
-#[cfg(test)]
 pub(crate) use ast::Lit;
-#[cfg(test)]
-pub(crate) use eval::{program_of, Env, EvalError, FnId, Program};
 #[cfg(test)]
 pub(crate) use rules::{rules_of, Rule};
 pub(crate) use scope::Scope;
