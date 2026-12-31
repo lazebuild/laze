@@ -1,6 +1,6 @@
 use crate::common;
-use laze::cel::Env;
-use laze::machine::{Limits, Spent};
+use crate::internal::Harness;
+use laze::machine::Spent;
 use laze::formats::program::{Builtin, Opcode};
 use laze::view::Arena;
 
@@ -41,14 +41,16 @@ fn listing(code: &[u8]) -> String {
 
 fn example(ty: &str, input: &str, expr: &str, code: &str, steps: u64, bytes: u64) {
     let l = common::loader::link(SCHEMA.as_bytes());
-    let mut env = Env::new(l);
-    env.declare_strings();
+    let mut h = Harness::new(l);
+    h.scope.strings = true;
     let t = l.get(ty).unwrap();
     let mut a = Arena::new();
-    let off = laze::json::decode(l.get(ty).unwrap(), input.as_bytes(), &mut a).unwrap();
-    let p = env.compile(t, expr).unwrap();
-    let got = listing(&p.code);
-    let (_, spent) = env.eval_at(&mut Arena::new(), &p, a.as_bytes(), off, Limits { steps: u64::MAX, bytes: Limits::MAX_BYTES, output: 0, depth: 0 }).unwrap();
+    let off = laze::json::decode(t, input.as_bytes(), &mut a).unwrap();
+    let e = h.check(t, expr).unwrap();
+    let program = h.lower(&e).unwrap();
+    let got = listing(&program);
+    let (r, spent) = h.run(&program, Some((t, off)), a.as_bytes());
+    r.unwrap();
     let want: String = code.lines().map(|l| format!("{}\n", l.trim())).collect();
     assert_eq!(got, want, "{expr}");
     assert_eq!(spent, Spent { steps, bytes }, "{expr}");

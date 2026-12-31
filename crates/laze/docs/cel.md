@@ -120,20 +120,20 @@ has more than 2^16 instructions, in every environment.
 
 ## Names
 
-An expression refers to what its `Env` holds: the types of the linked schemas, their names and the
-functions a host declares. A type is read where it is, in its schema's layout and document, so one
-costs nothing until an expression uses it. `Env::schema_type` gives the `TypeId` of a schema type,
-or `None` for a type of a schema the `Env` does not hold or one past a limit. A `TypeId` is of its
-`Env`'s table, which no other `Env` reads. An alias is the type it names, and a type with `$rules`
+An expression refers to what its `Scope` holds: the types of the linked schemas, their names and
+the functions a template set declares. A type is read where it is, in its schema's layout and
+document, so one costs nothing until an expression uses it. `Types::schema` gives the `TypeId` of a
+schema type, or `None` for a type of a schema the `Scope` does not hold or one past a limit. A
+`TypeId` is of its `Types` table, which no other reads. An alias is the type it names, and a type with `$rules`
 on a reference is its own.
 
-In an `Env::new(linked)`, a declared type is named by its declared name, `alias.name` for a
+A declared type is named by its declared name, `alias.name` for a
 declaration of an import, or for an anonymous type the path it's first reached by, depth-first in
 sorted declaration order. A path that names an earlier type is replaced by the type's number,
 `#<n>`, so names are unique. In an error of a schema's `$rules` every object type is named by its
 number, since types of two schemas may share a path.
 
-A program, for an expression, a schema's rules or a template set, takes at most 2^23 bytes (laze
+A program, for a schema's rules or a template set, takes at most 2^23 bytes (laze
 `spec/program.md` Program). A compile stops once it is past that.
 
 ## Errors
@@ -142,28 +142,21 @@ An expression that does not parse or type-check, or a pattern that does not comp
 `cel::Error`: a message and the byte offset in the source where it was found. A failure of no
 one place, such as a program past its bytes, is at offset 0.
 
-An evaluation that ends without a value is an `EvalError`: `Limit` past a limit, `Host` for a
-host function that failed, and `Variable` for a variable given a value it can't take. An
-expression may also evaluate to an error, such as a division by zero. That is its value, a
-`ValueRef::Error`, whose message is the text laze `spec/program.md` Errors gives, which is
-cel-go's.
+An expression may evaluate to an error, such as a division by zero. That is its value, whose
+message is the text laze `spec/program.md` Errors gives, which is cel-go's. A check reports it as
+`eval_error`, and a render fails with it.
 
 ## Strings
 
-`Env::declare_strings` declares these functions from cel-go's `ext.Strings()` library, with
-its semantics (indexes count code points):
+A template set also has these functions from cel-go's `ext.Strings()` library, with its semantics
+(indexes count code points):
 `charAt`, `indexOf`, `lastIndexOf` (one and two argument forms), `lowerAscii`,
 `upperAscii`, `replace` (two and three argument forms), `split` (one and two),
 `substring` (one and two), `trim`, `join` on `list<string>` (zero and one
 argument), and `strings.quote`. The other functions that library declares, `format` and `reverse`, are
-rejected. A template set has them, and `$rules` do not.
+rejected. `$rules` have none of them.
 
-## Host variables and functions
+## Host functions
 
-The crate's tests evaluate one expression with `Env`, which is private to the crate.
-`Env::compile_with` checks an expression with named variables of given types in scope instead of
-`this`, and `Env::eval_with` binds them to values, given in the same order, and runs the calls of
-the functions the test declares. cel-go has no counterpart, so they're tested by unit tests
-(`tests/internal/cel_host.rs`). A template set's
-host functions are the members of its world's imports instead (`spec/template.md` Host functions).
-
+A template set's host functions are the members of its world's imports (`spec/template.md` Host
+functions). `$rules` have none.

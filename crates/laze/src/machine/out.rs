@@ -89,39 +89,6 @@ impl<'c> Out<'c> {
         self.somes = somes;
     }
 
-    /// Validates and writes the value of schema type `ty` at `off` in `mem`, a memory that the call
-    /// reads. It costs a step for each 64 bytes of the span of the value.
-    ///
-    /// If the value is not valid, the call fails even if the host function returns no error.
-    ///
-    /// # Panics
-    ///
-    /// If the call does not read `mem`.
-    #[cfg(all(test, feature = "compile"))]
-    pub fn laze(&mut self, ty: crate::Type<'_>, mem: &[u8], off: u32) -> Result<(), crate::view::Error> {
-        if self.fail.is_some() {
-            return Ok(());
-        }
-        if self.run.bundles.schemas.find(ty.linked().hash).is_none() {
-            if self.begin() {
-                self.refuse(Refused::Type);
-            }
-            return Ok(());
-        }
-        match validated(ty.validate_in(mem, off, self.above.claims())) {
-            Err(s) => self.stop(s),
-            Ok(Err(e)) => {
-                self.refuse(Refused::Invalid(off, e));
-                return Err(e);
-            }
-            Ok(Ok(valid)) => {
-                let m = (0..=self.run.args.len() as u8).find(|&i| core::ptr::eq(self.run.mem(i), mem));
-                self.give_valid(m.expect("a memory the call reads"), ty, off, valid);
-            }
-        }
-        Ok(())
-    }
-
     /// Writes the value of schema type `ty` at `off` in memory `m`, which validated as `n` bytes in
     /// a span of `span`.
     pub(crate) fn give_valid(&mut self, m: u8, ty: crate::Type<'_>, off: u32, (n, span): (u64, u64)) {

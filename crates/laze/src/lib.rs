@@ -269,8 +269,6 @@ pub use linked::{hash_eq, Interface, LinkCode, LinkError, Linked, Package, Schem
 pub mod schemas;
 #[cfg(feature = "runtime")]
 pub mod templates;
-#[cfg(all(test, feature = "compile"))]
-mod value;
 #[cfg(feature = "runtime")]
 pub mod values;
 pub mod view;

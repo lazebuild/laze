@@ -9,8 +9,6 @@ mod bundles;
 pub mod check;
 mod eq;
 pub(crate) mod host;
-#[cfg(all(test, feature = "compile"))]
-mod import;
 mod memory;
 pub(crate) mod out;
 pub(crate) mod read;
@@ -26,8 +24,6 @@ mod suite;
 
 pub use bundles::LoadError;
 pub(crate) use bundles::{Bound, Bundles};
-#[cfg(all(test, feature = "compile"))]
-pub(crate) use import::{Shape, ANY};
 #[cfg(feature = "compile")]
 pub(crate) use bundles::Schemas;
 #[cfg(feature = "compile")]
@@ -202,17 +198,10 @@ pub(crate) struct Counters {
 pub(crate) enum Stop {
     Limit(Limit),
     Arena,
-    #[cfg(all(test, feature = "compile"))]
-    Host { func: u32, offset: u32, message: alloc::string::String },
     Call { func: u32, offset: u32, code: &'static str, message: alloc::string::String },
     Render(alloc::string::String),
     At(u32, alloc::string::String),
     Refused,
-}
-
-#[cfg(all(test, feature = "compile"))]
-pub(crate) trait Calls {
-    fn host(&mut self, m: &mut Machine<'_>, run: &Run, func: u32, offset: u32, args: Range<usize>) -> Result<Slot, Stop>;
 }
 
 #[derive(Clone, Copy)]
@@ -252,18 +241,7 @@ pub(crate) enum Exit {
     Violation { rule: u32, error: bool },
 }
 
-#[cfg(all(test, feature = "compile"))]
-pub(crate) struct NoCalls;
-
-#[cfg(all(test, feature = "compile"))]
-impl Calls for NoCalls {
-    fn host(&mut self, _: &mut Machine<'_>, _: &Run, _: u32, _: u32, _: Range<usize>) -> Result<Slot, Stop> {
-        unreachable!("a call of an undeclared function")
-    }
-}
-
-/// The most lists, maps, objects and optionals that may nest in each other in a comparison, or in a
-/// value that a host gives.
+/// The most lists, maps, objects and optionals that may nest in each other in a comparison.
 pub const MAX_COMPARE_DEPTH: usize = 512;
 
 #[derive(Clone, Copy)]
@@ -456,11 +434,6 @@ impl<'w> Machine<'w> {
     }
 }
 
-#[cfg(all(test, feature = "compile"))]
-pub(crate) fn view<'v>(run: Run<'v>, work: &'v crate::view::Arena, s: Slot) -> crate::machine::views::ValueRef<'v> {
-    views::ValueRef::of(views::At { run, cells: work.buffer().as_chunks().0 }, s)
-}
-
 impl Counters {
     pub(crate) fn steps(&mut self, n: u64) -> Result<(), Stop> {
         match self.steps.checked_add(n) {
@@ -556,21 +529,14 @@ mod exec {
 
     impl Machine<'_> {
         #[cfg(all(test, feature = "compile"))]
-        pub(crate) fn run(&mut self, run: &Run, func: u32, calls: &mut dyn Calls) -> Result<Slot, Stop> {
+        pub(crate) fn run(&mut self, run: &Run, func: u32) -> Result<Slot, Stop> {
             let params = run.program.funcs().get(func).params() as usize;
             let base = self.len().checked_sub(params).expect("an argument for each param");
-            let mut start = Start::Func(func, base);
-            let r = loop {
-                match self.exec(run, start, None) {
-                    Ok(Exit::Done(s)) => break Ok(s),
-                    Ok(Exit::Host) => match calls.host(self, run, self.paused.host, self.paused.offset, self.paused.args()) {
-                        Ok(s) => start = Start::Resume(s),
-                        Err(e) => break Err(e),
-                    },
-                    Ok(Exit::Violation { .. }) => unreachable!("a violation outside a check"),
-                    Err(e) => break Err(e),
-                }
-            };
+            let r = self.exec(run, Start::Func(func, base), None).map(|exit| match exit {
+                Exit::Done(s) => s,
+                Exit::Host => unreachable!("a call outside a render"),
+                Exit::Violation { .. } => unreachable!("a violation outside a check"),
+            });
             self.memory.set_used(STACK, 16 * base);
             r
         }
@@ -1587,58 +1553,25 @@ mod exec {
 
 #[cfg(all(test, feature = "compile"))]
 mod tests {
-    use super::host::Refused;
-    use super::ANY;
     use super::*;
     use crate::counting::ALLOCS;
     use crate::formats::program::Opcode;
-    use crate::value::{Value, ValueRef};
     use crate::Budget;
     use crate::cel::lower::Builder;
     use crate::cel::scope::Fields;
-    use crate::cel::infer::{Type, TypeId, Types};
-    use crate::cel::Env;
+    use crate::internal::{program_of, Harness};
     use crate::view::Arena;
-
-    fn fitted<'w>(bound: &Bound, limits: Limits, work: &'w mut Arena) -> Machine<'w> {
-        let mut m = Machine::new(work);
-        m.ready(&Machine::plan(&bound.sizes, 1, [0; REGIONS], [0; REGIONS]), limits).unwrap();
-        m
-    }
-
-    #[test]
-    fn host_result_grows_once() {
-        let mut env = Env::new(crate::formats::meta::PACKAGE);
-        env.declare("f", &[], TypeId::STRING).unwrap();
-        let p = env.compile_with("f()", &[]).unwrap();
-        let text = "x".repeat(1 << 20);
-        let limits = Limits { steps: u64::MAX, bytes: Limits::MAX_BYTES, output: 0, depth: 0 };
-        let mut grew = 0;
-        let mut work = Arena::new();
-        let v = env.eval_with(&mut work, &p, &[], &[], limits, &mut |_, _, out| {
-            let before = ALLOCS.with(|n| n.get());
-            out.value(text.as_str());
-            grew = ALLOCS.with(|n| n.get()) - before;
-            Ok(())
-        });
-        assert!(matches!(v, Ok((ValueRef::String(s), _)) if s.as_str() == text));
-        assert_eq!(grew, 1);
-    }
 
     #[test]
     #[should_panic(expected = "not of its hinted kind 5")]
     fn wrong_hint_asserts() {
         let l = crate::schemas::leak_link(br#"{"$schema":"laze:schema","$package":"example:case","t":"s64"}"#);
-        let env = Env::new(l);
-        let mut types = Types::default();
-        let p = env.scope.check(&mut types, "1 + 1", &[], &mut Fields::default()).unwrap();
-        let mut b = Builder::new(&env.scope, None);
-        let f = b.lower(&types, &p, &[]).unwrap().0;
+        let mut h = Harness::new(l);
+        let p = h.scope.check(&mut h.types, "1 + 1", &[], &mut Fields::default()).unwrap();
+        let mut b = Builder::new(&h.scope, None);
+        let f = b.lower(&h.types, &p, &[]).unwrap().0;
         b.funcs[f as usize].code[2] = Opcode::Add as u32 | 0x52 << 8;
-        let (code, bound) = env.bind(b).unwrap();
-        let run = Run { bundles: &env.bundles, program: crate::cel::program_of(&code), bound: &bound, mem: &[], args: &[], values: &[], bounds: &[] };
-        let limits = Limits { steps: u64::MAX, bytes: 1 << 20, output: 0, depth: 0 };
-        let _ = fitted(&bound, limits, &mut Arena::new()).run(&run, f, &mut NoCalls);
+        let _ = h.run(&b.finish(None).unwrap(), None, &[]);
     }
     #[test]
     fn bytes_limit_ceiling() {
@@ -1650,112 +1583,27 @@ mod tests {
         m.ready(&Machine::plan(&Sizes::default(), 0, [0; REGIONS], [0; REGIONS]), Limits { steps: 0, bytes: u64::MAX, output: 0, depth: 0 }).unwrap();
         assert_eq!(m.counters.limits.bytes, Limits::MAX_BYTES);
     }
-    #[test]
-    fn import_bounds_optionals() {
-        let l = crate::schemas::leak_link(br#"{"$schema":"laze:schema","$package":"example:case","t":"s64"}"#);
-        let env = Env::new(l);
-        let (code, bound) = env.bind(Builder::new(&env.scope, None)).unwrap();
-        let run = Run { bundles: &env.bundles, program: crate::cel::program_of(&code), bound: &bound, mem: &[], args: &[], values: &[], bounds: &[] };
-        let limits = Limits { steps: u64::MAX, bytes: Limits::MAX_BYTES, output: 0, depth: 0 };
-        let mut work = Arena::new();
-        let mut m = fitted(&bound, limits, &mut work);
-        let mut v = Value::Int(1);
-        for _ in 0..u16::MAX {
-            v = Value::Optional(Some(Box::new(v)));
-        }
-        assert_eq!(m.import(&run, 0, &v, &[], ANY).unwrap().unwrap().somes, u16::MAX);
-        let v = Value::Optional(Some(Box::new(v)));
-        assert_eq!(m.import(&run, 0, &v, &[], ANY), Err(Stop::Limit(Limit::Cost)));
-    }
-    #[test]
-    fn import_reserves_what_it_paid() {
-        let l = crate::schemas::leak_link(br#"{"$schema":"laze:schema","$package":"example:case","t":"s64"}"#);
-        let env = Env::new(l);
-        let (code, bound) = env.bind(Builder::new(&env.scope, None)).unwrap();
-        let run = Run { bundles: &env.bundles, program: crate::cel::program_of(&code), bound: &bound, mem: &[], args: &[], values: &[], bounds: &[] };
-        let limits = Limits { steps: u64::MAX, bytes: 1 << 10, output: 0, depth: 0 };
-        let mut work = Arena::new();
-        let mut m = fitted(&bound, limits, &mut work);
-        let empty = m.memory.top();
-        let v = Value::List(alloc::vec![Value::Int(1); 1 << 16]);
-        assert_eq!(m.import(&run, 0, &v, &[], ANY).err(), Some(Stop::Limit(Limit::Memory)));
-        assert_eq!(m.counters.bytes, 1 << 10);
-        assert_eq!(m.memory.top(), empty);
-    }
-
-    fn nested(types: &mut Types, n: usize, mut v: Value<'static>, mut t: TypeId) -> (Value<'static>, TypeId) {
-        for _ in 0..n {
-            v = Value::List(alloc::vec![v]);
-            t = types.add(Type::List(t)).unwrap();
-        }
-        (v, t)
-    }
-
-    #[test]
-    fn import_depth() {
-        let l = crate::schemas::leak_link(br#"{"$schema":"laze:schema","$package":"example:case","t":"s64"}"#);
-        let env = Env::new(l);
-        let (code, bound) = env.bind(Builder::new(&env.scope, None)).unwrap();
-        let run = Run { bundles: &env.bundles, program: crate::cel::program_of(&code), bound: &bound, mem: &[], args: &[], values: &[], bounds: &[] };
-        let limits = Limits { steps: u64::MAX, bytes: 1 << 20, output: 0, depth: 0 };
-        let mut v = Value::Bool(true);
-        for d in (0..MAX_COMPARE_DEPTH as i64).rev() {
-            v = match d % 2 {
-                0 => Value::List(alloc::vec![Value::Int(d), v, Value::Int(d)]),
-                _ => Value::Map(alloc::vec![(Value::Int(d), v), (Value::Int(d + 1), Value::Int(d))]),
-            };
-        }
-        let mut work = Arena::new();
-        let mut m = fitted(&bound, limits, &mut work);
-        let s = m.import(&run, 0, &v, &[], ANY).unwrap().unwrap();
-        assert_eq!(m.counters.steps, 1 + (3 + 4) * MAX_COMPARE_DEPTH as u64 / 2);
-        drop(m);
-        let mut at = view(run, &work, s);
-        for d in 0..MAX_COMPARE_DEPTH as i64 {
-            let int = |v: Option<ValueRef>| matches!(v, Some(ValueRef::Int(i)) if i == d);
-            at = match at {
-                ValueRef::List(l) => {
-                    assert!(l.len() == 3 && int(l.get(0)) && int(l.get(2)), "depth {d}");
-                    l.get(1).unwrap()
-                }
-                ValueRef::Map(m) => {
-                    assert!(m.len() == 2 && int(m.entry(1).map(|e| e.1)), "depth {d}");
-                    let (k, v) = m.entry(0).unwrap();
-                    assert!(int(Some(k)), "depth {d}");
-                    v
-                }
-                v => panic!("{v:?} at depth {d}"),
-            };
-        }
-        assert!(matches!(at, ValueRef::Bool(true)));
-
-        let v = Value::List(alloc::vec![v]);
-        let mut work = Arena::new();
-        let mut m = fitted(&bound, limits, &mut work);
-        assert_eq!(m.import(&run, 0, &v, &[], ANY).unwrap(), Err(Refused::Depth));
-    }
-
     #[cfg(feature = "std")]
     #[test]
     fn host_argument_walk_allocates_nothing() {
         let l = crate::schemas::leak_link(br#"{"$schema":"laze:schema","$package":"example:case","t":"s64"}"#);
-        let env = Env::new(l);
-        let row = Value::List(alloc::vec![Value::Int(1); 256]);
-        let wide = Value::List(alloc::vec![row; 256]);
-        let mut types = Types::default();
-        let rows = types.add(Type::List(TypeId::S64)).unwrap();
-        let rows = types.add(Type::List(rows)).unwrap();
-        let (v, _) = nested(&mut types, crate::cel::infer::MAX_TYPE_LEVELS as usize - 3, wide, rows);
-        let b = Builder::new(&env.scope, None);
-        let (code, bound) = env.bind(b).unwrap();
-        let run = Run { bundles: &env.bundles, program: crate::cel::program_of(&code), bound: &bound, mem: &[], args: &[], values: &[], bounds: &[] };
-        let limits = Limits { steps: u64::MAX, bytes: 1 << 24, output: 0, depth: 0 };
+        let mut h = Harness::new(l);
+        let row = alloc::format!("[{}]", ["1"; 256].join(", "));
+        let wide = alloc::format!("{}{row}.map(x, {row}){}", "[".repeat(240), "]".repeat(240));
+        let e = h.scope.check(&mut h.types, &wide, &[], &mut Fields::default()).unwrap();
+        let mut b = Builder::new(&h.scope, None);
+        b.lower(&h.types, &e, &[]).unwrap();
+        let code = b.finish(None).unwrap();
+        let bound = Bound::new(&h.bundles, program_of(&code), None, Vec::new());
+        let run = Run { bundles: &h.bundles, program: program_of(&code), bound: &bound, mem: &[], args: &[], values: &[], bounds: &[] };
         let mut work = Arena::new();
-        let mut m = fitted(&bound, limits, &mut work);
-        let s = m.import(&run, 0, &v, &[], ANY).unwrap().unwrap();
+        let mut m = Machine::new(&mut work);
+        let limits = Limits { steps: u64::MAX, bytes: 1 << 24, output: 0, depth: 0 };
+        m.ready(&Machine::plan(&bound.sizes, 0, [0; REGIONS], [0; REGIONS]), limits).unwrap();
+        let s = m.run(&run, 0).unwrap();
         m.walk(&run, s).unwrap();
         let before = ALLOCS.with(|n| n.get());
-        assert!(before > 0, "the import's allocations were counted");
+        assert!(before > 0, "the run's allocations were counted");
         m.walk(&run, s).unwrap();
         assert_eq!(ALLOCS.with(|n| n.get()), before);
     }
