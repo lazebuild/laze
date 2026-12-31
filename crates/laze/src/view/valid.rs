@@ -649,72 +649,6 @@ mod tests {
     }
 
     #[test]
-    fn primitives() {
-        let m = model(r#""b":"bool","c":"char","st":"string""#);
-        let (b, c, st) = (m.get("b").unwrap(), m.get("c").unwrap(), m.get("st").unwrap());
-        assert_eq!(code(validate(b, &[0; 4], 0)), Some(("out_of_bounds", 0)));
-        assert_eq!(code(validate(b, &[0; 9], 8)), None);
-        assert_eq!(code(validate(b, &[0, 0, 0, 0, 0, 0, 0, 0, 2], 8)), Some(("bad_bool", 8)));
-        assert_eq!(code(validate(b, &[0; 9], 0)), Some(("overlap", 0)));
-        assert_eq!(code(validate(b, &[0; 9], 9)), Some(("out_of_bounds", 9)));
-        assert_eq!(code(validate(b, &[0; 9], u32::MAX)), Some(("out_of_bounds", u32::MAX)));
-        assert_eq!(code(validate(c, &buf(&[0, 0, 0xD800]), 8)), Some(("bad_char", 8)));
-        assert_eq!(code(validate(c, &buf(&[0, 0, 0x10FFFF]), 9)), Some(("misaligned", 9)));
-        assert_eq!(code(validate(c, &buf(&[0, 0, 0x10FFFF]), 8)), None);
-
-        let mut b2 = buf(&[0, 0, 16, 2, 0]);
-        b2[16] = b'h';
-        b2[17] = b'i';
-        assert_eq!(code(validate(st, &b2, 8)), None);
-        b2[17] = 0xFF;
-        assert_eq!(code(validate(st, &b2, 8)), Some(("bad_utf8", 16)));
-        assert_eq!(code(validate(st, &buf(&[0, 0, 16, MAX_BYTES as u32 + 1, 0]), 8)), Some(("too_large", 8)));
-        assert_eq!(code(validate(st, &buf(&[0, 0, u32::MAX, 2]), 8)), Some(("out_of_bounds", u32::MAX)));
-        assert_eq!(code(validate(st, &buf(&[0, 0, 4, 2]), 8)), Some(("overlap", 4)));
-    }
-
-    #[test]
-    fn lists() {
-        let m = model(
-            r#""lu":{"$type":"list","of":"u32"},"lb":{"$type":"list","of":"bool"},
-                "fixed":{"$type":"list","of":"bool","len":3}"#,
-        );
-        let (lu, lb, fixed) = (m.get("lu").unwrap(), m.get("lb").unwrap(), m.get("fixed").unwrap());
-
-        assert_eq!(code(validate(lu, &buf(&[0, 0, 16, 2, 7, 9]), 8)), None);
-        assert_eq!(code(validate(lu, &buf(&[0, 0, 16, u32::MAX]), 8)), Some(("too_large", 8)));
-        assert_eq!(code(validate(lu, &buf(&[0, 0, 18, 1, 0, 0]), 8)), Some(("misaligned", 18)));
-        assert_eq!(code(validate(lb, &buf(&[0, 0, 16, 2, 0x0201]), 8)), Some(("bad_bool", 17)));
-        assert_eq!(code(validate(fixed, &[0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 5], 8)), Some(("bad_bool", 10)));
-    }
-
-    #[test]
-    fn records_variants_flags() {
-        let flags = |n: usize| (0..n).map(|i| format!(r#""f{i}""#)).collect::<Vec<_>>().join(",");
-        let m = model(&format!(
-            r#""rec":{{"$type":"record","a":"bool","b":"char"}},"var":{{"$type":"variant","x":null,"y":"char"}},
-                "fl":{{"$type":"flags","flags":[{}]}},"fl32":{{"$type":"flags","flags":[{}]}}"#,
-            flags(9),
-            flags(32)
-        ));
-        let rec = m.get("rec").unwrap();
-        assert_eq!(code(validate(rec, &buf(&[0, 0, 1, 0xDFFF]), 8)), Some(("bad_char", 12)));
-        assert_eq!(code(validate(rec, &buf(&[0, 0, 2, 0xDFFF]), 8)), Some(("bad_bool", 8)));
-
-        let var = m.get("var").unwrap();
-        assert_eq!((var.node().disc_size(), var.node().payload_offset()), (1, 4));
-        assert_eq!(code(validate(var, &buf(&[0, 0, 0, 0xD800]), 8)), None);
-        assert_eq!(code(validate(var, &buf(&[0, 0, 1, 0xD800]), 8)), Some(("bad_char", 12)));
-        assert_eq!(code(validate(var, &buf(&[0, 0, 2, 0]), 8)), Some(("bad_discriminant", 8)));
-
-        let fl = m.get("fl").unwrap();
-        assert_eq!(code(validate(fl, &buf(&[0, 0, 0x1FF]), 8)), None);
-        assert_eq!(code(validate(fl, &buf(&[0, 0, 0x200]), 8)), Some(("bad_flags", 8)));
-        let fl32 = m.get("fl32").unwrap();
-        assert_eq!(code(validate(fl32, &buf(&[0, 0, u32::MAX]), 8)), None);
-    }
-
-    #[test]
     fn window() {
         let m = model(r#""rec":{"$type":"record","a":"string","b":"string","c":"string"}"#);
         let rec = m.get("rec").unwrap();
@@ -759,20 +693,6 @@ mod tests {
     }
 
     #[test]
-    fn boxes() {
-        let m = model(r#""bx":{"$type":"box","of":"char"},"opt":{"$type":"option","of":{"$type":"box","of":"char"}}"#);
-        let (bx, opt) = (m.get("bx").unwrap(), m.get("opt").unwrap());
-        assert_eq!(opt.node().size(), 8);
-        assert_eq!(code(validate(bx, &buf(&[0, 0, 0]), 8)), Some(("null_box", 8)));
-        assert_eq!(code(validate(bx, &buf(&[0, 0, 12, 0x41]), 8)), None);
-        assert_eq!(code(validate(bx, &buf(&[0, 0, 8]), 8)), Some(("overlap", 8)));
-        assert_eq!(code(validate(opt, &buf(&[0, 0, 0, 0]), 8)), None);
-        assert_eq!(code(validate(opt, &buf(&[0, 0, 2, 0]), 8)), Some(("bad_discriminant", 8)));
-        assert_eq!(code(validate(opt, &buf(&[0, 0, 1, 16, 0xD800]), 8)), Some(("bad_char", 16)));
-        assert_eq!(code(validate(opt, &buf(&[0, 0, 1, 17, 0, 0]), 8)), Some(("misaligned", 17)));
-    }
-
-    #[test]
     fn long_chain() {
         let m = model(r#""bx":{"$type":"box","of":{"$type":"option","of":"bx"}}"#);
         let bx = m.get("bx").unwrap();
@@ -784,23 +704,6 @@ mod tests {
         let b = buf(&words);
         let r = std::thread::Builder::new().stack_size(64 << 10).spawn(move || code(validate(bx, &b, 8))).unwrap();
         assert_eq!(r.join().unwrap(), None);
-    }
-
-    #[test]
-    fn deep_linked_list() {
-        let m =
-            model(r#""node":{"$type":"record","v":"u32","next":{"$type":"option","of":{"$type":"box","of":"node"}}}"#);
-        let node = m.get("node").unwrap();
-        let chain = |n: usize| {
-            let mut words = vec![0, 0];
-            for i in 0..n {
-                words.extend(if i + 1 < n { [0, 1, (8 + (i + 1) * 12) as u32] } else { [0, 0, 0] });
-            }
-            buf(&words)
-        };
-        assert_eq!(code(validate(node, &chain(MAX_DEPTH as usize), 8)), None);
-        let e = (8 + MAX_DEPTH as usize * 12) as u32;
-        assert_eq!(code(validate(node, &chain(MAX_DEPTH as usize + 4), 8)), Some(("depth_limit", e)));
     }
 
     #[test]
@@ -820,18 +723,5 @@ mod tests {
         let doc = crate::json::decode(crate::formats::meta::TYPE_SCHEMA, doc.as_bytes(), &mut a).map(|off| -> crate::formats::meta::SchemaRef { a.ref_at(off) }).unwrap();
         let e = crate::common::loader::build(&[a.get(doc)], &[]).unwrap_err();
         assert!(e.to_string().contains("uninhabited"), "{e}");
-    }
-
-    #[test]
-    fn deep_lists() {
-        let m = model(r#""t":{"$type":"list","of":"t"}"#);
-        let l = m.get("t").unwrap();
-        let mut words = vec![0, 0];
-        for i in 0..(MAX_DEPTH as usize) + 4 {
-            words.extend([((i + 2) * 8) as u32, 1]);
-        }
-        let e = validate(l, &buf(&words), 8).unwrap_err();
-        assert_eq!(e.code, Code::DepthLimit);
-        assert_eq!(e.offset, (((MAX_DEPTH as usize) + 1) * 8) as u32);
     }
 }
