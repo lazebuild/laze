@@ -44,8 +44,8 @@ it. A case with `error` expects that to fail with that message. Otherwise it mak
 in order: `member`, with `args`, each a `string` or `{"value": v}`, a value whose JSON is v. It
 expects `result`, the JSON of the result, or `error`. An `error` is the message of a `call_failed`,
 with the code before it, or the code alone of another error. A guest that breaks the ABI breaks the
-instance, so a later call fails too. One that has no room does not, and neither does one whose
-import fails, so a later call succeeds.
+instance, so a later call fails too. One that has no room, or that says so, does not, and neither
+does one whose import fails, so a later call succeeds.
 
 ## ports.json
 

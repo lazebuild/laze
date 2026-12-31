@@ -852,6 +852,167 @@
      "result": "[{\"x\":1,\"on\":true}]"
     }
    ]
+  },
+  {
+   "name": "a guest without room or steps for its func, which stays usable",
+   "wat": "(module\n  (import \"wasi_snapshot_preview1\" \"fd_write\" (func $fd_write (param i32 i32 i32 i32) (result i32)))\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/probe#echo\") (param $p i32) (param $n i32) (result i32)\n    (i32.store (i32.const 8) (local.get $p))\n    (i32.store (i32.const 12) (local.get $n))\n    (if (i32.ne (call $fd_write (i32.const 0x7fffffff) (i32.const 8) (i32.const 1) (i32.const 24)) (i32.const 0)) (then (unreachable)))\n    (i32.const 0))\n  (func (export \"example:abi/probe#point\") (result i32) (i32.const 32))\n  (data (i32.const 32) \"\\40\\00\\00\\00\\10\\00\\00\\00\")\n  (data (i32.const 72) \"\\ff\\ff\\ff\\ff\\01\")\n)",
+   "wasm": "0061736d0100000001130360047f7f7f7f017f60027f7f017f6000017f02230116776173695f736e617073686f745f70726576696577310866645f77726974650000030504000102020503010001076405066d656d6f727902000c636162695f7265616c6c6f630001166578616d706c653a6162692f70726f6265236563686f0002176578616d706c653a6162692f70726f626523706f696e740003156c617a653a67756573742f696e666f2366756e637300040a3a0405004180080b270041082000360200410c200136020041ffffffff0741084101411810004100470440000b41000b040041200b050041f81f0b0bbd01030041200b0840000000100000000041c8000b05ffffffff010041f81f0b9d01001000009500000000000000000000001000000002000000680000001600000000266b19319d02d37103671aca50f35a3b8d542d9e11c5767245f6096f55e8b0dd0000007e0000001700000000b365b2d0fff9bc0ab3482916ac1d32e0c5caa0a6f6709ad4345267a0331d8ec00000006578616d706c653a6162692f70726f6265236563686f6578616d706c653a6162692f70726f626523706f696e74",
+   "info": [
+    {
+     "name": "example:abi/probe#echo",
+     "import": false,
+     "hash": "echo"
+    },
+    {
+     "name": "example:abi/probe#point",
+     "import": false,
+     "hash": "point"
+    }
+   ],
+   "calls": [
+    {
+     "member": "echo",
+     "args": [
+      "too_large"
+     ],
+     "error": "too_large"
+    },
+    {
+     "member": "point",
+     "result": "{\"x\":-1,\"on\":true}"
+    },
+    {
+     "member": "echo",
+     "args": [
+      "cost_limit"
+     ],
+     "error": "cost_limit"
+    },
+    {
+     "member": "point",
+     "result": "{\"x\":-1,\"on\":true}"
+    }
+   ]
+  },
+  {
+   "name": "a guest whose error is another code, which breaks the instance",
+   "wat": "(module\n  (import \"wasi_snapshot_preview1\" \"fd_write\" (func $fd_write (param i32 i32 i32 i32) (result i32)))\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/probe#echo\") (param $p i32) (param $n i32) (result i32)\n    (i32.store (i32.const 8) (local.get $p))\n    (i32.store (i32.const 12) (local.get $n))\n    (if (i32.ne (call $fd_write (i32.const 0x7fffffff) (i32.const 8) (i32.const 1) (i32.const 24)) (i32.const 0)) (then (unreachable)))\n    (i32.const 0))\n  (func (export \"example:abi/probe#point\") (result i32) (i32.const 32))\n  (data (i32.const 32) \"\\40\\00\\00\\00\\10\\00\\00\\00\")\n  (data (i32.const 72) \"\\ff\\ff\\ff\\ff\\01\")\n)",
+   "wasm": "0061736d0100000001130360047f7f7f7f017f60027f7f017f6000017f02230116776173695f736e617073686f745f70726576696577310866645f77726974650000030504000102020503010001076405066d656d6f727902000c636162695f7265616c6c6f630001166578616d706c653a6162692f70726f6265236563686f0002176578616d706c653a6162692f70726f626523706f696e740003156c617a653a67756573742f696e666f2366756e637300040a3a0405004180080b270041082000360200410c200136020041ffffffff0741084101411810004100470440000b41000b040041200b050041f81f0b0bbd01030041200b0840000000100000000041c8000b05ffffffff010041f81f0b9d01001000009500000000000000000000001000000002000000680000001600000000266b19319d02d37103671aca50f35a3b8d542d9e11c5767245f6096f55e8b0dd0000007e0000001700000000b365b2d0fff9bc0ab3482916ac1d32e0c5caa0a6f6709ad4345267a0331d8ec00000006578616d706c653a6162692f70726f6265236563686f6578616d706c653a6162692f70726f626523706f696e74",
+   "info": [
+    {
+     "name": "example:abi/probe#echo",
+     "import": false,
+     "hash": "echo"
+    },
+    {
+     "name": "example:abi/probe#point",
+     "import": false,
+     "hash": "point"
+    }
+   ],
+   "calls": [
+    {
+     "member": "echo",
+     "args": [
+      "too_large "
+     ],
+     "error": "call_failed: an error that is not too_large or cost_limit"
+    },
+    {
+     "member": "echo",
+     "args": [
+      "too_large"
+     ],
+     "error": "call_failed: the instance is broken: an error that is not too_large or cost_limit"
+    }
+   ]
+  },
+  {
+   "name": "a guest whose error is in two buffers, which breaks the instance",
+   "wat": "(module\n  (import \"wasi_snapshot_preview1\" \"fd_write\" (func $fd_write (param i32 i32 i32 i32) (result i32)))\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/probe#echo\") (param $p i32) (param $n i32) (result i32)\n    (i32.store (i32.const 8) (local.get $p))\n    (i32.store (i32.const 12) (i32.const 4))\n    (i32.store (i32.const 16) (i32.add (local.get $p) (i32.const 4)))\n    (i32.store (i32.const 20) (i32.sub (local.get $n) (i32.const 4)))\n    (if (i32.ne (call $fd_write (i32.const 0x7fffffff) (i32.const 8) (i32.const 2) (i32.const 24)) (i32.const 0)) (then (unreachable)))\n    (i32.const 0))\n  (func (export \"example:abi/probe#point\") (result i32) (i32.const 32))\n  (data (i32.const 32) \"\\40\\00\\00\\00\\10\\00\\00\\00\")\n  (data (i32.const 72) \"\\ff\\ff\\ff\\ff\\01\")\n)",
+   "wasm": "0061736d0100000001130360047f7f7f7f017f60027f7f017f6000017f02230116776173695f736e617073686f745f70726576696577310866645f77726974650000030504000102020503010001076405066d656d6f727902000c636162695f7265616c6c6f630001166578616d706c653a6162692f70726f6265236563686f0002176578616d706c653a6162692f70726f626523706f696e740003156c617a653a67756573742f696e666f2366756e637300040a4e0405004180080b3b0041082000360200410c41043602004110200041046a3602004114200141046b36020041ffffffff0741084102411810004100470440000b41000b040041200b050041f81f0b0bbd01030041200b0840000000100000000041c8000b05ffffffff010041f81f0b9d01001000009500000000000000000000001000000002000000680000001600000000266b19319d02d37103671aca50f35a3b8d542d9e11c5767245f6096f55e8b0dd0000007e0000001700000000b365b2d0fff9bc0ab3482916ac1d32e0c5caa0a6f6709ad4345267a0331d8ec00000006578616d706c653a6162692f70726f6265236563686f6578616d706c653a6162692f70726f626523706f696e74",
+   "info": [
+    {
+     "name": "example:abi/probe#echo",
+     "import": false,
+     "hash": "echo"
+    },
+    {
+     "name": "example:abi/probe#point",
+     "import": false,
+     "hash": "point"
+    }
+   ],
+   "calls": [
+    {
+     "member": "echo",
+     "args": [
+      "too_large"
+     ],
+     "error": "call_failed: an error that is not too_large or cost_limit"
+    },
+    {
+     "member": "point",
+     "error": "call_failed: the instance is broken: an error that is not too_large or cost_limit"
+    }
+   ]
+  },
+  {
+   "name": "a guest whose error comes after that of an import, which stays",
+   "host": true,
+   "wat": "(module\n  (import \"wasi_snapshot_preview1\" \"fd_write\" (func $fd_write (param i32 i32 i32 i32) (result i32)))\n  (import \"example:abi/probe\" \"echo\" (func $echo (param i32 i32 i32)))\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/probe#echo\") (param $p i32) (param $n i32) (result i32)\n    (call $echo (i32.const 65536) (local.get $n) (i32.const 16))\n    (i32.store (i32.const 8) (i32.const 256))\n    (i32.store (i32.const 12) (i32.const 10))\n    (if (i32.ne (call $fd_write (i32.const 0x7fffffff) (i32.const 8) (i32.const 1) (i32.const 24)) (i32.const 29)) (then (unreachable)))\n    (i32.const 0))\n  (func (export \"example:abi/probe#point\") (result i32) (i32.const 32))\n  (data (i32.const 32) \"\\40\\00\\00\\00\\10\\00\\00\\00\")\n  (data (i32.const 72) \"\\ff\\ff\\ff\\ff\\01\")\n  (data (i32.const 256) \"cost_limit\")\n)",
+   "wasm": "0061736d0100000001190460047f7f7f7f017f60037f7f7f0060027f7f017f6000017f023c0216776173695f736e617073686f745f70726576696577310866645f77726974650000116578616d706c653a6162692f70726f6265046563686f0001030504000203030503010001076405066d656d6f727902000c636162695f7265616c6c6f630002166578616d706c653a6162692f70726f6265236563686f0003176578616d706c653a6162692f70726f626523706f696e740004156c617a653a67756573742f696e666f2366756e637300050a450405004180080b3200418080042001411010014108418002360200410c410a36020041ffffffff074108410141181000411d470440000b41000b040041200b050041f81f0b0bcd01040041200b0840000000100000000041c8000b05ffffffff01004180020b0a636f73745f6c696d69740041f81f0b9d01001000009500000000000000000000001000000002000000680000001600000000266b19319d02d37103671aca50f35a3b8d542d9e11c5767245f6096f55e8b0dd0000007e0000001700000000b365b2d0fff9bc0ab3482916ac1d32e0c5caa0a6f6709ad4345267a0331d8ec00000006578616d706c653a6162692f70726f6265236563686f6578616d706c653a6162692f70726f626523706f696e74",
+   "info": [
+    {
+     "name": "example:abi/probe#echo",
+     "import": false,
+     "hash": "echo"
+    },
+    {
+     "name": "example:abi/probe#point",
+     "import": false,
+     "hash": "point"
+    }
+   ],
+   "calls": [
+    {
+     "member": "echo",
+     "args": [
+      "hi"
+     ],
+     "error": "call_failed: a region at 65536 past the end of memory"
+    },
+    {
+     "member": "point",
+     "result": "{\"x\":-1,\"on\":true}"
+    }
+   ]
+  },
+  {
+   "name": "a guest has no error to write in cabi_realloc",
+   "wat": "(module\n  (import \"wasi_snapshot_preview1\" \"fd_write\" (func $fd_write (param i32 i32 i32 i32) (result i32)))\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32)\n    (i32.store (i32.const 8) (i32.const 256))\n    (i32.store (i32.const 12) (i32.const 9))\n    (if (i32.ne (call $fd_write (i32.const 0x7fffffff) (i32.const 8) (i32.const 1) (i32.const 24)) (i32.const 8)) (then (unreachable)))\n    (i32.const 1024))\n  (func (export \"example:abi/probe#echo\") (param $p i32) (param $n i32) (result i32)\n    (i32.store (i32.const 16) (local.get $p))\n    (i32.store (i32.const 20) (local.get $n))\n    (i32.const 16))\n  (func (export \"example:abi/probe#point\") (result i32) (i32.const 32))\n  (data (i32.const 32) \"\\40\\00\\00\\00\\10\\00\\00\\00\")\n  (data (i32.const 72) \"\\ff\\ff\\ff\\ff\\01\")\n  (data (i32.const 256) \"too_large\")\n)",
+   "wasm": "0061736d0100000001130360047f7f7f7f017f60027f7f017f6000017f02230116776173695f736e617073686f745f70726576696577310866645f77726974650000030504000102020503010001076405066d656d6f727902000c636162695f7265616c6c6f630001166578616d706c653a6162692f70726f6265236563686f0002176578616d706c653a6162692f70726f626523706f696e740003156c617a653a67756573742f696e666f2366756e637300040a490429004108418002360200410c410936020041ffffffff0741084101411810004108470440000b4180080b1200411020003602004114200136020041100b040041200b050041f81f0b0bcc01040041200b0840000000100000000041c8000b05ffffffff01004180020b09746f6f5f6c617267650041f81f0b9d01001000009500000000000000000000001000000002000000680000001600000000266b19319d02d37103671aca50f35a3b8d542d9e11c5767245f6096f55e8b0dd0000007e0000001700000000b365b2d0fff9bc0ab3482916ac1d32e0c5caa0a6f6709ad4345267a0331d8ec00000006578616d706c653a6162692f70726f6265236563686f6578616d706c653a6162692f70726f626523706f696e74",
+   "info": [
+    {
+     "name": "example:abi/probe#echo",
+     "import": false,
+     "hash": "echo"
+    },
+    {
+     "name": "example:abi/probe#point",
+     "import": false,
+     "hash": "point"
+    }
+   ],
+   "calls": [
+    {
+     "member": "echo",
+     "args": [
+      "hi"
+     ],
+     "result": "\"hi\""
+    }
+   ]
   }
  ]
 }

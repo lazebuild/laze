@@ -193,7 +193,8 @@ order of the params, above any fd of the runtime's own WASI. They are open until
 
 - `fd_write` writes every byte, or returns an errno. `fd_read` returns at least one byte, or none at
   the end of the source. Neither returns `EAGAIN`.
-- Both return `EBADF` (8) for an fd that the call did not open, or that is of the other kind.
+- Both return `EBADF` (8) for an fd that the call did not open, or that is of the other kind. A write
+  to the fd `2^31 - 1` is the guest's own error (Out of room or steps).
 - `fd_write` returns `EINVAL` (28) and writes nothing if its buffers add up to more bytes than the
   guest's memory has. This bounds a write whose buffers lie over each other.
 - To write to a sink of values, the guest writes each as an argument (Values), one after another.
@@ -231,6 +232,23 @@ error of the import, such as `cost_limit`, in place of `refused`. An argument th
 A guest treats an import that wrote no pair as refused. It may go on, because the host discards
 whatever it returns.
 
+### Out of room or steps
+
+A guest has memory and steps of its own, and a func may need more than that. The guest then says so
+and returns, and stays usable:
+
+| | Who | Does |
+| --- | --- | --- |
+| 1 | guest | Writes `too_large` or `cost_limit` to the fd `2^31 - 1`, as the one buffer of one write. |
+| 2 | host | Takes the write. The call has failed with that error, and goes on as one that is refused, from step 1 on. |
+
+- A guest does not trap for this, because a trap breaks the instance. The next call has all of the
+  guest's memory and steps again.
+- A guest does the same if it can't hold one more result for the host.
+- If the call has failed already, the write gets `EIO`, and the first error stays.
+- Any other write to that fd breaks the ABI, with `call_failed` and `an error that is not too_large or cost_limit`.
+- The fd is open while the export runs, but not in `cabi_realloc`, which returns 0 instead.
+
 ## Errors
 
 | When | Result |
@@ -241,8 +259,8 @@ whatever it returns.
 | the host's arena has no room for the call or its result | `too_large`. The instance stays usable. |
 | the host's arena has too few steps | `cost_limit`. The instance stays usable. |
 | the guest has no buffer for an argument | `too_large`. The instance stays usable. |
-| the guest has no room for what its func does | the guest traps |
-| an implementation fails in the guest | the guest traps |
+| the guest has no room, or too few steps, for what its func does | `too_large` or `cost_limit` (Out of room or steps). The instance stays usable. |
+| an implementation fails in the guest for another reason | the guest traps |
 | the caller refuses a write or a read | `refused`. The instance stays usable. |
 | an import fails, also for a bad argument or in `cabi_realloc` | the error of the import (Refused). The instance stays usable. |
 
