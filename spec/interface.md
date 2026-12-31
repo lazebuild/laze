@@ -68,15 +68,15 @@ other type is a value that the implementation adds to the arena, and the bits sa
 includes a `string`, a trusted type and a `list` of `u8`. A func without a result returns 0. A
 caller reads a value member with a call without arguments.
 
-A pointer never leads to another arena. So a result may point at what is in the arena of the call,
-and a func copies what it keeps of an argument in any other. In a wasm guest, every argument is in
-an arena of its own.
+An argument is a finished value, so not an element that a builder staged. A result, and all that it
+points to, is among the values that the call added to its arena. So a func copies what it returns of
+an argument, wherever the argument is.
 
 The call checks the arguments before the code runs, and the result after. It validates a value in
 memory (`layout.md` Validation), so one whose fields share memory passes in no call. A copy of it
 does, because a copy shares nothing (`layout.md` Writing). The pointer of a list, a map or a box
-only says where the value is, so the check starts at what it leads to. A result has to be one of the
-arena's values, so not an element that a builder staged.
+only says where the value is, so the check starts at what it leads to. A region of a result that the
+call did not add is `out_of_bounds`, unless it has no bytes.
 
 | Error | When |
 | --- | --- |

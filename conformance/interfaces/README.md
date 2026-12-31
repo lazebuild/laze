@@ -47,7 +47,8 @@ often and in which order.
 | `{"decode": [...]}` | starts a decode of the type `one`, runs the operations, gives it the text `1` and ends it. If the operations fail, it ends the decode without the text, which fails it, and the operation fails with their error. |
 | `{"copy": {"arena", "root"}}` | copies that value |
 | `{"take": {"arena", "root"}}` | calls `take` with that value. Its code adds the `string` `ran`. |
-| `{"give": {"arena", "root"}}` | calls `give`, whose code adds the bytes of `arena` from 8 on, and returns the value at `root` |
+| `{"give": {"arena", "root"}}` | calls `give`, whose code adds the bytes of `arena` from 8 on at the end of the values, and returns the value at `root` of the arena of the call |
+| `{"echo": s}` | adds the `string` s, and calls `echo` with it, whose code returns its argument |
 | `{"stage": true}` | calls `give`, whose code appends an element to a list of `names` that it builds, and returns the element |
 | `{"instantiate": [...]}` | instantiates the template set `set`. The code of the value member `site.n` runs the operations, and returns 1. |
 | `{"render": func, "output": s}` | renders the func of the interface `page` of an instance of `set`, made before in another arena, to the output s. The functions and sinks of the render are below. |

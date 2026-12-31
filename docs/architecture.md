@@ -424,6 +424,7 @@ Rust runner.
 | Call contract | A call adds its result to the arena and returns the offset. If it fails, all that it added is dropped. | A call treats its output as a decode and a copy do, and the same way in every language. |
 | Code of a sink | It gets the bytes or the value, and no arena. | Only the innermost call changes an arena. What a call can't drop is the length that it started at. |
 | Texts | The caller says the most bytes of a text, which the arena keeps free for it. | A text is one string at all times. It is copied once, to the front, and never grows. |
+| Results | A result, and all that it points to, is among the values that its call added. | A caller that drops or keeps what a call added has the whole result. A func copies an argument that it returns. |
 | Build | It takes decoded documents and does no I/O. | The host finds documents, and the build has no callback and no steps. |
 | `.laze` files | One value, a compiled package or a program, and the header says which. | A set cannot be opened as a package, or a package as a set, and a compile's result is a file but for its header. |
 | Sinks and sources | A param of a func, written and read while it runs. In wasm, an fd. | A render, a check and a JSON codec stream, and a caller stops any of them by refusing a write. |

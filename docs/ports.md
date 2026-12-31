@@ -45,8 +45,8 @@ decode. This is most of what makes a port simple and safe, so build it first.
 - Let the same wrapper cut writes to 16 KiB, read again when a source gives nothing before its end, and check
   the values that are put to it. A value that is not valid is an error of the wrapper's own call, and does not
   reach the next. Then a render and a wasm host need no wrapper of their own.
-- Copy a result that a func returns from another arena. A func may return an argument, and its author can't see
-  whether the caller has that in the arena of the call.
+- Check a result from the `base` of its call on. In generated code, copy a result that is below it or in another
+  arena. A func may return an argument, and its author can't see where the caller has that.
 - Allocate nothing else once warm, and test that. A test with an arena one byte too small, then one byte
   larger until the operation succeeds, finds most mistakes.
 
