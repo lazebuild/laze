@@ -148,7 +148,8 @@ may copy a value into the guest's memory once, such as a list of schemas, and pa
 - Steps 6 and 7 are only for a result in memory.
 - The host pays from its arena for each value that it validates, and for each copy that it makes into
   the guest's memory or out of it (`interface.md` Steps). So it does for an import and for a value
-  that the guest writes to a sink.
+  that the guest writes to a sink. The copy of a value from a sink is of the arena that the guest
+  wrote, 1 step for each 8 bytes of its length, which the host pays before it takes room for it.
 - An argument in memory is a whole buffer that the guest holds, with its pointer and length. The
   guest traps on any other pointer or length.
 - A func has at most 8 arguments in memory.
@@ -221,7 +222,7 @@ A caller stops a call by refusing a write or a read (`interface.md` Sinks and so
 | --- | --- | --- |
 | 1 | host | Gives the guest `EIO` (29) for that write or read, and for every later one of the call. Runs no import of the call: it gives 0, and writes no pair. |
 | 2 | guest | Returns from the export. A Rust guest gives 0, or the pair of an empty result. |
-| 3 | host | Does not read the result, and frees it if it is in memory. The call fails `refused`, and the instance stays usable. |
+| 3 | host | Does not read the result, and frees it if it is in memory. A result of 0 is no pair, so the host frees nothing for it. The call fails `refused`, and the instance stays usable. |
 
 An import that fails stops the call in the same way, from step 1 on. The call then fails with the
 error of the import, such as `cost_limit`, in place of `refused`. An argument that fails a check

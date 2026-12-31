@@ -177,7 +177,7 @@ bytes.
 | a copy | 1 step for each 8 bytes of the value, rounded up |
 | a decode or an encode | 1 step for each 8 bytes of the JSON text and of the value, added and rounded up once |
 | a call | the validation of each argument and of the result, and what the code takes |
-| a put to a sink of values | the validation of the value |
+| a put to a sink of values | the validation of the value, once for each call that the value goes through |
 | a check | the validation of the value, and what the rules take (`rules.md` Cost) |
 | a render | what its call takes, where the code is that of the template (`template.md` Cost) |
 | an instantiate | what the call of each value member takes |
@@ -220,8 +220,8 @@ library does no I/O.
   was given the sink, whatever its code returns, but no call further out. That call too gets nothing
   more. The caller reads the value only during that write.
 - A func may pass its sinks and sources to a func that it calls. A write then goes through each call
-  that has the sink. After the func returns, a write or a read fails. If it failed, the caller
-  discards what it wrote.
+  that has the sink. Each of them checks a value, because each has the sink with a type of its own.
+  After the func returns, a write or a read fails. If it failed, the caller discards what it wrote.
 
 ### Texts
 

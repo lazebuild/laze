@@ -148,7 +148,8 @@ A decode is a start, a step for each piece of the text, and an end:
 
 A piece may end anywhere: in a number, a literal, a string, an escape or a character. What a piece
 ends in is read on from there in the next step, not again from its start. So the work of a decode is
-linear in the length of the text, however it is cut, also into single bytes.
+linear in the length of the text, however it is cut, also into single bytes. Only the sort of a map
+whose members do not ascend takes more, O(n log n) for its n entries (Maps).
 
 The value, and the code and offset of an error, do not depend on how the text is cut. Neither does
 what an arena has room for. So a key or a name needs its room in the arena also where one piece has

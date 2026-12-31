@@ -596,7 +596,7 @@ The offset is a byte in the text of the value at fault, in the input or in this 
 
 | Code | Offset |
 | --- | --- |
-| `syntax` | the first bad byte, the start of a bad literal, or the end of the text |
+| `syntax` | the first bad byte, the start of a bad literal, the first hex digit of a bad `\u` escape, or the end of the text |
 | `bad_utf8`, `bad_base64`, `wrong_type`, `out_of_range`, `wrong_length` (char), `too_large` (string) | the value |
 | `too_large` (staged item or member) | the item or member whose staging exceeds the limit |
 | `too_large` (arena on close) | the `{` or `[` |

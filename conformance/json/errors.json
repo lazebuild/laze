@@ -7,6 +7,8 @@
     {"type": "strs", "input": "[\"a\",]", "error": {"code": "syntax", "pointer": "/1", "offset": 5}},
     {"type": "strs", "input": "[\"a\"", "error": {"code": "syntax", "pointer": "", "offset": 4}},
     {"type": "strs", "input": "[\"a\\x\"]", "error": {"code": "syntax", "pointer": "/0", "offset": 4}},
+    {"type": "strs", "input": "[\"\\u12g4\"]", "error": {"code": "syntax", "pointer": "/0", "offset": 4}},
+    {"type": "strs", "input": "[\"\\u123", "error": {"code": "syntax", "pointer": "/0", "offset": 4}},
     {"type": "rec", "input": "{\"a\" 1}", "error": {"code": "syntax", "pointer": "", "offset": 5}},
     {"type": "uv", "input": "[1.", "error": {"code": "syntax", "pointer": "/0", "offset": 3}},
     {"type": "strs", "inputHex": "5b2261222c22ff225d", "error": {"code": "bad_utf8", "pointer": "/1", "offset": 5}},

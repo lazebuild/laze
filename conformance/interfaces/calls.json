@@ -69,6 +69,7 @@
   {"name": "a result with too few steps fails the call, which adds nothing", "steps": 3, "run": [{"give": {"arena": "000000000000000018000000030000001b00000003000000416461426f62", "root": 8}, "error": "cost_limit"}, {"add": "b"}], "values": "b", "left": 0},
   {"name": "a value that is put to a sink pays for its validation", "steps": 4, "run": [{"call": [{"put": {"arena": "000000000000000018000000030000001b00000003000000416461426f62", "root": 8}}]}], "values": "", "left": 0},
   {"name": "a value that is put to a sink with too few steps fails the call before the sink has it", "steps": 3, "run": [{"call": [{"put": {"arena": "000000000000000018000000030000001b00000003000000416461426f62", "root": 8}, "error": "cost_limit"}], "puts": [{"add": "a"}], "error": "cost_limit"}], "values": "", "left": 0},
+  {"name": "a value that is put to a sink pays for its validation in each call that it goes through", "steps": 8, "run": [{"call": [{"put": {"arena": "000000000000000018000000030000001b00000003000000416461426f62", "root": 8}}], "depth": 2}], "values": "", "left": 0},
   {"name": "a decode pays for the text and the value together", "steps": 1, "run": [{"decode": []}], "left": 0},
   {"name": "a decode with too few steps", "steps": 0, "run": [{"add": "a"}, {"decode": [], "error": "cost_limit"}, {"add": "b"}], "values": "ab", "left": 0},
   {"name": "an encode pays for the text and the value together", "steps": 1, "run": [{"encode": []}], "values": "", "left": 0},

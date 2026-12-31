@@ -456,9 +456,10 @@ render ends there with `refused`.
 The output that a render has written but not yet passed to the sink is pending. Literal text, a
 hole, each write of a JSON hole and the end of the render pass pending bytes on in pieces once there
 are 16 KiB of them. A render with little free memory may gather fewer. The end of the render also
-passes on the rest. So the pending bytes are never more than 16 KiB and one write. Before a streamed call of a func that renders, all pending bytes are
-passed on, so the func's writes follow them. A render may do the same before a schema object in a
-JSON hole. Reports are in order among themselves. But a render puts a report as soon as its hole is
+passes on the rest. So the pending bytes are never more than 16 KiB and one write. Before a streamed
+call of a func that renders, all pending bytes are passed on, so the func's writes follow them. A
+render may do the same before a call whose output is a value, and before a schema object in a JSON
+hole. Reports are in order among themselves. But a render puts a report as soon as its hole is
 written, so a report may arrive before output that precedes its hole.
 
 A hole **streams** a call if its expression is a call of a define or of a func that renders, and the
