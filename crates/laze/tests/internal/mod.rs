@@ -1,20 +1,21 @@
 //! Tests that need private modules of the crate. `lib.rs` includes this folder as a module.
 
-mod cel_eval;
-mod cel_host;
-mod cel_suite;
 mod chains;
 mod link_check;
 mod resolve_suite;
 mod schema_oracle;
 mod schema_resolve;
 
-use crate::cel::{rules_of, Env, EvalError, Lit, Rule};
-use crate::common::tree::Value;
+use crate::cel::infer::Types;
+use crate::cel::lower::{Builder, Var};
+use crate::cel::scope::Fields;
+use crate::cel::{rules_of, Error, Expression, Lit, Rule, Scope};
 use crate::formats::layout::{NodeBaseCase, NodeKind, NodeShapeCase};
 use crate::formats::meta::TypeCase;
-use crate::value::ValueRef;
-use crate::{Package, Spent, Type};
+use crate::formats::program::Program;
+use crate::machine::{Bound, Bundles, Machine, Run, Slot, Stop, REGIONS};
+use crate::view::{Arena, View};
+use crate::{Limits, Package, Spent, Type};
 
 pub struct TNode {
     pub kind: NodeKind,
@@ -236,31 +237,52 @@ pub fn node(l: Package<'static>, name: &str) -> TNode {
     node_of(l.get(name).unwrap_or_else(|| panic!("no type {name}")))
 }
 
-pub fn encode(env: &Env, v: ValueRef) -> Value {
-    let one = |k: &str, v: Value| Value::Object(vec![(k.to_string(), v)]);
-    match v {
-        ValueRef::Bool(b) => one("bool", Value::Bool(b)),
-        ValueRef::Int(i) => one("int", Value::String(i.to_string())),
-        ValueRef::Uint(u) => one("uint", Value::String(u.to_string())),
-        ValueRef::Double(d) => one("double", Value::String(format!("{:016x}", d.to_bits()))),
-        ValueRef::String(s) => one("string", Value::String(s.as_str().to_string())),
-        ValueRef::List(l) => one("list", Value::Array(l.iter().map(|v| encode(env, v)).collect())),
-        ValueRef::Map(m) => {
-            let es = m.iter().map(|(k, v)| Value::Array(vec![encode(env, k), encode(env, v)]));
-            one("map", Value::Array(es.collect()))
+/// One expression compiled alone, for tests of what no check or render gives: the type of an
+/// expression, its code, and the slot it leaves.
+pub struct Harness {
+    pub scope: Scope<'static>,
+    pub types: Types,
+    pub bundles: Bundles<'static>,
+}
+
+impl Harness {
+    pub fn new(package: Package<'static>) -> Harness {
+        let scope = Scope::for_package(package);
+        let bundles = Bundles::number(scope.schemas.clone());
+        Harness { scope, types: Types::default(), bundles }
+    }
+
+    /// Checks `source` with `this` of the type `this`.
+    pub fn check(&mut self, this: Type<'_>, source: &str) -> Result<Expression, Error> {
+        let ty = self.types.schema(&self.scope, this).ok_or_else(|| Error::whole("this nests too deeply"))?;
+        self.scope.check(&mut self.types, source, &[("this", ty)], &mut Fields::default())
+    }
+
+    /// The program of the one func that `e` lowers to.
+    pub fn lower(&self, e: &Expression) -> Result<Vec<u8>, Error> {
+        let mut b = Builder::new(&self.scope, None);
+        b.lower(&self.types, e, &[("this", Var::Local(0))])?;
+        Ok(b.finish(None).expect("a program of one func"))
+    }
+
+    /// Runs func 0 of `code` with no limit on its steps, over `this` if it takes it: a type and the
+    /// offset of its value in `mem`. Returns the slot it leaves and what it spent.
+    pub fn run(&self, code: &[u8], this: Option<(Type<'_>, u32)>, mem: &[u8]) -> (Result<Slot, Stop>, Spent) {
+        let program = program_of(code);
+        let bound = Bound::new(&self.bundles, program, None, Vec::new());
+        let run = Run { bundles: &self.bundles, program, bound: &bound, mem, args: &[], values: &[], bounds: &[] };
+        let mut work = Arena::new();
+        let mut m = Machine::new(&mut work);
+        let limits = Limits { steps: u64::MAX, bytes: Limits::MAX_BYTES, output: 0, depth: 0 };
+        m.ready(&Machine::plan(&bound.sizes, 1, [0; REGIONS], [0; REGIONS]), limits).unwrap();
+        if let Some((ty, off)) = this {
+            m.push_value(&run, crate::machine::host::global(&self.bundles, ty), off).unwrap();
         }
-        ValueRef::Optional(o) => one("optional", o.get().map_or(Value::Null, |v| encode(env, v))),
-        ValueRef::Object(o) => {
-            one("object", Value::String(env.object_name(o.ty())))
-        }
-        ValueRef::Error => one("error", Value::Bool(true)),
+        let r = m.run(&run, 0);
+        (r, m.spent())
     }
 }
 
-pub fn spent_of<T>(r: &Result<(T, Spent), EvalError>) -> Spent {
-    match r {
-        Ok((_, spent))
-        | Err(EvalError::Limit { spent, .. } | EvalError::Host { spent, .. } | EvalError::Variable { spent, .. }) => *spent,
-        Err(EvalError::Arena) => panic!("the work arena is unbounded"),
-    }
+pub fn program_of(code: &[u8]) -> Program<'_> {
+    Program(View { mem: code, off: crate::RESERVED })
 }

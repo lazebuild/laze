@@ -43,8 +43,6 @@ pub(crate) struct ValueRef {
 }
 
 pub(crate) struct HostFn {
-    #[cfg(test)]
-    pub(crate) id: u32,
     pub(crate) import: u32,
     pub(crate) member: u32,
 }
@@ -195,8 +193,6 @@ impl<'e, 's> Builder<'e, 's> {
         self.grow(program::Host::SIZE as usize);
         let k = self.tables.hosts.len() as u32;
         self.tables.hosts.push(HostFn {
-            #[cfg(test)]
-            id,
             import,
             member,
         });

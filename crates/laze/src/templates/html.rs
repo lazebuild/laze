@@ -18,6 +18,7 @@ pub(crate) enum Hole {
 }
 
 #[cfg(test)]
+#[path = "../../tests/internal/html_fuzz.rs"]
 pub(crate) mod fuzz;
 
 const MAX_ATTRS: usize = 100;

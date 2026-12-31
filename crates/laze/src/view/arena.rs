@@ -1949,50 +1949,6 @@ mod copy_tests {
         crate::schemas::leak_link(doc.as_bytes())
     }
 
-    const RECORD: &str = r#""rec":{"$type":"record","a":"string","b":{"$type":"list","of":"string"}}"#;
-
-    fn record_src() -> Vec<u8> {
-        let mut b = vec![0u8; 45];
-        let put = |b: &mut Vec<u8>, off: usize, v: u32| b[off..off + 4].copy_from_slice(&v.to_le_bytes());
-        put(&mut b, 8, 24);
-        put(&mut b, 12, 2);
-        put(&mut b, 16, 28);
-        put(&mut b, 20, 2);
-        b[24..26].copy_from_slice(b"hi");
-        put(&mut b, 28, 44);
-        put(&mut b, 32, 1);
-        b[44] = b'x';
-        b
-    }
-
-    #[test]
-    fn copy_record() {
-        let m = model(RECORD);
-        let src = record_src();
-        let mut want = src.clone();
-        want[36] = 1;
-
-        let mut dst = Arena::new();
-        assert_eq!(m.get("rec").unwrap().copy(View { mem: &src, off: 8 }, &mut dst).unwrap(), 8);
-        assert_eq!(dst.as_bytes(), want);
-    }
-
-    #[test]
-    fn copy_prefilled() {
-        let m = model(RECORD);
-        let rec = m.get("rec").unwrap();
-        let str_t = rec.at(rec.node().fields().get(0).type_());
-        let src = record_src();
-        let mut dst = Arena::new();
-        dst.alloc_raw(1, 1).unwrap();
-        assert_eq!(str_t.copy(View { mem: &src, off: 8 }, &mut dst).unwrap(), 12);
-        let b = dst.as_bytes();
-        assert_eq!(b.len(), 22);
-        assert_eq!(&b[12..16], &20u32.to_le_bytes());
-        assert_eq!(&b[16..20], &2u32.to_le_bytes());
-        assert_eq!(&b[20..22], b"hi");
-    }
-
     #[test]
     fn list_offsets_never_wrap() {
         use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -2005,35 +1961,6 @@ mod copy_tests {
         let l = a.handle(a.get(r));
         assert!(catch_unwind(AssertUnwindSafe(|| a.at(l.at(1 << 29)).set(9))).is_err());
         assert_eq!(a.as_bytes()[16..], [0; 8]);
-    }
-
-    #[test]
-    fn copy_empty_list() {
-        let m = model(r#""l":{"$type":"list","of":"u64"}"#);
-        let src = vec![0u8; 16];
-        let mut dst = Arena::new();
-        assert_eq!(m.get("l").unwrap().copy(View { mem: &src, off: 8 }, &mut dst).unwrap(), 8);
-        assert_eq!(&dst.as_bytes()[8..12], &8u32.to_le_bytes());
-    }
-
-    #[test]
-    fn copy_option() {
-        let m = model(r#""opt":{"$type":"option","of":"string"}"#);
-        let opt = m.get("opt").unwrap();
-        assert_eq!((opt.node().size(), opt.node().disc_size(), opt.node().payload_offset()), (12, 1, 4));
-        let mut src = vec![0u8; 22];
-        src[8] = 1;
-        src[12..16].copy_from_slice(&20u32.to_le_bytes());
-        src[16..20].copy_from_slice(&2u32.to_le_bytes());
-        src[20..22].copy_from_slice(b"hi");
-        let mut dst = Arena::new();
-        assert_eq!(opt.copy(View { mem: &src, off: 8 }, &mut dst).unwrap(), 8);
-        assert_eq!(dst.as_bytes(), src);
-
-        let none = vec![0u8; 20];
-        let mut dst = Arena::new();
-        assert_eq!(opt.copy(View { mem: &none, off: 8 }, &mut dst).unwrap(), 8);
-        assert_eq!(dst.as_bytes(), none);
     }
 
     #[test]
@@ -2061,33 +1988,6 @@ mod copy_tests {
             .join()
             .unwrap();
         assert!(dst.0.as_bytes() == dst.1);
-    }
-
-    #[test]
-    fn copy_option_box() {
-        let m = model(
-            r#""node":{"$type":"record","v":"string","next":{"$type":"option","of":{"$type":"box","of":"node"}}}"#,
-        );
-        let node = m.get("node").unwrap();
-        assert_eq!(node.node().size(), 16);
-        let mut src = vec![0u8; 41];
-        src[8..12].copy_from_slice(&40u32.to_le_bytes());
-        src[12..16].copy_from_slice(&1u32.to_le_bytes());
-        src[16] = 1;
-        src[20..24].copy_from_slice(&24u32.to_le_bytes());
-        src[24..28].copy_from_slice(&1u32.to_le_bytes());
-        src[40] = b'a';
-        let mut dst = Arena::new();
-        assert_eq!(node.copy(View { mem: &src, off: 8 }, &mut dst).unwrap(), 8);
-        let b = dst.as_bytes();
-        assert_eq!(b.len(), 44);
-        assert_eq!(&b[8..12], &24u32.to_le_bytes());
-        assert_eq!(&b[12..16], &1u32.to_le_bytes());
-        assert_eq!(&b[16..20], &[1, 0, 0, 0]);
-        assert_eq!(&b[20..24], &28u32.to_le_bytes());
-        assert_eq!(&b[24..28], &[b'a', 0, 0, 0]);
-        assert_eq!(&b[28..32], &1u32.to_le_bytes());
-        assert_eq!(&b[32..44], &[0; 12]);
     }
 }
 

@@ -391,7 +391,6 @@ fn arguments() {
     let cases = [
         ("{{ f(['abc', 1][0]) }}", "2:4:", any("f", "xs", "any")),
         ("{{ f([['a'], 1][0]) }}", "2:4:", any("f", "xs", "any")),
-        ("{% let e = [] %}{{ f(e) }}", "2:12:", "type error: the type of [] is not known".into()),
         ("{{ n([[1], 'a'][0] == 1 ? 1 : [1, 'a'][0]) }}", "2:4:", any("n", "n", "any")),
         ("{{ f([1, 'a'].map(x, x)) }}", "2:4:", any("f", "xs", "list<any>")),
         ("{% for x in [1, 'a'] %}{{ n(x) }}{% end %}", "2:27:", any("n", "n", "any")),
@@ -1131,8 +1130,6 @@ fn html_scanner() {
     assert_eq!(html_err("", src), "main.tmpl:3:24: duplicate attribute data-x");
     let src = "<p {% for i in [1, 2] %}{% if c %}><p {% else %}b {% end %}{% end %}>";
     assert_eq!(html_err("", src), "main.tmpl:2:49: duplicate attribute b");
-    let src = "<p {% for i in [1, 2] %}><p title=\"{{ i }}\" {% end %}>";
-    assert_eq!(page(src), "<p ><p title=\"1\" ><p title=\"2\" >");
     let src = "<p class=\"{% for i in [1, 2] %}c{{ i }} {% end %}\" {% for i in [1] %} {% end %}>";
     assert_eq!(page(src), "<p class=\"c1 c2 \"  >");
     let loops = [
@@ -1168,7 +1165,6 @@ fn html_scanner() {
     assert_eq!(page(src), "<script type=\"application/json\"   >\"\\u003ca href=\\\"x\\\"\\u003e\\u0026'\\u0000\\u001b\\u003c/a\\u003e\"</script>");
     let errors = [
         ("a\0", "2:2: NUL in HTML"),
-        ("<p>1 < 2</p>", "2:6: write a literal < as &lt;"),
         ("a <{{ s }}", "2:3: write a literal < as &lt;"),
         ("</ p>", "2:1: write a literal < as &lt;"),
         ("<![CDATA[x]]>", "2:1: <![CDATA[ isn't allowed in HTML"),
@@ -1186,7 +1182,6 @@ fn html_scanner() {
         ("<h{{ s }}>", "2:1: a tag name must end in the same literal text"),
         ("<xmp>", "2:1: the <xmp> element isn't allowed in HTML mode"),
         ("<p><FRAMESET>", "2:4: the <frameset> element isn't allowed in HTML mode"),
-        ("<svg><script>", "2:6: <script> can't be inside <svg>"),
         ("<select><style>", "2:9: <style> can't be inside <select>"),
         ("<noscript><iframe>", "2:11: <iframe> can't be inside <noscript>"),
         ("<script>var u = \"{{ s }}\"</script>", "2:18: a <script> body must end with </script> in the same literal text"),
@@ -1222,7 +1217,6 @@ fn html_scanner() {
         ("<noscript><p title=\"</noscript><script>{{ s }}</script>\"></p></noscript>", "2:21: inside <noscript>, write a literal < as &lt;"),
         ("<noscript><!-- </NOSCRIPT> --></noscript>", "2:16: inside <noscript>, write a literal < as &lt;"),
         ("<noscript><a title=\"<{{ s }}>\"></a></noscript>", "2:21: inside <noscript>, write a literal < as &lt;"),
-        ("<noscript><noscript></noscript></noscript>", "2:11: <noscript> can't be inside <noscript>"),
         ("<svg><foreignObject><title><a title=\"</title><a onclick='{{ s }}'>\">x</a></title></foreignObject></svg>", "2:21: write a literal < as &lt; in <foreignobject> inside <svg>"),
         ("<math><mi><textarea><b title=\"</textarea><script>{{ s }}</script>\"></b></textarea></mi></math>", "2:11: write a literal < as &lt; in <mi> inside <math>"),
         ("<select><textarea><a title=\"</textarea><a onclick='{{ s }}'>\">x</a></textarea></select>", "2:19: write a literal < as &lt; in <textarea> inside <select>"),

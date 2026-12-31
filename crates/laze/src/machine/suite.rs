@@ -116,6 +116,29 @@ fn from_rules(name: &str) {
     write(name, &bundles, &cases);
 }
 
+/// Writes the file `name` from the document of the same name in `schemas`, which holds the rules of
+/// its cases, and from its own cases.
+fn from_schema(name: &str) {
+    let l = common::loader::link(&common::read(&suite("program/schemas").join(name)));
+    let doc = tree::parse(&common::read(&suite("program").join(name))).unwrap();
+    let mut bundles = Bundles::default();
+    bundles.add(l);
+    let mut cases = doc.get("cases").and_then(Value::as_array).unwrap().to_vec();
+    if common::update() {
+        for c in &mut cases {
+            let rules = Rules::new(l.get(str_of(c, "type")).unwrap()).unwrap();
+            let view = View { mem: unhex(str_of(c, "arena")), off: u64_of(c, "root") as u32 };
+            let spent = match rules.check(&mut Arena::new(), view, &mut |_| Ok(()), Budget::Untrusted) {
+                Ok(spent) | Err(CheckError::Limit { spent, .. }) => spent,
+                Err(e) => panic!("{e}"),
+            };
+            common::set(c, "steps", common::number(spent.steps));
+            common::set(c, "bytes", common::number(spent.bytes));
+        }
+    }
+    write(name, &bundles, &cases);
+}
+
 fn load(doc: &Value) -> Vec<Package<'static>> {
     let mut list = Vec::new();
     for b in doc.get("bundles").and_then(Value::as_array).unwrap() {
@@ -161,6 +184,9 @@ fn program_suite() {
     rules.sort();
     for name in &rules {
         from_rules(name);
+    }
+    for e in std::fs::read_dir(suite("program/schemas")).unwrap() {
+        from_schema(&e.unwrap().file_name().into_string().unwrap());
     }
     let mut files: Vec<_> = std::fs::read_dir(suite("program")).unwrap().map(|e| e.unwrap().path()).collect();
     files.retain(|p| p.extension().is_some_and(|x| x == "json") && !p.ends_with("template.json"));
