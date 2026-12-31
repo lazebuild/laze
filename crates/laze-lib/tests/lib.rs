@@ -38,7 +38,7 @@ fn docs(texts: &[&[u8]]) -> Arena {
     for (i, text) in (0..).zip(texts) {
         let mut d = Arena::new();
         let doc = laze::json::decode(TYPE_SCHEMA, text, &mut d).map(|off| -> SchemaRef { d.ref_at(off) }).unwrap();
-        <meta::Schema<'static> as Family>::copy(d.get(doc), a.at(l.at(i)).0).unwrap();
+        a.copy_at(l.at(i).off(), d.get(doc)).unwrap();
     }
     a.at(r).set(l);
     a

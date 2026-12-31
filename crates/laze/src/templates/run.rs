@@ -958,32 +958,32 @@ fn encode(v: ValueRef<'_>, t: Type<'_>, arena: &mut Arena) -> Result<u32, Bad> {
         };
         let d = t.deref();
         let n = d.node();
-        let mut place = view::Place { arena: &mut *arena, off };
         let items = match (n.kind(), v) {
             (k, v) if k.is_scalar() && k != Kind::Flags => {
                 let b = scalar_bits(v, d)?.to_le_bytes();
+                let mut place = arena.place(off);
                 (0..n.size()).for_each(|j| place.put_u8(j, b[j as usize]));
                 None
             }
             (k, ValueRef::String(s)) if k.is_text() => {
-                let s = place.arena.alloc_str(s.as_str())?;
-                place.put_str(0, s);
+                let s = arena.alloc_str(s.as_str())?;
+                arena.place(off).put_str(0, s);
                 None
             }
             (Kind::Option, ValueRef::Optional(o)) => {
-                place.put_case(n.size(), n.disc_size(), o.get().is_some() as u32);
+                arena.place(off).put_case(n.size(), n.disc_size(), o.get().is_some() as u32);
                 next = o.get().map(|x| (x, d.at(n.elem_ty()), off + n.payload_offset()));
                 None
             }
             (Kind::Option, x) => {
-                place.put_case(n.size(), n.disc_size(), 1);
+                arena.place(off).put_case(n.size(), n.disc_size(), 1);
                 next = Some((x, d.at(n.elem_ty()), off + n.payload_offset()));
                 None
             }
             (Kind::Box, x) => {
                 let e = d.at(n.elem_ty()).deref().node();
-                let at = place.arena.alloc_raw(e.size(), e.align() as u32)?;
-                place.put_u32(0, at);
+                let at = arena.alloc_raw(e.size(), e.align() as u32)?;
+                arena.place(off).put_u32(0, at);
                 next = Some((x, d.at(n.elem_ty()), at));
                 None
             }
@@ -995,9 +995,9 @@ fn encode(v: ValueRef<'_>, t: Type<'_>, arena: &mut Arena) -> Result<u32, Bad> {
                 }
                 let at = match n.len() {
                     0 => {
-                        let at = place.arena.alloc_elems(l.len() as u32, en.size(), en.align() as u32)?;
-                        place.put_u32(0, at);
-                        place.put_u32(4, l.len() as u32);
+                        let at = arena.alloc_elems(l.len() as u32, en.size(), en.align() as u32)?;
+                        arena.place(off).put_u32(0, at);
+                        arena.place(off).put_u32(4, l.len() as u32);
                         at
                     }
                     _ => off,
@@ -1010,16 +1010,16 @@ fn encode(v: ValueRef<'_>, t: Type<'_>, arena: &mut Arena) -> Result<u32, Bad> {
             (Kind::Map, ValueRef::Map(m)) => {
                 let e = d.at(n.elem_ty());
                 let en = e.deref().node();
-                let at = place.arena.alloc_elems(m.len() as u32, en.size(), en.align() as u32)?;
-                place.put_u32(0, at);
-                place.put_u32(4, m.len() as u32);
+                let at = arena.alloc_elems(m.len() as u32, en.size(), en.align() as u32)?;
+                arena.place(off).put_u32(0, at);
+                arena.place(off).put_u32(4, m.len() as u32);
                 match m.entries(e) {
                     Some(src) => copy_elements(arena, e, src, at, m.len() as u32)?,
                     None => Some(at),
                 }
             }
             (_, ValueRef::Object(o)) if o.ty().deref() == d => {
-                place.copy(d, o.view())?;
+                d.copy_to(o.view(), arena, off)?;
                 None
             }
             _ => return Err(Bad::Arg("argument_range", format!("a value is not of type {}", n.kind().name()))),
@@ -1035,7 +1035,7 @@ fn encode(v: ValueRef<'_>, t: Type<'_>, arena: &mut Arena) -> Result<u32, Bad> {
 fn copy_elements(arena: &mut Arena, t: Type<'_>, src: View<'_>, at: u32, n: u32) -> Result<Option<u32>, view::Error> {
     let size = t.deref().node().size();
     for j in 0..n {
-        view::Place { arena: &mut *arena, off: at + j * size }.copy(t, src.at(j * size))?;
+        t.copy_to(src.at(j * size), arena, at + j * size)?;
     }
     Ok(None)
 }

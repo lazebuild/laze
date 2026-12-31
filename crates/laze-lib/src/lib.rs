@@ -412,9 +412,8 @@ impl api::Templates for Lib {
         let put = &mut |d: &Diagnostic| put_diagnostic(diagnostics, &mut one, d);
         match laze::templates::compile(mode, package_at(&list, package)?, &self::sources(sources), put) {
             Ok(file) => {
-                let mut r = out.at(result);
-                let ok = r.set_ok();
-                <program::Program<'static> as view::Family>::copy(program::Program(View::new(&file, RESERVED)), ok.0)?;
+                let ok = out.at(result).set_ok().0.off();
+                out.copy_at(ok, program::Program(View::new(&file, RESERVED)))?;
             }
             Err(CompileError::Invalid) => out.at(result).set_error(),
             Err(CompileError::Refused) => return Err(CallError::Refused),

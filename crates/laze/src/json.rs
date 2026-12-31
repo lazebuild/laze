@@ -2618,18 +2618,17 @@ mod tests {
     #[test]
     fn decode_in_a_builder() {
         use crate::schemas::leak_link;
-        use crate::view::{Arena, Place};
+        use crate::view::Arena;
         let doc = br#"{"$schema":"laze:schema","$package":"example:case","names":{"$type":"list","of":"string"}}"#;
         let t = leak_link(doc).get("names").unwrap();
         let mut a = Arena::new();
         let list = a.alloc_raw(8, 4).unwrap();
-        let e = a.stage(0, 0, 4).unwrap();
-        Place { arena: &mut a, off: e }.put_u32(0, 7);
+        a.stage(0, 0, 4).unwrap().put_u32(0, 7);
         let mut work = Arena::new();
         assert_eq!(super::decode(t, br#"["a",1]"#, &mut a).map_err(|e| e.code), Err(super::Code::WrongType));
         let off = super::decode(t, br#"["a","b"]"#, &mut a).unwrap();
         let (ptr, n) = a.finish(0, 1, 4, 4, None).unwrap();
-        let mut p = Place { arena: &mut a, off: list };
+        let mut p = a.place(list);
         p.put_u32(0, ptr);
         p.put_u32(4, n);
         let mem = a.as_bytes();

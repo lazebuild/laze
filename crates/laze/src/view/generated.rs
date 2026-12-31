@@ -45,12 +45,12 @@ macro_rules! view_struct {
             const FLAT: bool = <Self as $crate::view::Typed>::TYPE.is($crate::formats::layout::NodeKind::Flags);
 
             #[inline]
-            fn copy(src: $name<'_>, mut dst: $crate::view::Place<'_>) -> ::core::result::Result<(), $crate::view::Error> {
+            fn copy(src: $name<'_>, dst: &mut $crate::view::Arena, at: u32) -> ::core::result::Result<(), $crate::view::Error> {
                 if Self::FLAT {
-                    dst.put_raw(src.0, <Self as $crate::view::Elem>::SIZE);
+                    dst.place(at).put_raw(src.0, <Self as $crate::view::Elem>::SIZE);
                     return ::core::result::Result::Ok(());
                 }
-                dst.copy(<Self as $crate::view::Typed>::TYPE, src.0)
+                <Self as $crate::view::Typed>::TYPE.copy_to(src.0, dst, at)
             }
         }
 
@@ -74,8 +74,8 @@ macro_rules! view_struct {
             type View<'a> = $name<'a>;
             type Mut<'a> = $crate::view::MutOf<'a, $of>;
 
-            fn copy(src: $name<'_>, dst: $crate::view::Place<'_>) -> ::core::result::Result<(), $crate::view::Error> {
-                dst.copy(<Self as $crate::view::Typed>::TYPE, src.0)
+            fn copy(src: $name<'_>, dst: &mut $crate::view::Arena, at: u32) -> ::core::result::Result<(), $crate::view::Error> {
+                <Self as $crate::view::Typed>::TYPE.copy_to(src.0, dst, at)
             }
         }
     };
@@ -217,8 +217,8 @@ macro_rules! view_enum {
             const FLAT: bool = true;
 
             #[inline]
-            fn copy(src: $name, mut dst: $crate::view::Place<'_>) -> ::core::result::Result<(), $crate::view::Error> {
-                $crate::view::Scalar::store(src, &mut dst);
+            fn copy(src: $name, dst: &mut $crate::view::Arena, at: u32) -> ::core::result::Result<(), $crate::view::Error> {
+                $crate::view::Scalar::store(src, &mut dst.place(at));
                 ::core::result::Result::Ok(())
             }
         }

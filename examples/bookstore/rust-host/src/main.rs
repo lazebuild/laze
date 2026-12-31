@@ -75,7 +75,8 @@ struct Books {
 impl Shelf for Books {
     fn find(&self, path: &str, out: &mut Arena, result: Ref<Opt<'static, bookstore::Book<'static>>>) -> Result<(), CallError> {
         if let Some(b) = self.books.iter().map(|&b| self.arena.get(b)).find(|b| b.path().as_str() == path) {
-            <bookstore::Book<'static> as Family>::copy(b, out.at(result).insert().0)?;
+            let found = out.at(result).insert().0.off();
+            out.copy_at(found, b)?;
         }
         Ok(())
     }

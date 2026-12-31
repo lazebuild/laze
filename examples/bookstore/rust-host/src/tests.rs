@@ -497,7 +497,7 @@ fn liblazec() {
     let text = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../schema.json")).unwrap();
     let off = laze::json::decode(TYPE_SCHEMA, &text, &mut d).unwrap();
     let doc: SchemaRef = d.ref_at(off);
-    <laze::formats::meta::Schema<'static> as Family>::copy(d.get(doc), docs.at(l.at(0)).0).unwrap();
+    docs.copy_at(l.at(0).off(), d.get(doc)).unwrap();
     let mut none = Arena::new();
     let n = none.alloc::<List<laze::formats::meta::Schema>>().unwrap();
     let mut refuse = |_: View<'_>| Err(Refused);
