@@ -33,20 +33,18 @@ decode. This is most of what makes a port simple and safe, so build it first.
 - Make the allocations at both ends fail when they would meet, and pass the failure on as `too_large`. The
   block never grows, so a slice of it stays good for the whole operation.
 - Give the end back on every way out, a panic too.
-- Make every call of code through one func: a call of host code, a write to a sink, a read of a source, the
-  writer of a text, a report of a violation. It counts the depth and starts a `base` at `len`. If the code
-  fails, it truncates.
-- Keep the state of the calls in one array by depth, 32 of them. Each has its `base`, and the first error of
-  a sink or a source in it. Wrap each sink and source once, when a call is given it, in one type that knows
-  the depth of that call. After the caller's code has added something, set the bases from there to the depth
-  of the writer to `len`. If it failed, set the errors of the same calls. Nothing else has to know what a
-  sink did. A call that passes the sink on passes the same wrapper.
+- Make every call of a func, and of the writer of a text, through one func. It counts the depth and starts a
+  `base` at `len`. If the code fails, it truncates.
+- Keep the arena from the code of a sink or a source, and from the code that takes violations. In Rust the
+  borrow of the arena does. In a language without that, make the arena full while such code runs, with no
+  room and no calls left.
+- Wrap each sink and source each time that a call is given it, also one that the call before was given. The
+  wrapper has the call's first error. It returns that error if there is one, and else goes to what it wraps,
+  and keeps the error of that. So an error reaches each call on the way, and no other. The wrapper fails once
+  its call has returned.
 - Let the same wrapper cut writes to 16 KiB, read again when a source gives nothing before its end, and check
-  the values that are put to it. A value that is not valid is an error of the call that runs, and of no
-  other. The wrapper fails once its call has returned. It also fails if that call has an error, or the one
-  that runs, or one between them, and gives the error to the calls after that. They differ when code goes
-  on after an error and passes the sink to a new call. Then a render and a wasm host need no wrapper of
-  their own.
+  the values that are put to it. A value that is not valid is an error of the wrapper's own call, and does not
+  reach the next. Then a render and a wasm host need no wrapper of their own.
 - Copy a result that a func returns from another arena. A func may return an argument, and its author can't see
   whether the caller has that in the arena of the call.
 - Allocate nothing else once warm, and test that. A test with an arena one byte too small, then one byte

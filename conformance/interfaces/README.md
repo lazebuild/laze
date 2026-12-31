@@ -8,7 +8,7 @@ Cases for `spec/interface.md` and the func hashes of `spec/layout.md`. Each file
 | `hashes.json` | `{"name", "schema", "imports"?, "hashes"}` | the root resolves, with `imports` as `conformance/resolve` gives them, and `hashes` is the hex of the func hash of each member of each of its interfaces, by `interface.member` |
 | `bind.json` | `{"name", "imports", "given", "bound"}` | instantiate finds, for each import, the index in its implementation's interface of each member it uses, in order |
 | `bind.json` | `{"name", "imports", "given", "error": {"code", "package", "interface", "member"?}}` | instantiate fails with this code, naming this interface and member |
-| `calls.json` | `{"name", "steps"?, "size"?, "run", "values"?, "left"?}` | `run`, the operations of one request, leaves the arena with `values` and with `left` steps (Calls, below) |
+| `calls.json` | `{"name", "steps"?, "size"?, "run", "values"?, "served"?, "left"?}` | `run`, the operations of one request, leaves the arena with `values` and with `left` steps, and the arena of the code that serves its streams with `served` (Calls, below) |
 
 `bind.json` also has `schemas`, documents without imports. An import is `{"schema", "interface",
 "members"}`, the index of a document in `schemas`, an interface it declares, and the names of the
@@ -25,13 +25,18 @@ of the line, two imports and each code.
 2^20, and a block of `size` bytes, or 2^16. `run` is a list of operations. They run in order, the
 outer list outside a call. `values` is the text of the arena's bytes from 8 to `len` at the end. A
 case without `values` has bytes that the specification leaves to the implementation. There an `add`
-or a `text` with `kept` gives a `string` that still reads as `kept` at the end.
+with `kept` gives a `string` that still reads as `kept` at the end.
+
+The code of a sink or a source has no use of the arena, and nor has the code that takes a violation.
+So the operations of a list that serves a stream, and those of `violations`, run in a second arena
+that is made as the first is. `served` is its text at the end. A case may so tell what ran, how
+often and in which order.
 
 | Operation | Does |
 | --- | --- |
 | `{"add": s}` | adds the `string` s |
 | `{"call": [...], "depth"?: n}` | calls `run` of the interface `host` of `schema`, whose code runs the operations of `call`. With `depth`, `run` calls `run` again, n calls in all, and the innermost runs `call`. The streams of `run` are below. |
-| `{"text": [...]}` | has the arena add as one `string` what the operations write (`spec/interface.md` Texts) |
+| `{"text": [...], "most"?: n}` | has the arena add as one `string` what the operations write, of at most n bytes, or 64 (`spec/interface.md` Texts) |
 | `{"fail": true}` | ends its list with an error of its own, `call_failed`. In a list that serves a stream it refuses the write or the read, so that and the call fail with `refused`. |
 | `{"reset": true}` | resets the arena |
 | `{"truncate": n}` | truncates the arena to the length n |

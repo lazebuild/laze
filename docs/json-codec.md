@@ -843,7 +843,7 @@ func Pointer(text []byte, off int) string
 ```go
 shelf, err := lazejson.Unmarshal[library.Shelf](a, r)
 err = lazejson.Marshal(w, a, shelf)
-text, err := a.NewText(func(w io.Writer) error { return lazejson.Marshal(w, a, shelf) })
+text, err := a.NewText(16<<10, func(w io.Writer) error { return lazejson.Marshal(w, a, shelf) })
 ```
 
 `Decode` takes any type and returns a `laze.Value`. `Unmarshal` is `Decode` for a generated type, which it

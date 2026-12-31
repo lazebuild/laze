@@ -142,23 +142,21 @@ the arena meanwhile, and sets `end` back when it ends. So between two pieces:
   does not reset.
 - What the caller starts at the end, such as another operation, it ends before the next piece.
 
-Any other operation may call code: a func, a sink, a source, the code that writes a text (Texts), or
-the code that takes the violations of a check. Each is a call in the same arena:
+Any other operation may call code. A func and the code that writes a text (Texts) work in the same
+arena, and each is a call:
 
-- A call has a `base` of its own, which starts at `len`. The block ends at `end` for it, and `depth`
-  is 1 more. When the code returns, its caller goes on with its own three.
-- Code can drop only what it added itself. What a sink or a source adds belongs to the code that
-  supplied it. So after a sink adds, `base` is `len` for every call from the one that it was given
-  to up to the one that wrote. The code that supplied it keeps its `base`, so it can drop what it
-  added.
-- What a call added stays if it succeeds. If it fails, the caller's truncate drops it, and what the
-  caller's own sinks added. What a sink from further out added stays, because it raised the caller's
-  `base` too.
+- A call has a `base` of its own, which is the `len` that it starts at. The block ends at `end` for
+  it, and `depth` is 1 more. When the code returns, its caller goes on with its own three.
+- Code can drop only what it added itself. What a call added is its caller's if it succeeds. If it
+  fails, the caller's truncate drops it.
 - Calls nest at most 32 deep, and one more fails with `too_large` before its code runs. The call
-  that a program makes counts too. A write or a read runs one call deeper than the code that makes
-  it, through however many calls the sink or the source was passed, so code that is 32 calls deep
-  can't write. This bounds the stack of the thread, which the block does not. An arena that the code
-  makes itself counts from 0, so such code bounds its own depth.
+  that a program makes counts too. This bounds the stack of the thread, which the block does not. An
+  arena that the code makes itself counts from 0, so such code bounds its own depth.
+
+The code of a sink or a source gets bytes or a value, and no arena. So does the code that takes the
+violations of a check. While it runs, the arena of the operation is full: nothing can be added,
+dropped or called there, and its values can be read. If the code needs memory, it has its language's
+or another arena. So an operation finds its arena as it left it, and a write is no call.
 
 Every implementation counts the same steps, so a run that takes too many stops at the same place on
 each. The bytes that an operation needs differ, and an implementation documents its own. For
@@ -183,24 +181,27 @@ library does no I/O.
 - A read returns at least one byte, or none at the end of the source.
 - Text of a trusted type comes in pieces, and a piece may end inside a character.
 - Each write to a sink of values is one whole value of the element type. The side that writes checks
-  it first, as a call checks an argument, even in code that is too deep to write. If it is not
-  valid, the caller does not get it. The write fails with `call_failed` and `a value that is not
-  valid: code at offset N`, and so does the call of the code that wrote it, whatever that code
-  returns, but no call further out. That call too gets nothing more. If its code serves a sink, it
-  refuses the write. The caller reads the value only during that write.
-- A func may pass its sinks and sources to a func that it calls. After the func returns, a write or
-  a read fails. If it failed, the caller discards what it wrote.
+  it first, as a call checks an argument. If it is not valid, the caller does not get it. The write
+  fails with `call_failed` and `a value that is not valid: code at offset N`. So does the call that
+  was given the sink, whatever its code returns, but no call further out. That call too gets nothing
+  more. The caller reads the value only during that write.
+- A func may pass its sinks and sources to a func that it calls. A write then goes through each call
+  that has the sink. After the func returns, a write or a read fails. If it failed, the caller
+  discards what it wrote.
 
 ### Texts
 
 An arena gives a sink that adds all that is written to it as one `string`, a text. A caller uses it
-to have a whole text as a value, or to send nothing before the func succeeds. The code that asks for
-the text supplies its sink. So the code that writes can't drop the text, and a write goes to the
-text of its own sink, however texts nest.
+to have a whole text as a value, or to send nothing before the func succeeds.
 
-If nothing else is added until the text ends, the arena gets its bytes and no others. If other
-values are, they stay, and the text ends as one `string` after them. What bytes are between is up to
-the implementation. A text that is not UTF-8 fails with `bad_utf8`.
+The caller says the most bytes that the text may have. They are not free until the text ends, so the
+text has room for them whatever else its code adds, and it never moves while it is written. If they
+are not free at the start, the text fails with `too_large` before its code runs. A write past them
+fails with `too_large`, and so does the text.
+
+The code that writes the text can't drop it, and a write goes to the text of its own sink, however
+texts nest. Other values that the code adds stay. The `string` is added right after them when the
+code returns. A text that is not UTF-8 fails with `bad_utf8`.
 
 ## Trusted types
 

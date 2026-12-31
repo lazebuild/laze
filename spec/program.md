@@ -509,10 +509,9 @@ bytes or a value in memory, and its own arena. A list, map or object is read in 
 copied. A host function adds its result to the arena of the render, which reads it there.
 
 The arena holds all that a render takes: its state, what it builds, the arguments written for a
-call, and what the functions that it calls add. A render leaves no value of its own. It truncates
-the results of functions away, at the latest when it ends, so a loop of host calls that return
-values may need room for all of them. What a sink adds stays (`interface.md` Arenas), and so does
-what a function without a result leaves.
+call, and what the functions that it calls add. A render leaves nothing there. It truncates what the
+functions added, at the latest when it ends, so a loop of host calls that return values may need
+room for all of them.
 
 The program of a set is loaded with every schema of the set, in any order. `links` names only the
 schemas whose types the program reads, but the values of a render may be of any schema of the set. A
@@ -544,7 +543,8 @@ Normalised, 4 `component` Component, 5 `resourceComponent` Resource component, 6
 (`template.md` Reports). A report takes no steps, and is in the arena until the sink has it.
 
 A string, or the text of a number, is one write. While the output of a call is held as a value, it
-is in the arena, and a write without room there stops the render with `too_large`.
+is in the arena, and a write without room there stops the render with `too_large`. How much of the
+free bytes that output may take is up to the implementation.
 
 A JSON hole walks its value, each value before the values in it, inside at most 498 lists and maps
 (`template.md` Limits). At each value, the hole does these in order:
@@ -569,8 +569,8 @@ The JSON codec writes an object as one value, in two runs. The first run finds t
 there is one, and writes nothing. To find a repeated key, it sorts the offsets of an entries list
 whose keys are out of order, 4 bytes each, at the end of the arena. The second run writes the text
 straight to the output, once the object has paid. So a codec error comes before the object pays, and
-no part of an object with an error is written. For a text up to a fixed length, a render may run the
-codec once instead, hold the text in the arena, and write it once the object has paid.
+no part of an object with an error is written. If the arena has room for the text, a render may run
+the codec once instead, hold the text there, and write it once the object has paid.
 
 `callDefine` with a = the define's func and w = the call's position:
 

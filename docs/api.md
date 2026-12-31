@@ -384,10 +384,13 @@ Rejected:
    steps. Neither says anything about the value.
 4. **An operation adds its result, and never resets the arena.** The caller resets it after each
    request, which gives back the memory and the steps.
-5. **Code can drop only what it added itself.** A func can't drop what its caller added, or what the
-   caller's sinks add while it runs. A reset in a func gives no steps.
+5. **Code can drop only what it added itself.** A func can't drop what its caller added. A reset in a
+   func gives no steps.
 6. **A call that fails leaves nothing.** All that it added is dropped.
-7. **The generated client is the way to render.** A dynamic render by a func's name or index is for a
+7. **A sink gets bytes, and no arena.** The arena is full while the code of a sink or a source runs, or
+   that which takes the violations of a check. Such code uses its language's memory or another arena.
+8. **A text says how long it may get.** Those bytes are taken from the arena until the text ends.
+9. **The generated client is the way to render.** A dynamic render by a func's name or index is for a
    caller without generated code.
 
 In Go:

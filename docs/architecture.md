@@ -165,11 +165,12 @@ when it returns. A write takes all its bytes or fails, so a caller stops a func 
 call then fails with `refused`, whatever the func returns.
 
 The func adds a result in memory to the arena of the call, and returns its offset. It works in the
-same arena, and so does whatever it calls. Calls nest at most 32 deep, and a write runs one call
-deeper than the code that writes.
+same arena, and so does each func that it calls. Calls nest at most 32 deep. Code may drop only what
+it added itself, so a func can't drop what the arena held before the call. If the func fails, what
+it added is dropped.
 
-Code may drop only what it added itself. So a func can't drop what the arena held before the call,
-or what the caller's sinks add while it runs. If the func fails, what it added is dropped.
+The code of a sink or a source gets bytes or a value, and no arena. So a write changes nothing in the
+arena of the code that writes, and no rule says whose a value is that a sink adds.
 
 A value in memory is validated on its way in and on its way out, so both sides may read it without a
 check. No value whose fields share memory passes, in a call or anywhere else. One rule keeps a
@@ -421,7 +422,8 @@ Rust runner.
 | Shared memory | A value whose fields share memory is refused everywhere. | Validation takes one pass, and no operation has a rule of its own. |
 | Reading | A render reads values and arguments where they are. | No copy of an argument, and a list crosses to a host call in place. |
 | Call contract | A call adds its result to the arena and returns the offset. If it fails, all that it added is dropped. | A call treats its output as a decode and a copy do, and the same way in every language. |
-| What a sink adds | It belongs to the code that supplied the sink. Code can drop only what it added itself. | Each call has one number, the end of what it can't drop. A truncate is one comparison. |
+| Code of a sink | It gets the bytes or the value, and no arena. | Only the innermost call changes an arena. What a call can't drop is the length that it started at. |
+| Texts | The caller says the most bytes of a text, which the arena keeps free for it. | A text is one string at all times. It is copied once, to the front, and never grows. |
 | Build | It takes decoded documents and does no I/O. | The host finds documents, and the build has no callback and no steps. |
 | `.laze` files | One value, a compiled package or a program, and the header says which. | A set cannot be opened as a package, or a package as a set, and a compile's result is a file but for its header. |
 | Sinks and sources | A param of a func, written and read while it runs. In wasm, an fd. | A render, a check and a JSON codec stream, and a caller stops any of them by refusing a write. |
