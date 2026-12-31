@@ -153,7 +153,7 @@ free again after it, because an instance keeps its own copy of the values that i
 | Arg | For |
 | --- | --- |
 | `Scalar` | a number, `bool`, `char`, enum or flags: 64 bits |
-| `Text` | a `string` or a trusted type, and which type vouched for it |
+| `Text` | a `string` or a trusted type. The param's type says which. |
 | `Bytes` | a `list` of `u8` without `len` |
 | `Value` | any other type: a memory and an offset in it |
 | `Sink` | a sink of `u8` or of a trusted type, where the func writes in order |
@@ -234,8 +234,9 @@ of calls that reached it.
 
 Output goes to sinks. A check writes one violation at a time, and a sink gets at most 16 KiB of
 bytes at a time. The caller can refuse any write, and the func fails there. For one file and value,
-every port gives the same results and charges the same steps. No runtime uses recursion, so input
-cannot exhaust a native stack.
+every port gives the same results and charges the same steps. No runtime recurses over its input, so
+input cannot exhaust a native stack. Native calls nest only where calls of members do, at most 32
+deep.
 
 A JSON decode reads its source through a window in the arena, and an encode writes its sink through
 one. Neither holds the text, so the arena need only have room for the value, whatever the length of

@@ -100,6 +100,9 @@ The messages of the checks, for a func `f` of the interface `i` with a param `a`
 An arena is a block of memory of a fixed size, the steps it was made with, and five numbers. It is
 all the memory that an operation takes. It never grows, and the block never moves.
 
+A wasm guest is the one exception. Its memory and its work are not the host's arena. The wasm
+runtime that runs the guest bounds both (`abi.md` Call).
+
 The arena has the steps because memory alone does not bound a request: a small rule or template can
 loop for a very long time in a few bytes. All that a request runs shares the one count, such as a
 render that calls host code that renders again, and code that is called can't add to it.

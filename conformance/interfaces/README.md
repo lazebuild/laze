@@ -77,4 +77,5 @@ language reports in its own way.
 
 ## Runner
 
-Rust runs it in `crates/laze/tests/interface_suite.rs`.
+Rust runs `hashes.json` and `bind.json` in `crates/laze/tests/interface_suite.rs`. It does not run
+`calls.json` yet. Go does, in `calls_test.go` of laze-go.

@@ -161,8 +161,9 @@ may copy a value into the guest's memory once, such as a list of schemas, and pa
   byte 8, and writes the pair at the address that the guest passed. The buffer is the guest's, and
   the host does not free it. If the guest has no room for it, the import fails with `too_large`.
 - The host runs each import in the arena of the export's call (`interface.md` Arenas). Steps do not
-  cross: a guest counts those of its own arena, and the host bounds the guest's work with its
-  runtime, such as by fuel.
+  cross: a guest counts those of its own arena. The host's arena bounds neither the memory of a
+  guest nor its work. The host sets both bounds in the wasm runtime that runs the guest, such as a
+  limit on the pages of its memory, and fuel or a deadline.
 - Calls on one instance run one at a time. Instances form an acyclic graph (`interface.md` Data
   model), so only host code can lead a call back to the same instance. That call does not wait. It
   fails with `busy`. So does an import that the guest calls from its `cabi_realloc`.
