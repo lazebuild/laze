@@ -57,7 +57,7 @@ impl Suite {
         }
         match whole {
             Ok(off) => {
-                self.types[t as usize].validate(&mut Arena::new(), View { mem: a.as_bytes(), off }).map_err(|e| format!("invalid value: {e}"))?;
+                self.types[t as usize].validate(&mut Arena::new(), View::new(a.as_bytes(), off)).map_err(|e| format!("invalid value: {e}"))?;
                 Ok(off)
             }
             Err(e) if a.len() != len => Err(format!("arena changed by failed decode: {e}")),
@@ -68,12 +68,12 @@ impl Suite {
     fn encode(&self, t: u32, a: &Arena, off: u32) -> Result<String, String> {
         let (mut out, mut work) = (b"prefix".to_vec(), Arena::new());
         let ty = self.types[t as usize];
-        let r = json::encode(&mut work, ty, View { mem: a.as_bytes(), off }, &mut out);
+        let r = json::encode(&mut work, ty, View::new(a.as_bytes(), off), &mut out);
         if r.is_err() && out != b"prefix" {
             return Err("text changed by a failed encode".into());
         }
         let mut to = Vec::new();
-        let r_to = json::encode_to(&mut work, ty, View { mem: a.as_bytes(), off }, &mut to);
+        let r_to = json::encode_to(&mut work, ty, View::new(a.as_bytes(), off), &mut to);
         if r_to != r || (r.is_ok() && to != out[6..]) {
             return Err(format!("encode_to gives {r_to:?} and other text"));
         }
@@ -83,7 +83,7 @@ impl Suite {
             writes += 1;
             Err(Refused)
         };
-        let r2 = json::encode_to(&mut work, ty, View { mem: a.as_bytes(), off }, &mut refused);
+        let r2 = json::encode_to(&mut work, ty, View::new(a.as_bytes(), off), &mut refused);
         if r.is_ok() && (r2 != Err(json::Error { code: json::Code::Refused, offset: 0 }) || writes != 1) {
             return Err(format!("a refusing sink: {r2:?} after {writes} writes"));
         }
@@ -91,7 +91,7 @@ impl Suite {
             Ok(()) => Ok(String::from_utf8(out.split_off(6)).map_err(|e| e.to_string())?),
             Err(e) => {
                 let mut p = Vec::new();
-                json::encode_pointer(&mut work, self.types[t as usize], View { mem: a.as_bytes(), off }, e, &mut p);
+                json::encode_pointer(&mut work, self.types[t as usize], View::new(a.as_bytes(), off), e, &mut p);
                 Err(format!("{} {}", e.code, String::from_utf8(p).unwrap()))
             }
         }
@@ -103,7 +103,7 @@ impl Suite {
             let a = Arena::from_vec(hex(str_of(c, "arena").unwrap()));
             let root = c.get("root").and_then(Value::as_u64).unwrap() as u32;
             let want = (str_of(e, "code").unwrap(), e.get("off").and_then(Value::as_u64).unwrap() as u32);
-            return match self.types[t as usize].validate(&mut Arena::new(), View { mem: a.as_bytes(), off: root }) {
+            return match self.types[t as usize].validate(&mut Arena::new(), View::new(a.as_bytes(), root)) {
                 Err(ValidateError::Invalid(e)) if (e.code.name(), e.offset) == want => None,
                 got => Some(format!("validate: got {got:?}, want {want:?}")),
             };
@@ -116,7 +116,7 @@ impl Suite {
         let Some(input) = input else {
             let (bytes, off) = layout.unwrap();
             let a = Arena::from_vec(bytes);
-            if let Err(e) = self.types[t as usize].validate(&mut Arena::new(), View { mem: a.as_bytes(), off }) {
+            if let Err(e) = self.types[t as usize].validate(&mut Arena::new(), View::new(a.as_bytes(), off)) {
                 return Some(format!("invalid value: {e}"));
             }
             let got = self.encode(t, &a, off);

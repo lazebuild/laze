@@ -164,7 +164,7 @@ fn main() {
         }
         let schemas = builds[*s].schemas();
         let ty = schemas.at(schemas.list().len() as u32 - 1).expect("a root").get(name).expect("a type");
-        let v = View { mem: &arena, off: *root };
+        let v = View::new(&arena, *root);
         let mut copy = Arena::new();
         let (code, at, size) = match ty.validate(&mut work, v) {
             Ok(size) => ("", ty.copy(v, &mut copy).expect("room"), size as u32),

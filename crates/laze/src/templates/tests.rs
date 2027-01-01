@@ -228,14 +228,14 @@ fn model_schema() -> Package<'static> {
 fn decode(l: Package<'_>, json: &str, arena: &mut Arena) -> (u32, u64) {
     let ty = l.get("model").unwrap();
     let off = crate::json::decode(ty, json.as_bytes(), arena).unwrap();
-    (off, ty.validate(&mut Arena::new(), View { mem: arena.as_bytes(), off }).unwrap())
+    (off, ty.validate(&mut Arena::new(), View::new(arena.as_bytes(), off)).unwrap())
 }
 
 fn render_within(defines: &str, body: &str, limits: Limits) -> Result<String, String> {
     let l = main_package(&[("schema", "c.model"), ("pkg", "string")], "string");
     let mut arena = Arena::new();
     let (off, _) = decode(model_schema(), MODEL, &mut arena);
-    let args = [Arg::Value(View { mem: arena.as_bytes(), off }), Arg::Text("p")];
+    let args = [Arg::Value(View::new(arena.as_bytes(), off)), Arg::Text("p")];
     let sources = [("defs.tmpl", defines), ("main.tmpl", &define_main(body))];
     sets::run(l, &sources, &[], &args, Budget::Fixed(limits)).map(|r| r.0)
 }
@@ -631,7 +631,7 @@ fn arguments_count_together() {
     let l = package(SCHEMA, decls, &[], &main_with(&[("a", "ints"), ("b", "ints"), ("s", "string"), ("y", "bytes")], "string"));
     let mut arena = Arena::new();
     let off = crate::json::decode(l.get("ints").unwrap(), b"[1,2,3,4,5,6,7]", &mut arena).unwrap();
-    let ints = View { mem: arena.as_bytes(), off };
+    let ints = View::new(arena.as_bytes(), off);
     let src = define_main("{{ size(a) + size(b) + size(s) + size(y) }}");
     let within = |bytes, y: &[u8]| {
         let args = [Arg::Value(ints), Arg::Value(ints), Arg::Text("12345"), Arg::Bytes(y)];
@@ -762,12 +762,12 @@ fn exports() {
     assert_eq!(call("page", &[Arg::Text("T"), Arg::Scalar(2)], limits).unwrap(), "T 2: [a][b][c]");
     let mut own = Arena::new();
     let at = crate::json::decode(model_schema().get("item").unwrap(), br#"{"name":"b","n":2}"#, &mut own).unwrap();
-    let item = [Arg::Value(View { mem: own.as_bytes(), off: at })];
+    let item = [Arg::Value(View::new(own.as_bytes(), at))];
     assert_eq!(call("item", &item, limits).unwrap(), "[b]");
     assert_eq!(call("page", &[Arg::Text("T")], limits).unwrap_err(), "page.page takes 3 arguments, not 2");
     assert_eq!(call("page", &[Arg::Text("T"), Arg::Text("T")], limits).unwrap_err(), "page.page's argument n is not of its type");
     assert_eq!(call("item", &[Arg::Text("T")], limits).unwrap_err(), "page.item's argument i is not of its type");
-    let bad = [Arg::Value(View { mem: &own.as_bytes()[..own.as_bytes().len() - 1], off: at })];
+    let bad = [Arg::Value(View::new(&own.as_bytes()[..own.as_bytes().len() - 1], at))];
     assert!(call("item", &bad, limits).unwrap_err().starts_with("page.item's argument i: "));
     assert_eq!(call("item", &item, Limits { depth: 0, ..limits }).unwrap_err(), "define calls nest more than 0 deep");
     assert_eq!(call("item", &item, Limits { output: 2, ..limits }).unwrap_err(), "pages.tmpl:2:31: the output is larger than 2 bytes");
@@ -791,7 +791,7 @@ fn renders_on_several_threads() {
                 let json = format!(r#"{{"name":"t{k}","flag":true,"items":[{{"name":"a","n":{k}}}]}}"#);
                 let (off, _) = decode(model_schema(), &json, &mut arena);
                 let export = instance.export("page").unwrap();
-                let out = sets::render(&export, "main", &[Arg::Value(View { mem: arena.as_bytes(), off })], Budget::Untrusted).unwrap().0;
+                let out = sets::render(&export, "main", &[Arg::Value(View::new(arena.as_bytes(), off))], Budget::Untrusted).unwrap().0;
                 assert_eq!(out, format!("t{k},{k}"));
             });
         }
@@ -954,11 +954,11 @@ fn arguments_in_memory_cross_in_place() {
         answer: Box::new(|_, args, _| {
             let [Arg::Value(xs), Arg::Value(m), Arg::Bytes(b)] = args else { panic!("the arguments of f") };
             let off = |p: &[u8]| p.as_ptr() as usize - base;
-            at.lock().unwrap().extend([off(xs.mem) + xs.off as usize, off(m.mem) + m.off as usize, off(b)]);
+            at.lock().unwrap().extend([off(xs.mem().bytes()) + xs.off() as usize, off(m.mem().bytes()) + m.off() as usize, off(b)]);
             Ok(0)
         }),
     };
-    let args = [Arg::Value(View { mem: &mem, off: xs }), Arg::Value(View { mem: &mem, off: m }), Arg::Bytes(&mem[1..3])];
+    let args = [Arg::Value(View::new(&mem, xs)), Arg::Value(View::new(&mem, m)), Arg::Bytes(&mem[1..3])];
     let src = define_main("{{ h.f(xs, m, b) }}");
     assert_eq!(sets::run(l, &[("main.tmpl", &src)], &[&h], &args, Budget::Untrusted).unwrap().0, "0");
     assert_eq!(*at.lock().unwrap(), [xs as usize, m as usize, 1]);
@@ -1535,7 +1535,7 @@ fn json_page(body: &str, x: f64) -> Result<String, String> {
         Arg::Text("/a?b&c"),
         Arg::Text("/r.js"),
         Arg::Scalar(x.to_bits()),
-        Arg::Value(View { mem: arena.as_bytes(), off }),
+        Arg::Value(View::new(arena.as_bytes(), off)),
     ];
     sets::run(main_package(&params, "html.html"), &[("main.tmpl", &define_main(body))], &[], &args, Budget::Fixed(GEN)).map(|r| r.0)
 }

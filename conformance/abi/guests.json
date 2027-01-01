@@ -1,10 +1,11 @@
 {
- "schema": "{\"$schema\":\"laze:schema\",\"$package\":\"example:abi\",\"point\":{\"$type\":\"record\",\"x\":\"s32\",\"on\":\"bool\"},\"probe\":{\"$type\":\"interface\",\"echo\":{\"$type\":\"func\",\"params\":{\"text\":\"string\"},\"result\":\"string\"},\"point\":{\"$type\":\"func\",\"result\":\"point\"}}}",
+ "schema": "{\"$schema\":\"laze:schema\",\"$package\":\"example:abi\",\"point\":{\"$type\":\"record\",\"x\":\"s32\",\"on\":\"bool\"},\"probe\":{\"$type\":\"interface\",\"echo\":{\"$type\":\"func\",\"params\":{\"text\":\"string\"},\"result\":\"string\"},\"point\":{\"$type\":\"func\",\"result\":\"point\"}},\"points\":{\"$type\":\"list\",\"of\":\"point\"},\"pairs\":{\"$type\":\"interface\",\"first\":{\"$type\":\"func\",\"params\":{\"a\":\"string\",\"b\":\"string\"},\"result\":\"string\"},\"same\":{\"$type\":\"func\",\"params\":{\"ps\":\"points\"},\"result\":\"points\"}}}",
  "interface": "probe",
  "cases": [
   {
    "name": "a guest that keeps the ABI",
    "wat": "(module\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/probe#echo\") (param $p i32) (param $n i32) (result i32)\n    (i32.store (i32.const 16) (local.get $p))\n    (i32.store (i32.const 20) (local.get $n))\n    (i32.const 16))\n  (func (export \"example:abi/probe#point\") (result i32) (i32.const 32))\n  (data (i32.const 32) \"\\40\\00\\00\\00\\10\\00\\00\\00\")\n  (data (i32.const 72) \"\\ff\\ff\\ff\\ff\\01\")\n)",
+   "wasm": "0061736d0100000001130360047f7f7f7f017f60027f7f017f6000017f030504000102020503010001076405066d656d6f727902000c636162695f7265616c6c6f630000166578616d706c653a6162692f70726f6265236563686f0001176578616d706c653a6162692f70726f626523706f696e740002156c617a653a67756573742f696e666f2366756e637300030a250405004180080b1200411020003602004114200136020041100b040041200b050041f81f0b0bbd01030041200b0840000000100000000041c8000b05ffffffff010041f81f0b9d01001000009500000000000000000000001000000002000000680000001600000000266b19319d02d37103671aca50f35a3b8d542d9e11c5767245f6096f55e8b0dd0000007e0000001700000000b365b2d0fff9bc0ab3482916ac1d32e0c5caa0a6f6709ad4345267a0331d8ec00000006578616d706c653a6162692f70726f6265236563686f6578616d706c653a6162692f70726f626523706f696e74",
    "info": [
     {
      "name": "example:abi/probe#echo",
@@ -34,11 +35,13 @@
   {
    "name": "no link info",
    "wat": "(module\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/probe#echo\") (param $p i32) (param $n i32) (result i32)\n    (i32.store (i32.const 16) (local.get $p))\n    (i32.store (i32.const 20) (local.get $n))\n    (i32.const 16))\n  (func (export \"example:abi/probe#point\") (result i32) (i32.const 32))\n  (data (i32.const 32) \"\\40\\00\\00\\00\\10\\00\\00\\00\")\n  (data (i32.const 72) \"\\ff\\ff\\ff\\ff\\01\")\n)",
+   "wasm": "0061736d0100000001130360047f7f7f7f017f60027f7f017f6000017f0304030001020503010001074c04066d656d6f727902000c636162695f7265616c6c6f630000166578616d706c653a6162692f70726f6265236563686f0001176578616d706c653a6162692f70726f626523706f696e7400020a1f0305004180080b1200411020003602004114200136020041100b040041200b0b19020041200b0840000000100000000041c8000b05ffffffff01",
    "error": "missing_info"
   },
   {
    "name": "a func that the guest does not export",
    "wat": "(module\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/probe#echo\") (param $p i32) (param $n i32) (result i32)\n    (i32.store (i32.const 16) (local.get $p))\n    (i32.store (i32.const 20) (local.get $n))\n    (i32.const 16))\n)",
+   "wasm": "0061736d0100000001130360047f7f7f7f017f60027f7f017f6000017f0304030001020503010001074a04066d656d6f727902000c636162695f7265616c6c6f630000166578616d706c653a6162692f70726f6265236563686f0001156c617a653a67756573742f696e666f2366756e637300020a200305004180080b1200411020003602004114200136020041100b050041f81f0b0b61010041f81f0b5a0010000052000000000000000000000010000000010000003c0000001600000000266b19319d02d37103671aca50f35a3b8d542d9e11c5767245f6096f55e8b0dd0000006578616d706c653a6162692f70726f6265236563686f",
    "info": [
     {
      "name": "example:abi/probe#echo",
@@ -51,6 +54,7 @@
   {
    "name": "another func hash",
    "wat": "(module\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/probe#echo\") (param $p i32) (param $n i32) (result i32)\n    (i32.store (i32.const 16) (local.get $p))\n    (i32.store (i32.const 20) (local.get $n))\n    (i32.const 16))\n  (func (export \"example:abi/probe#point\") (result i32) (i32.const 32))\n  (data (i32.const 32) \"\\40\\00\\00\\00\\10\\00\\00\\00\")\n  (data (i32.const 72) \"\\ff\\ff\\ff\\ff\\01\")\n)",
+   "wasm": "0061736d0100000001130360047f7f7f7f017f60027f7f017f6000017f030504000102020503010001076405066d656d6f727902000c636162695f7265616c6c6f630000166578616d706c653a6162692f70726f6265236563686f0001176578616d706c653a6162692f70726f626523706f696e740002156c617a653a67756573742f696e666f2366756e637300030a250405004180080b1200411020003602004114200136020041100b040041200b050041f81f0b0bbd01030041200b0840000000100000000041c8000b05ffffffff010041f81f0b9d0100100000950000000000000000000000100000000200000068000000160000000000000000000000000000000000000000000000000000000000000000000000000000007e0000001700000000b365b2d0fff9bc0ab3482916ac1d32e0c5caa0a6f6709ad4345267a0331d8ec00000006578616d706c653a6162692f70726f6265236563686f6578616d706c653a6162692f70726f626523706f696e74",
    "info": [
     {
      "name": "example:abi/probe#echo",
@@ -68,6 +72,7 @@
   {
    "name": "another core signature",
    "wat": "(module\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/probe#echo\") (param $p i32) (param $n i32) (result i32)\n    (i32.store (i32.const 16) (local.get $p))\n    (i32.store (i32.const 20) (local.get $n))\n    (i32.const 16))\n  (func (export \"example:abi/probe#point\") (result i64) (i64.const 32))\n  (data (i32.const 32) \"\\40\\00\\00\\00\\10\\00\\00\\00\")\n  (data (i32.const 72) \"\\ff\\ff\\ff\\ff\\01\")\n)",
+   "wasm": "0061736d0100000001170460047f7f7f7f017f60027f7f017f6000017e6000017f030504000102030503010001076405066d656d6f727902000c636162695f7265616c6c6f630000166578616d706c653a6162692f70726f6265236563686f0001176578616d706c653a6162692f70726f626523706f696e740002156c617a653a67756573742f696e666f2366756e637300030a250405004180080b1200411020003602004114200136020041100b040042200b050041f81f0b0bbd01030041200b0840000000100000000041c8000b05ffffffff010041f81f0b9d01001000009500000000000000000000001000000002000000680000001600000000266b19319d02d37103671aca50f35a3b8d542d9e11c5767245f6096f55e8b0dd0000007e0000001700000000b365b2d0fff9bc0ab3482916ac1d32e0c5caa0a6f6709ad4345267a0331d8ec00000006578616d706c653a6162692f70726f6265236563686f6578616d706c653a6162692f70726f626523706f696e74",
    "info": [
     {
      "name": "example:abi/probe#echo",
@@ -85,6 +90,7 @@
   {
    "name": "an import that no host code serves",
    "wat": "(module\n  (import \"example:abi/probe\" \"echo\" (func (param i32 i32 i32)))\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/probe#echo\") (param $p i32) (param $n i32) (result i32)\n    (i32.store (i32.const 16) (local.get $p))\n    (i32.store (i32.const 20) (local.get $n))\n    (i32.const 16))\n  (func (export \"example:abi/probe#point\") (result i32) (i32.const 32))\n  (data (i32.const 32) \"\\40\\00\\00\\00\\10\\00\\00\\00\")\n  (data (i32.const 72) \"\\ff\\ff\\ff\\ff\\01\")\n)",
+   "wasm": "0061736d0100000001190460037f7f7f0060047f7f7f7f017f60027f7f017f6000017f021a01116578616d706c653a6162692f70726f6265046563686f0000030504010203030503010001076405066d656d6f727902000c636162695f7265616c6c6f630001166578616d706c653a6162692f70726f6265236563686f0002176578616d706c653a6162692f70726f626523706f696e740003156c617a653a67756573742f696e666f2366756e637300040a250405004180080b1200411020003602004114200136020041100b040041200b050041f81f0b0bbd01030041200b0840000000100000000041c8000b05ffffffff010041f81f0b9d01001000009500000000000000000000001000000002000000680000001600000000266b19319d02d37103671aca50f35a3b8d542d9e11c5767245f6096f55e8b0dd0000007e0000001700000000b365b2d0fff9bc0ab3482916ac1d32e0c5caa0a6f6709ad4345267a0331d8ec00000006578616d706c653a6162692f70726f6265236563686f6578616d706c653a6162692f70726f626523706f696e74",
    "info": [
     {
      "name": "example:abi/probe#echo",
@@ -103,6 +109,7 @@
    "name": "an import with another func hash",
    "host": true,
    "wat": "(module\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/probe#echo\") (param $p i32) (param $n i32) (result i32)\n    (i32.store (i32.const 16) (local.get $p))\n    (i32.store (i32.const 20) (local.get $n))\n    (i32.const 16))\n  (func (export \"example:abi/probe#point\") (result i32) (i32.const 32))\n  (data (i32.const 32) \"\\40\\00\\00\\00\\10\\00\\00\\00\")\n  (data (i32.const 72) \"\\ff\\ff\\ff\\ff\\01\")\n)",
+   "wasm": "0061736d0100000001130360047f7f7f7f017f60027f7f017f6000017f030504000102020503010001076405066d656d6f727902000c636162695f7265616c6c6f630000166578616d706c653a6162692f70726f6265236563686f0001176578616d706c653a6162692f70726f626523706f696e740002156c617a653a67756573742f696e666f2366756e637300030a250405004180080b1200411020003602004114200136020041100b040041200b050041f81f0b0bff01030041200b0840000000100000000041c8000b05ffffffff010041f81f0bdf0100100000d700000000000000000000001000000003000000940000001600000000266b19319d02d37103671aca50f35a3b8d542d9e11c5767245f6096f55e8b0dd000000aa0000001700000000b365b2d0fff9bc0ab3482916ac1d32e0c5caa0a6f6709ad4345267a0331d8ec0000000c1000000160000000100000000000000000000000000000000000000000000000000000000000000000000006578616d706c653a6162692f70726f6265236563686f6578616d706c653a6162692f70726f626523706f696e746578616d706c653a6162692f70726f6265236563686f",
    "info": [
     {
      "name": "example:abi/probe#echo",
@@ -125,6 +132,7 @@
   {
    "name": "a region past the end of memory",
    "wat": "(module\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 0xfffffff0))\n  (func (export \"example:abi/probe#echo\") (param $p i32) (param $n i32) (result i32)\n    (i32.store (i32.const 16) (local.get $p))\n    (i32.store (i32.const 20) (local.get $n))\n    (i32.const 16))\n  (func (export \"example:abi/probe#point\") (result i32) (i32.const 32))\n  (data (i32.const 32) \"\\40\\00\\00\\00\\10\\00\\00\\00\")\n  (data (i32.const 72) \"\\ff\\ff\\ff\\ff\\01\")\n)",
+   "wasm": "0061736d0100000001130360047f7f7f7f017f60027f7f017f6000017f030504000102020503010001076405066d656d6f727902000c636162695f7265616c6c6f630000166578616d706c653a6162692f70726f6265236563686f0001176578616d706c653a6162692f70726f626523706f696e740002156c617a653a67756573742f696e666f2366756e637300030a2404040041700b1200411020003602004114200136020041100b040041200b050041f81f0b0bbd01030041200b0840000000100000000041c8000b05ffffffff010041f81f0b9d01001000009500000000000000000000001000000002000000680000001600000000266b19319d02d37103671aca50f35a3b8d542d9e11c5767245f6096f55e8b0dd0000007e0000001700000000b365b2d0fff9bc0ab3482916ac1d32e0c5caa0a6f6709ad4345267a0331d8ec00000006578616d706c653a6162692f70726f6265236563686f6578616d706c653a6162692f70726f626523706f696e74",
    "info": [
     {
      "name": "example:abi/probe#echo",
@@ -148,8 +156,35 @@
    ]
   },
   {
+   "name": "a region whose end is past 2^32",
+   "wat": "(module\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 0xfffffff0))\n  (func (export \"example:abi/probe#echo\") (param $p i32) (param $n i32) (result i32)\n    (i32.store (i32.const 16) (local.get $p))\n    (i32.store (i32.const 20) (local.get $n))\n    (i32.const 16))\n  (func (export \"example:abi/probe#point\") (result i32) (i32.const 32))\n  (data (i32.const 32) \"\\40\\00\\00\\00\\10\\00\\00\\00\")\n  (data (i32.const 72) \"\\ff\\ff\\ff\\ff\\01\")\n)",
+   "wasm": "0061736d0100000001130360047f7f7f7f017f60027f7f017f6000017f030504000102020503010001076405066d656d6f727902000c636162695f7265616c6c6f630000166578616d706c653a6162692f70726f6265236563686f0001176578616d706c653a6162692f70726f626523706f696e740002156c617a653a67756573742f696e666f2366756e637300030a2404040041700b1200411020003602004114200136020041100b040041200b050041f81f0b0bbd01030041200b0840000000100000000041c8000b05ffffffff010041f81f0b9d01001000009500000000000000000000001000000002000000680000001600000000266b19319d02d37103671aca50f35a3b8d542d9e11c5767245f6096f55e8b0dd0000007e0000001700000000b365b2d0fff9bc0ab3482916ac1d32e0c5caa0a6f6709ad4345267a0331d8ec00000006578616d706c653a6162692f70726f6265236563686f6578616d706c653a6162692f70726f626523706f696e74",
+   "info": [
+    {
+     "name": "example:abi/probe#echo",
+     "import": false,
+     "hash": "echo"
+    },
+    {
+     "name": "example:abi/probe#point",
+     "import": false,
+     "hash": "point"
+    }
+   ],
+   "calls": [
+    {
+     "member": "echo",
+     "args": [
+      "a text of 24 bytes, here"
+     ],
+     "error": "call_failed: a region at 4294967280 past the end of memory"
+    }
+   ]
+  },
+  {
    "name": "a pair past the end of memory",
    "wat": "(module\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/probe#echo\") (param $p i32) (param $n i32) (result i32)\n    (i32.store (i32.const 16) (local.get $p))\n    (i32.store (i32.const 20) (local.get $n))\n    (i32.const 65532))\n  (func (export \"example:abi/probe#point\") (result i32) (i32.const 32))\n  (data (i32.const 32) \"\\40\\00\\00\\00\\10\\00\\00\\00\")\n  (data (i32.const 72) \"\\ff\\ff\\ff\\ff\\01\")\n)",
+   "wasm": "0061736d0100000001130360047f7f7f7f017f60027f7f017f6000017f030504000102020503010001076405066d656d6f727902000c636162695f7265616c6c6f630000166578616d706c653a6162692f70726f6265236563686f0001176578616d706c653a6162692f70726f626523706f696e740002156c617a653a67756573742f696e666f2366756e637300030a270405004180080b1400411020003602004114200136020041fcff030b040041200b050041f81f0b0bbd01030041200b0840000000100000000041c8000b05ffffffff010041f81f0b9d01001000009500000000000000000000001000000002000000680000001600000000266b19319d02d37103671aca50f35a3b8d542d9e11c5767245f6096f55e8b0dd0000007e0000001700000000b365b2d0fff9bc0ab3482916ac1d32e0c5caa0a6f6709ad4345267a0331d8ec00000006578616d706c653a6162692f70726f6265236563686f6578616d706c653a6162692f70726f626523706f696e74",
    "info": [
     {
      "name": "example:abi/probe#echo",
@@ -173,8 +208,35 @@
    ]
   },
   {
+   "name": "a pair whose end is past 2^32",
+   "wat": "(module\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/probe#echo\") (param $p i32) (param $n i32) (result i32)\n    (i32.store (i32.const 16) (local.get $p))\n    (i32.store (i32.const 20) (local.get $n))\n    (i32.const 0xfffffffc))\n  (func (export \"example:abi/probe#point\") (result i32) (i32.const 32))\n  (data (i32.const 32) \"\\40\\00\\00\\00\\10\\00\\00\\00\")\n  (data (i32.const 72) \"\\ff\\ff\\ff\\ff\\01\")\n)",
+   "wasm": "0061736d0100000001130360047f7f7f7f017f60027f7f017f6000017f030504000102020503010001076405066d656d6f727902000c636162695f7265616c6c6f630000166578616d706c653a6162692f70726f6265236563686f0001176578616d706c653a6162692f70726f626523706f696e740002156c617a653a67756573742f696e666f2366756e637300030a250405004180080b12004110200036020041142001360200417c0b040041200b050041f81f0b0bbd01030041200b0840000000100000000041c8000b05ffffffff010041f81f0b9d01001000009500000000000000000000001000000002000000680000001600000000266b19319d02d37103671aca50f35a3b8d542d9e11c5767245f6096f55e8b0dd0000007e0000001700000000b365b2d0fff9bc0ab3482916ac1d32e0c5caa0a6f6709ad4345267a0331d8ec00000006578616d706c653a6162692f70726f6265236563686f6578616d706c653a6162692f70726f626523706f696e74",
+   "info": [
+    {
+     "name": "example:abi/probe#echo",
+     "import": false,
+     "hash": "echo"
+    },
+    {
+     "name": "example:abi/probe#point",
+     "import": false,
+     "hash": "point"
+    }
+   ],
+   "calls": [
+    {
+     "member": "echo",
+     "args": [
+      "hi"
+     ],
+     "error": "call_failed: a pair at 4294967292 past the end of memory"
+    }
+   ]
+  },
+  {
    "name": "a length of 2^28",
    "wat": "(module\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/probe#echo\") (param $p i32) (param $n i32) (result i32)\n    (i32.store (i32.const 16) (local.get $p))\n    (i32.store (i32.const 20) (i32.const 0x10000000))\n    (i32.const 16))\n  (func (export \"example:abi/probe#point\") (result i32) (i32.const 32))\n  (data (i32.const 32) \"\\40\\00\\00\\00\\10\\00\\00\\00\")\n  (data (i32.const 72) \"\\ff\\ff\\ff\\ff\\01\")\n)",
+   "wasm": "0061736d0100000001130360047f7f7f7f017f60027f7f017f6000017f030504000102020503010001076405066d656d6f727902000c636162695f7265616c6c6f630000166578616d706c653a6162692f70726f6265236563686f0001176578616d706c653a6162692f70726f626523706f696e740002156c617a653a67756573742f696e666f2366756e637300030a290405004180080b160041102000360200411441808080800136020041100b040041200b050041f81f0b0bbd01030041200b0840000000100000000041c8000b05ffffffff010041f81f0b9d01001000009500000000000000000000001000000002000000680000001600000000266b19319d02d37103671aca50f35a3b8d542d9e11c5767245f6096f55e8b0dd0000007e0000001700000000b365b2d0fff9bc0ab3482916ac1d32e0c5caa0a6f6709ad4345267a0331d8ec00000006578616d706c653a6162692f70726f6265236563686f6578616d706c653a6162692f70726f626523706f696e74",
    "info": [
     {
      "name": "example:abi/probe#echo",
@@ -200,6 +262,7 @@
   {
    "name": "text that is not UTF-8",
    "wat": "(module\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/probe#echo\") (param $p i32) (param $n i32) (result i32)\n    (i32.store (i32.const 16) (local.get $p))\n    (i32.store (i32.const 20) (i32.const 1))\n    (i32.const 16))\n  (func (export \"example:abi/probe#point\") (result i32) (i32.const 32))\n  (data (i32.const 32) \"\\40\\00\\00\\00\\10\\00\\00\\00\")\n  (data (i32.const 72) \"\\ff\\ff\\ff\\ff\\01\")\n)",
+   "wasm": "0061736d0100000001130360047f7f7f7f017f60027f7f017f6000017f030504000102020503010001076405066d656d6f727902000c636162695f7265616c6c6f630000166578616d706c653a6162692f70726f6265236563686f0001176578616d706c653a6162692f70726f626523706f696e740002156c617a653a67756573742f696e666f2366756e637300030a250405004180080b1200411020003602004114410136020041100b040041200b050041f81f0b0bbd01030041200b0840000000100000000041c8000b05ffffffff010041f81f0b9d01001000009500000000000000000000001000000002000000680000001600000000266b19319d02d37103671aca50f35a3b8d542d9e11c5767245f6096f55e8b0dd0000007e0000001700000000b365b2d0fff9bc0ab3482916ac1d32e0c5caa0a6f6709ad4345267a0331d8ec00000006578616d706c653a6162692f70726f6265236563686f6578616d706c653a6162692f70726f626523706f696e74",
    "info": [
     {
      "name": "example:abi/probe#echo",
@@ -218,13 +281,14 @@
      "args": [
       "\u00e9"
      ],
-     "error": "call_failed: text that is not UTF-8"
+     "error": "call_failed: the result is not valid: bad_utf8 at offset 0"
     }
    ]
   },
   {
    "name": "a result that is not valid, which breaks the instance",
    "wat": "(module\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/probe#echo\") (param $p i32) (param $n i32) (result i32)\n    (i32.store (i32.const 16) (local.get $p))\n    (i32.store (i32.const 20) (local.get $n))\n    (i32.const 16))\n  (func (export \"example:abi/probe#point\") (result i32) (i32.const 32))\n  (data (i32.const 32) \"\\40\\00\\00\\00\\10\\00\\00\\00\")\n  (data (i32.const 72) \"\\ff\\ff\\ff\\ff\\02\")\n)",
+   "wasm": "0061736d0100000001130360047f7f7f7f017f60027f7f017f6000017f030504000102020503010001076405066d656d6f727902000c636162695f7265616c6c6f630000166578616d706c653a6162692f70726f6265236563686f0001176578616d706c653a6162692f70726f626523706f696e740002156c617a653a67756573742f696e666f2366756e637300030a250405004180080b1200411020003602004114200136020041100b040041200b050041f81f0b0bbd01030041200b0840000000100000000041c8000b05ffffffff020041f81f0b9d01001000009500000000000000000000001000000002000000680000001600000000266b19319d02d37103671aca50f35a3b8d542d9e11c5767245f6096f55e8b0dd0000007e0000001700000000b365b2d0fff9bc0ab3482916ac1d32e0c5caa0a6f6709ad4345267a0331d8ec00000006578616d706c653a6162692f70726f6265236563686f6578616d706c653a6162692f70726f626523706f696e74",
    "info": [
     {
      "name": "example:abi/probe#echo",
@@ -248,6 +312,705 @@
       "hi"
      ],
      "error": "call_failed: the instance is broken: the result is not valid: bad_bool at offset 12"
+    }
+   ]
+  },
+  {
+   "name": "a result with other bytes around its value",
+   "wat": "(module\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/probe#echo\") (param $p i32) (param $n i32) (result i32)\n    (i32.store (i32.const 16) (local.get $p))\n    (i32.store (i32.const 20) (local.get $n))\n    (i32.const 16))\n  (func (export \"example:abi/probe#point\") (result i32) (i32.const 32))\n  (data (i32.const 32) \"\\40\\00\\00\\00\\18\\00\\00\\00\")\n  (data (i32.const 64) \"\\ff\\ff\\ff\\ff\\ff\\ff\\ff\\ff\\ff\\ff\\ff\\ff\\01\\ff\\ff\\ff\\ff\\ff\\ff\\ff\\ff\\ff\\ff\\ff\")\n)",
+   "wasm": "0061736d0100000001130360047f7f7f7f017f60027f7f017f6000017f030504000102020503010001076405066d656d6f727902000c636162695f7265616c6c6f630000166578616d706c653a6162692f70726f6265236563686f0001176578616d706c653a6162692f70726f626523706f696e740002156c617a653a67756573742f696e666f2366756e637300030a250405004180080b1200411020003602004114200136020041100b040041200b050041f81f0b0bd001030041200b0840000000180000000041c0000b18ffffffffffffffffffffffff01ffffffffffffffffffffff0041f81f0b9d01001000009500000000000000000000001000000002000000680000001600000000266b19319d02d37103671aca50f35a3b8d542d9e11c5767245f6096f55e8b0dd0000007e0000001700000000b365b2d0fff9bc0ab3482916ac1d32e0c5caa0a6f6709ad4345267a0331d8ec00000006578616d706c653a6162692f70726f6265236563686f6578616d706c653a6162692f70726f626523706f696e74",
+   "info": [
+    {
+     "name": "example:abi/probe#echo",
+     "import": false,
+     "hash": "echo"
+    },
+    {
+     "name": "example:abi/probe#point",
+     "import": false,
+     "hash": "point"
+    }
+   ],
+   "calls": [
+    {
+     "member": "point",
+     "result": "{\"x\":-1,\"on\":true}"
+    }
+   ]
+  },
+  {
+   "name": "a guest without room for an argument, which stays usable",
+   "wat": "(module\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param $old i32) (param $size i32) (param $align i32) (param $new i32) (result i32)\n    (i32.mul (i32.const 1024) (i32.eqz (i32.gt_u (local.get $new) (i32.const 8)))))\n  (func (export \"example:abi/probe#echo\") (param $p i32) (param $n i32) (result i32)\n    (i32.store (i32.const 16) (local.get $p))\n    (i32.store (i32.const 20) (local.get $n))\n    (i32.const 16))\n  (func (export \"example:abi/probe#point\") (result i32) (i32.const 32))\n  (data (i32.const 32) \"\\40\\00\\00\\00\\10\\00\\00\\00\")\n  (data (i32.const 72) \"\\ff\\ff\\ff\\ff\\01\")\n)",
+   "wasm": "0061736d0100000001130360047f7f7f7f017f60027f7f017f6000017f030504000102020503010001076405066d656d6f727902000c636162695f7265616c6c6f630000166578616d706c653a6162692f70726f6265236563686f0001176578616d706c653a6162692f70726f626523706f696e740002156c617a653a67756573742f696e666f2366756e637300030a2c040c00418008200341084b456c0b1200411020003602004114200136020041100b040041200b050041f81f0b0bbd01030041200b0840000000100000000041c8000b05ffffffff010041f81f0b9d01001000009500000000000000000000001000000002000000680000001600000000266b19319d02d37103671aca50f35a3b8d542d9e11c5767245f6096f55e8b0dd0000007e0000001700000000b365b2d0fff9bc0ab3482916ac1d32e0c5caa0a6f6709ad4345267a0331d8ec00000006578616d706c653a6162692f70726f6265236563686f6578616d706c653a6162692f70726f626523706f696e74",
+   "info": [
+    {
+     "name": "example:abi/probe#echo",
+     "import": false,
+     "hash": "echo"
+    },
+    {
+     "name": "example:abi/probe#point",
+     "import": false,
+     "hash": "point"
+    }
+   ],
+   "calls": [
+    {
+     "member": "echo",
+     "args": [
+      "8 bytes!"
+     ],
+     "result": "\"8 bytes!\""
+    },
+    {
+     "member": "echo",
+     "args": [
+      "nine byte"
+     ],
+     "error": "too_large"
+    },
+    {
+     "member": "echo",
+     "args": [
+      "hi"
+     ],
+     "result": "\"hi\""
+    },
+    {
+     "member": "point",
+     "result": "{\"x\":-1,\"on\":true}"
+    }
+   ]
+  },
+  {
+   "name": "a guest without room for the result of an import, which stays usable",
+   "wat": "(module\n  (import \"example:abi/probe\" \"echo\" (func $echo (param i32 i32 i32)))\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param $old i32) (param $size i32) (param $align i32) (param $new i32) (result i32)\n    (i32.mul (i32.const 1024) (i32.eqz (i32.gt_u (local.get $new) (i32.const 8)))))\n  (func (export \"example:abi/probe#echo\") (param $p i32) (param $n i32) (result i32)\n    (call $echo (i32.const 256) (i32.mul (local.get $n) (i32.const 2)) (i32.const 16))\n    (i32.const 16))\n  (func (export \"example:abi/probe#point\") (result i32) (i32.const 32))\n  (data (i32.const 32) \"\\40\\00\\00\\00\\10\\00\\00\\00\")\n  (data (i32.const 72) \"\\ff\\ff\\ff\\ff\\01\")\n  (data (i32.const 256) \"ten bytes!\")\n)",
+   "wasm": "0061736d0100000001190460037f7f7f0060047f7f7f7f017f60027f7f017f6000017f021a01116578616d706c653a6162692f70726f6265046563686f0000030504010203030503010001076405066d656d6f727902000c636162695f7265616c6c6f630001166578616d706c653a6162692f70726f6265236563686f0002176578616d706c653a6162692f70726f626523706f696e740003156c617a653a67756573742f696e666f2366756e637300040a2a040c00418008200341084b456c0b1000418002200141026c4110100041100b040041200b050041f81f0b0bcd01040041200b0840000000100000000041c8000b05ffffffff01004180020b0a74656e206279746573210041f81f0b9d01001000009500000000000000000000001000000002000000680000001600000000266b19319d02d37103671aca50f35a3b8d542d9e11c5767245f6096f55e8b0dd0000007e0000001700000000b365b2d0fff9bc0ab3482916ac1d32e0c5caa0a6f6709ad4345267a0331d8ec00000006578616d706c653a6162692f70726f6265236563686f6578616d706c653a6162692f70726f626523706f696e74",
+   "info": [
+    {
+     "name": "example:abi/probe#echo",
+     "import": false,
+     "hash": "echo"
+    },
+    {
+     "name": "example:abi/probe#point",
+     "import": false,
+     "hash": "point"
+    }
+   ],
+   "host": true,
+   "calls": [
+    {
+     "member": "echo",
+     "args": [
+      "four"
+     ],
+     "result": "\"ten byte\""
+    },
+    {
+     "member": "echo",
+     "args": [
+      "fives"
+     ],
+     "error": "too_large"
+    },
+    {
+     "member": "point",
+     "result": "{\"x\":-1,\"on\":true}"
+    },
+    {
+     "member": "echo",
+     "args": [
+      "four"
+     ],
+     "result": "\"ten byte\""
+    }
+   ]
+  },
+  {
+   "name": "a result shorter than its record",
+   "wat": "(module\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/probe#echo\") (param $p i32) (param $n i32) (result i32)\n    (i32.store (i32.const 16) (local.get $p))\n    (i32.store (i32.const 20) (local.get $n))\n    (i32.const 16))\n  (func (export \"example:abi/probe#point\") (result i32) (i32.const 32))\n  (data (i32.const 32) \"\\40\\00\\00\\00\\0c\\00\\00\\00\")\n  (data (i32.const 72) \"\\ff\\ff\\ff\\ff\\01\")\n)",
+   "wasm": "0061736d0100000001130360047f7f7f7f017f60027f7f017f6000017f030504000102020503010001076405066d656d6f727902000c636162695f7265616c6c6f630000166578616d706c653a6162692f70726f6265236563686f0001176578616d706c653a6162692f70726f626523706f696e740002156c617a653a67756573742f696e666f2366756e637300030a250405004180080b1200411020003602004114200136020041100b040041200b050041f81f0b0bbd01030041200b08400000000c0000000041c8000b05ffffffff010041f81f0b9d01001000009500000000000000000000001000000002000000680000001600000000266b19319d02d37103671aca50f35a3b8d542d9e11c5767245f6096f55e8b0dd0000007e0000001700000000b365b2d0fff9bc0ab3482916ac1d32e0c5caa0a6f6709ad4345267a0331d8ec00000006578616d706c653a6162692f70726f6265236563686f6578616d706c653a6162692f70726f626523706f696e74",
+   "info": [
+    {
+     "name": "example:abi/probe#echo",
+     "import": false,
+     "hash": "echo"
+    },
+    {
+     "name": "example:abi/probe#point",
+     "import": false,
+     "hash": "point"
+    }
+   ],
+   "calls": [
+    {
+     "member": "point",
+     "error": "call_failed: the result is not valid: out_of_bounds at offset 8"
+    }
+   ]
+  },
+  {
+   "name": "a result shorter than the reserved bytes",
+   "wat": "(module\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/probe#echo\") (param $p i32) (param $n i32) (result i32)\n    (i32.store (i32.const 16) (local.get $p))\n    (i32.store (i32.const 20) (local.get $n))\n    (i32.const 16))\n  (func (export \"example:abi/probe#point\") (result i32) (i32.const 32))\n  (data (i32.const 32) \"\\40\\00\\00\\00\\04\\00\\00\\00\")\n  (data (i32.const 72) \"\\ff\\ff\\ff\\ff\\01\")\n)",
+   "wasm": "0061736d0100000001130360047f7f7f7f017f60027f7f017f6000017f030504000102020503010001076405066d656d6f727902000c636162695f7265616c6c6f630000166578616d706c653a6162692f70726f6265236563686f0001176578616d706c653a6162692f70726f626523706f696e740002156c617a653a67756573742f696e666f2366756e637300030a250405004180080b1200411020003602004114200136020041100b040041200b050041f81f0b0bbd01030041200b0840000000040000000041c8000b05ffffffff010041f81f0b9d01001000009500000000000000000000001000000002000000680000001600000000266b19319d02d37103671aca50f35a3b8d542d9e11c5767245f6096f55e8b0dd0000007e0000001700000000b365b2d0fff9bc0ab3482916ac1d32e0c5caa0a6f6709ad4345267a0331d8ec00000006578616d706c653a6162692f70726f6265236563686f6578616d706c653a6162692f70726f626523706f696e74",
+   "info": [
+    {
+     "name": "example:abi/probe#echo",
+     "import": false,
+     "hash": "echo"
+    },
+    {
+     "name": "example:abi/probe#point",
+     "import": false,
+     "hash": "point"
+    }
+   ],
+   "calls": [
+    {
+     "member": "point",
+     "error": "call_failed: the result is not valid: out_of_bounds at offset 8"
+    }
+   ]
+  },
+  {
+   "name": "an empty argument has a buffer",
+   "wat": "(module\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/probe#echo\") (param $p i32) (param $n i32) (result i32)\n    (i32.store (i32.const 16) (local.get $p))\n    (i32.store (i32.const 20) (local.get $n))\n    (i32.const 16))\n  (func (export \"example:abi/probe#point\") (result i32) (i32.const 32))\n  (data (i32.const 32) \"\\40\\00\\00\\00\\10\\00\\00\\00\")\n  (data (i32.const 72) \"\\ff\\ff\\ff\\ff\\01\")\n)",
+   "wasm": "0061736d0100000001130360047f7f7f7f017f60027f7f017f6000017f030504000102020503010001076405066d656d6f727902000c636162695f7265616c6c6f630000166578616d706c653a6162692f70726f6265236563686f0001176578616d706c653a6162692f70726f626523706f696e740002156c617a653a67756573742f696e666f2366756e637300030a250405004180080b1200411020003602004114200136020041100b040041200b050041f81f0b0bbd01030041200b0840000000100000000041c8000b05ffffffff010041f81f0b9d01001000009500000000000000000000001000000002000000680000001600000000266b19319d02d37103671aca50f35a3b8d542d9e11c5767245f6096f55e8b0dd0000007e0000001700000000b365b2d0fff9bc0ab3482916ac1d32e0c5caa0a6f6709ad4345267a0331d8ec00000006578616d706c653a6162692f70726f6265236563686f6578616d706c653a6162692f70726f626523706f696e74",
+   "info": [
+    {
+     "name": "example:abi/probe#echo",
+     "import": false,
+     "hash": "echo"
+    },
+    {
+     "name": "example:abi/probe#point",
+     "import": false,
+     "hash": "point"
+    }
+   ],
+   "calls": [
+    {
+     "member": "echo",
+     "args": [
+      ""
+     ],
+     "result": "\"\""
+    }
+   ]
+  },
+  {
+   "name": "a guest that gives no buffer for an empty argument, which stays usable",
+   "wat": "(module\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param $old i32) (param $size i32) (param $align i32) (param $new i32) (result i32)\n    (i32.mul (i32.const 1024) (i32.eqz (i32.eqz (local.get $new)))))\n  (func (export \"example:abi/probe#echo\") (param $p i32) (param $n i32) (result i32)\n    (i32.store (i32.const 16) (local.get $p))\n    (i32.store (i32.const 20) (local.get $n))\n    (i32.const 16))\n  (func (export \"example:abi/probe#point\") (result i32) (i32.const 32))\n  (data (i32.const 32) \"\\40\\00\\00\\00\\10\\00\\00\\00\")\n  (data (i32.const 72) \"\\ff\\ff\\ff\\ff\\01\")\n)",
+   "wasm": "0061736d0100000001130360047f7f7f7f017f60027f7f017f6000017f030504000102020503010001076405066d656d6f727902000c636162695f7265616c6c6f630000166578616d706c653a6162692f70726f6265236563686f0001176578616d706c653a6162692f70726f626523706f696e740002156c617a653a67756573742f696e666f2366756e637300030a2a040a00418008200345456c0b1200411020003602004114200136020041100b040041200b050041f81f0b0bbd01030041200b0840000000100000000041c8000b05ffffffff010041f81f0b9d01001000009500000000000000000000001000000002000000680000001600000000266b19319d02d37103671aca50f35a3b8d542d9e11c5767245f6096f55e8b0dd0000007e0000001700000000b365b2d0fff9bc0ab3482916ac1d32e0c5caa0a6f6709ad4345267a0331d8ec00000006578616d706c653a6162692f70726f6265236563686f6578616d706c653a6162692f70726f626523706f696e74",
+   "info": [
+    {
+     "name": "example:abi/probe#echo",
+     "import": false,
+     "hash": "echo"
+    },
+    {
+     "name": "example:abi/probe#point",
+     "import": false,
+     "hash": "point"
+    }
+   ],
+   "calls": [
+    {
+     "member": "echo",
+     "args": [
+      ""
+     ],
+     "error": "too_large"
+    },
+    {
+     "member": "echo",
+     "args": [
+      "hi"
+     ],
+     "result": "\"hi\""
+    }
+   ]
+  },
+  {
+   "name": "an import called from cabi_realloc fails with busy, and the guest stays usable",
+   "host": true,
+   "wat": "(module\n  (import \"example:abi/probe\" \"echo\" (func $echo (param i32 i32 i32)))\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param $old i32) (param $size i32) (param $align i32) (param $new i32) (result i32)\n    (block $two\n      (br_if $two (i32.eqz (i32.gt_u (local.get $new) (i32.const 2))))\n      (call $echo (i32.const 1024) (i32.const 0) (i32.const 24)))\n    (i32.const 1024))\n  (func (export \"example:abi/probe#echo\") (param $p i32) (param $n i32) (result i32)\n    (i32.store (i32.const 16) (local.get $p))\n    (i32.store (i32.const 20) (local.get $n))\n    (i32.const 16))\n  (func (export \"example:abi/probe#point\") (result i32) (i32.const 32))\n  (data (i32.const 32) \"\\40\\00\\00\\00\\10\\00\\00\\00\")\n  (data (i32.const 72) \"\\ff\\ff\\ff\\ff\\01\")\n)",
+   "wasm": "0061736d0100000001190460037f7f7f0060047f7f7f7f017f60027f7f017f6000017f021a01116578616d706c653a6162692f70726f6265046563686f0000030504010203030503010001076405066d656d6f727902000c636162695f7265616c6c6f630001166578616d706c653a6162692f70726f6265236563686f0002176578616d706c653a6162692f70726f626523706f696e740003156c617a653a67756573742f696e666f2366756e637300040a390419000240200341024b450d004180084100411810000b4180080b1200411020003602004114200136020041100b040041200b050041f81f0b0bff01030041200b0840000000100000000041c8000b05ffffffff010041f81f0bdf0100100000d700000000000000000000001000000003000000940000001600000000266b19319d02d37103671aca50f35a3b8d542d9e11c5767245f6096f55e8b0dd000000aa0000001700000000b365b2d0fff9bc0ab3482916ac1d32e0c5caa0a6f6709ad4345267a0331d8ec0000000c10000001600000001266b19319d02d37103671aca50f35a3b8d542d9e11c5767245f6096f55e8b0dd0000006578616d706c653a6162692f70726f6265236563686f6578616d706c653a6162692f70726f626523706f696e746578616d706c653a6162692f70726f6265236563686f",
+   "info": [
+    {
+     "name": "example:abi/probe#echo",
+     "import": false,
+     "hash": "echo"
+    },
+    {
+     "name": "example:abi/probe#point",
+     "import": false,
+     "hash": "point"
+    },
+    {
+     "name": "example:abi/probe#echo",
+     "import": true,
+     "hash": "echo"
+    }
+   ],
+   "calls": [
+    {
+     "member": "echo",
+     "args": [
+      "abc"
+     ],
+     "error": "busy"
+    },
+    {
+     "member": "echo",
+     "args": [
+      "hi"
+     ],
+     "result": "\"hi\""
+    }
+   ]
+  },
+  {
+   "name": "an import called from cabi_realloc while the host serves another fails with busy",
+   "host": true,
+   "wat": "(module\n  (import \"example:abi/probe\" \"echo\" (func $echo (param i32 i32 i32)))\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param $old i32) (param $size i32) (param $align i32) (param $new i32) (result i32)\n    (if (i32.eqz (local.get $old)) (then (call $echo (i32.const 0) (i32.const 0) (i32.const 16))))\n    (i32.const 1024))\n  (func (export \"example:abi/probe#echo\") (param i32 i32) (result i32) (unreachable))\n  (func (export \"example:abi/probe#point\") (result i32) (call $echo (i32.const 0) (i32.const 0) (i32.const 16)) (i32.const 16))\n)",
+   "wasm": "0061736d0100000001190460037f7f7f0060047f7f7f7f017f60027f7f017f6000017f021a01116578616d706c653a6162692f70726f6265046563686f0000030504010203030503010001076405066d656d6f727902000c636162695f7265616c6c6f630001166578616d706c653a6162692f70726f6265236563686f0002176578616d706c653a6162692f70726f626523706f696e740003156c617a653a67756573742f696e666f2366756e637300040a2c041300200045044041004100411010000b4180080b0300000b0c00410041004110100041100b050041f81f0b0be701010041f81f0bdf0100100000d700000000000000000000001000000003000000940000001600000000266b19319d02d37103671aca50f35a3b8d542d9e11c5767245f6096f55e8b0dd000000aa0000001700000000b365b2d0fff9bc0ab3482916ac1d32e0c5caa0a6f6709ad4345267a0331d8ec0000000c10000001600000001266b19319d02d37103671aca50f35a3b8d542d9e11c5767245f6096f55e8b0dd0000006578616d706c653a6162692f70726f6265236563686f6578616d706c653a6162692f70726f626523706f696e746578616d706c653a6162692f70726f6265236563686f",
+   "info": [
+    {
+     "name": "example:abi/probe#echo",
+     "import": false,
+     "hash": "echo"
+    },
+    {
+     "name": "example:abi/probe#point",
+     "import": false,
+     "hash": "point"
+    },
+    {
+     "name": "example:abi/probe#echo",
+     "import": true,
+     "hash": "echo"
+    }
+   ],
+   "calls": [
+    {
+     "member": "point",
+     "error": "busy"
+    }
+   ]
+  },
+  {
+   "name": "an argument of an import past the end of memory fails the import, and the guest stays usable",
+   "host": true,
+   "wat": "(module\n  (import \"example:abi/probe\" \"echo\" (func $echo (param i32 i32 i32)))\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/probe#echo\") (param $p i32) (param $n i32) (result i32)\n    (block $two\n      (br_if $two (i32.eqz (i32.gt_u (local.get $n) (i32.const 2))))\n      (local.set $p (i32.const 0xfffffff0)))\n    (call $echo (local.get $p) (local.get $n) (i32.const 16))\n    (i32.const 16))\n  (func (export \"example:abi/probe#point\") (result i32) (i32.const 32))\n  (data (i32.const 32) \"\\40\\00\\00\\00\\10\\00\\00\\00\")\n  (data (i32.const 72) \"\\ff\\ff\\ff\\ff\\01\")\n)",
+   "wasm": "0061736d0100000001190460037f7f7f0060047f7f7f7f017f60027f7f017f6000017f021a01116578616d706c653a6162692f70726f6265046563686f0000030504010203030503010001076405066d656d6f727902000c636162695f7265616c6c6f630001166578616d706c653a6162692f70726f6265236563686f0002176578616d706c653a6162692f70726f626523706f696e740003156c617a653a67756573742f696e666f2366756e637300040a2e0405004180080b1b000240200141024b450d00417021000b200020014110100041100b040041200b050041f81f0b0bff01030041200b0840000000100000000041c8000b05ffffffff010041f81f0bdf0100100000d700000000000000000000001000000003000000940000001600000000266b19319d02d37103671aca50f35a3b8d542d9e11c5767245f6096f55e8b0dd000000aa0000001700000000b365b2d0fff9bc0ab3482916ac1d32e0c5caa0a6f6709ad4345267a0331d8ec0000000c10000001600000001266b19319d02d37103671aca50f35a3b8d542d9e11c5767245f6096f55e8b0dd0000006578616d706c653a6162692f70726f6265236563686f6578616d706c653a6162692f70726f626523706f696e746578616d706c653a6162692f70726f6265236563686f",
+   "info": [
+    {
+     "name": "example:abi/probe#echo",
+     "import": false,
+     "hash": "echo"
+    },
+    {
+     "name": "example:abi/probe#point",
+     "import": false,
+     "hash": "point"
+    },
+    {
+     "name": "example:abi/probe#echo",
+     "import": true,
+     "hash": "echo"
+    }
+   ],
+   "calls": [
+    {
+     "member": "echo",
+     "args": [
+      "abc"
+     ],
+     "error": "call_failed: a region at 4294967280 past the end of memory"
+    },
+    {
+     "member": "echo",
+     "args": [
+      "hi"
+     ],
+     "result": "\"hi\""
+    }
+   ]
+  },
+  {
+   "name": "an argument of an import that is not UTF-8 fails the import, and the guest stays usable",
+   "host": true,
+   "wat": "(module\n  (import \"example:abi/probe\" \"echo\" (func $echo (param i32 i32 i32)))\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/probe#echo\") (param $p i32) (param $n i32) (result i32)\n    (block $two\n      (br_if $two (i32.eqz (i32.gt_u (local.get $n) (i32.const 2))))\n      (local.set $p (i32.const 80)))\n    (call $echo (local.get $p) (local.get $n) (i32.const 16))\n    (i32.const 16))\n  (func (export \"example:abi/probe#point\") (result i32) (i32.const 32))\n  (data (i32.const 32) \"\\40\\00\\00\\00\\10\\00\\00\\00\")\n  (data (i32.const 72) \"\\ff\\ff\\ff\\ff\\01\")\n  (data (i32.const 80) \"ab\\ff\")\n)",
+   "wasm": "0061736d0100000001190460037f7f7f0060047f7f7f7f017f60027f7f017f6000017f021a01116578616d706c653a6162692f70726f6265046563686f0000030504010203030503010001076405066d656d6f727902000c636162695f7265616c6c6f630001166578616d706c653a6162692f70726f6265236563686f0002176578616d706c653a6162692f70726f626523706f696e740003156c617a653a67756573742f696e666f2366756e637300040a2f0405004180080b1c000240200141024b450d0041d00021000b200020014110100041100b040041200b050041f81f0b0b8802040041200b0840000000100000000041c8000b05ffffffff010041d0000b036162ff0041f81f0bdf0100100000d700000000000000000000001000000003000000940000001600000000266b19319d02d37103671aca50f35a3b8d542d9e11c5767245f6096f55e8b0dd000000aa0000001700000000b365b2d0fff9bc0ab3482916ac1d32e0c5caa0a6f6709ad4345267a0331d8ec0000000c10000001600000001266b19319d02d37103671aca50f35a3b8d542d9e11c5767245f6096f55e8b0dd0000006578616d706c653a6162692f70726f6265236563686f6578616d706c653a6162692f70726f626523706f696e746578616d706c653a6162692f70726f6265236563686f",
+   "info": [
+    {
+     "name": "example:abi/probe#echo",
+     "import": false,
+     "hash": "echo"
+    },
+    {
+     "name": "example:abi/probe#point",
+     "import": false,
+     "hash": "point"
+    },
+    {
+     "name": "example:abi/probe#echo",
+     "import": true,
+     "hash": "echo"
+    }
+   ],
+   "calls": [
+    {
+     "member": "echo",
+     "args": [
+      "abc"
+     ],
+     "error": "call_failed: probe.echo's argument text: bad_utf8 at offset 0"
+    },
+    {
+     "member": "echo",
+     "args": [
+      "hi"
+     ],
+     "result": "\"hi\""
+    }
+   ]
+  },
+  {
+   "name": "a value that is not valid as an argument of an import fails the import, and the guest stays usable",
+   "interface": "pairs",
+   "host": true,
+   "wat": "(module\n  (import \"example:abi/pairs\" \"same\" (func $same (param i32 i32 i32)))\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/pairs#first\") (param i32 i32 i32 i32) (result i32) (unreachable))\n  (func (export \"example:abi/pairs#same\") (param $p i32) (param $n i32) (result i32)\n    (block $full\n      (br_if $full (i32.gt_u (local.get $n) (i32.const 16)))\n      (local.set $p (i32.const 64))\n      (local.set $n (i32.const 24)))\n    (call $same (local.get $p) (local.get $n) (i32.const 16))\n    (i32.const 16))\n  (data (i32.const 64) \"\\00\\00\\00\\00\\00\\00\\00\\00\\10\\00\\00\\00\\01\\00\\00\\00\\01\\00\\00\\00\\02\\00\\00\\00\")\n)",
+   "wasm": "0061736d0100000001190460037f7f7f0060047f7f7f7f017f60027f7f017f6000017f021a01116578616d706c653a6162692f70616972730473616d650000030504010102030503010001076405066d656d6f727902000c636162695f7265616c6c6f630001176578616d706c653a6162692f70616972732366697273740002166578616d706c653a6162692f70616972732373616d650003156c617a653a67756573742f696e666f2366756e637300040a310405004180080b0300000b1f000240200141104b0d0041c0002100411821010b200020014110100041100b050041f81f0b0b8502020041c0000b180000000000000000100000000100000001000000020000000041f81f0bdf0100100000d7000000000000000000000010000000030000009400000017000000002eb0b9a4c96c71b454ad4ddf4b8204c170dec85cfffc5cf8c76fab1424c544b7000000ab000000160000000085b71fdb3b272ccd76812868dc77be54246322e0a6f7632ffd98b7adce69bcf5000000c1000000160000000185b71fdb3b272ccd76812868dc77be54246322e0a6f7632ffd98b7adce69bcf50000006578616d706c653a6162692f70616972732366697273746578616d706c653a6162692f70616972732373616d656578616d706c653a6162692f70616972732373616d65",
+   "info": [
+    {
+     "name": "example:abi/pairs#first",
+     "import": false,
+     "hash": "first"
+    },
+    {
+     "name": "example:abi/pairs#same",
+     "import": false,
+     "hash": "same"
+    },
+    {
+     "name": "example:abi/pairs#same",
+     "import": true,
+     "hash": "same"
+    }
+   ],
+   "calls": [
+    {
+     "member": "same",
+     "args": [
+      {
+       "value": []
+      }
+     ],
+     "error": "call_failed: pairs.same's argument ps: bad_bool at offset 20"
+    },
+    {
+     "member": "same",
+     "args": [
+      {
+       "value": [
+        {
+         "x": 1,
+         "on": true
+        }
+       ]
+      }
+     ],
+     "result": "[{\"x\":1,\"on\":true}]"
+    }
+   ]
+  },
+  {
+   "name": "a list whose elements lie over its own pointer, as an argument of an import and as a result",
+   "interface": "pairs",
+   "host": true,
+   "wat": "(module\n  (import \"example:abi/pairs\" \"same\" (func $same (param i32 i32 i32)))\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/pairs#first\") (param i32 i32 i32 i32) (result i32) (unreachable))\n  (func (export \"example:abi/pairs#same\") (param $p i32) (param $n i32) (result i32)\n    (i32.store (i32.const 16) (i32.const 64))\n    (i32.store (i32.const 20) (i32.const 16))\n    (block $full\n      (br_if $full (i32.gt_u (local.get $n) (i32.const 16)))\n      (call $same (i32.const 64) (i32.const 16) (i32.const 16)))\n    (i32.const 16))\n  (data (i32.const 64) \"\\00\\00\\00\\00\\00\\00\\00\\00\\08\\00\\00\\00\\01\\00\\00\\00\")\n)",
+   "wasm": "0061736d0100000001190460037f7f7f0060047f7f7f7f017f60027f7f017f6000017f021a01116578616d706c653a6162692f70616972730473616d650000030504010102030503010001076405066d656d6f727902000c636162695f7265616c6c6f630001176578616d706c653a6162692f70616972732366697273740002166578616d706c653a6162692f70616972732373616d650003156c617a653a67756573742f696e666f2366756e637300040a380405004180080b0300000b2600411041c000360200411441103602000240200141104b0d0041c0004110411010000b41100b050041f81f0b0bfd01020041c0000b10000000000000000008000000010000000041f81f0bdf0100100000d7000000000000000000000010000000030000009400000017000000002eb0b9a4c96c71b454ad4ddf4b8204c170dec85cfffc5cf8c76fab1424c544b7000000ab000000160000000085b71fdb3b272ccd76812868dc77be54246322e0a6f7632ffd98b7adce69bcf5000000c1000000160000000185b71fdb3b272ccd76812868dc77be54246322e0a6f7632ffd98b7adce69bcf50000006578616d706c653a6162692f70616972732366697273746578616d706c653a6162692f70616972732373616d656578616d706c653a6162692f70616972732373616d65",
+   "info": [
+    {
+     "name": "example:abi/pairs#first",
+     "import": false,
+     "hash": "first"
+    },
+    {
+     "name": "example:abi/pairs#same",
+     "import": false,
+     "hash": "same"
+    },
+    {
+     "name": "example:abi/pairs#same",
+     "import": true,
+     "hash": "same"
+    }
+   ],
+   "calls": [
+    {
+     "member": "same",
+     "args": [
+      {
+       "value": []
+      }
+     ],
+     "result": "[{\"x\":8,\"on\":true}]"
+    },
+    {
+     "member": "same",
+     "args": [
+      {
+       "value": [
+        {
+         "x": 1,
+         "on": true
+        }
+       ]
+      }
+     ],
+     "result": "[{\"x\":8,\"on\":true}]"
+    }
+   ]
+  },
+  {
+   "name": "a list in fewer bytes than its pointer and its length",
+   "interface": "pairs",
+   "host": true,
+   "wat": "(module\n  (import \"example:abi/pairs\" \"same\" (func $same (param i32 i32 i32)))\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/pairs#first\") (param i32 i32 i32 i32) (result i32) (unreachable))\n  (func (export \"example:abi/pairs#same\") (param $p i32) (param $n i32) (result i32)\n    (i32.store (i32.const 16) (i32.const 64))\n    (i32.store (i32.const 20) (i32.const 12))\n    (i32.const 16))\n  (data (i32.const 64) \"\\00\\00\\00\\00\\00\\00\\00\\00\\08\\00\\00\\00\\01\\00\\00\\00\")\n)",
+   "wasm": "0061736d0100000001190460037f7f7f0060047f7f7f7f017f60027f7f017f6000017f021a01116578616d706c653a6162692f70616972730473616d650000030504010102030503010001076405066d656d6f727902000c636162695f7265616c6c6f630001176578616d706c653a6162692f70616972732366697273740002166578616d706c653a6162692f70616972732373616d650003156c617a653a67756573742f696e666f2366756e637300040a250405004180080b0300000b1300411041c0003602004114410c36020041100b050041f81f0b0bfd01020041c0000b10000000000000000008000000010000000041f81f0bdf0100100000d7000000000000000000000010000000030000009400000017000000002eb0b9a4c96c71b454ad4ddf4b8204c170dec85cfffc5cf8c76fab1424c544b7000000ab000000160000000085b71fdb3b272ccd76812868dc77be54246322e0a6f7632ffd98b7adce69bcf5000000c1000000160000000185b71fdb3b272ccd76812868dc77be54246322e0a6f7632ffd98b7adce69bcf50000006578616d706c653a6162692f70616972732366697273746578616d706c653a6162692f70616972732373616d656578616d706c653a6162692f70616972732373616d65",
+   "info": [
+    {
+     "name": "example:abi/pairs#first",
+     "import": false,
+     "hash": "first"
+    },
+    {
+     "name": "example:abi/pairs#same",
+     "import": false,
+     "hash": "same"
+    },
+    {
+     "name": "example:abi/pairs#same",
+     "import": true,
+     "hash": "same"
+    }
+   ],
+   "calls": [
+    {
+     "member": "same",
+     "args": [
+      {
+       "value": []
+      }
+     ],
+     "error": "call_failed: the result is not valid: out_of_bounds at offset 8"
+    }
+   ]
+  },
+  {
+   "name": "a guest with no entry for a second buffer, which frees the first and stays usable",
+   "interface": "pairs",
+   "wat": "(module\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param $old i32) (param $size i32) (param $align i32) (param $new i32) (result i32)\n    (local $at i32)\n    (block $done\n      (block $alloc\n        (br_if $alloc (i32.eqz (local.get $old)))\n        (i32.store (i32.const 24) (i32.const 0))\n        (br $done))\n      (local.set $at (i32.mul (i32.const 1024) (i32.eqz (i32.load (i32.const 24)))))\n      (i32.store (i32.const 24) (i32.const 1)))\n    (local.get $at))\n  (func (export \"example:abi/pairs#first\") (param i32 i32 i32 i32) (result i32) (unreachable))\n  (func (export \"example:abi/pairs#same\") (param $p i32) (param $n i32) (result i32)\n    (i32.store (i32.const 16) (local.get $p))\n    (i32.store (i32.const 20) (local.get $n))\n    (i32.const 16))\n)",
+   "wasm": "0061736d0100000001130360047f7f7f7f017f60027f7f017f6000017f030504000001020503010001076405066d656d6f727902000c636162695f7265616c6c6f630000176578616d706c653a6162692f70616972732366697273740001166578616d706c653a6162692f70616972732373616d650002156c617a653a67756573742f696e666f2366756e637300030a4c042d01017f024002402000450d00411841003602000c010b4180084118280200456c2104411841013602000b20040b0300000b1200411020003602004114200136020041100b050041f81f0b0ba501010041f81f0b9d010010000095000000000000000000000010000000020000006800000017000000002eb0b9a4c96c71b454ad4ddf4b8204c170dec85cfffc5cf8c76fab1424c544b70000007f000000160000000085b71fdb3b272ccd76812868dc77be54246322e0a6f7632ffd98b7adce69bcf50000006578616d706c653a6162692f70616972732366697273746578616d706c653a6162692f70616972732373616d65",
+   "info": [
+    {
+     "name": "example:abi/pairs#first",
+     "import": false,
+     "hash": "first"
+    },
+    {
+     "name": "example:abi/pairs#same",
+     "import": false,
+     "hash": "same"
+    }
+   ],
+   "calls": [
+    {
+     "member": "first",
+     "args": [
+      "a",
+      "b"
+     ],
+     "error": "too_large"
+    },
+    {
+     "member": "same",
+     "args": [
+      {
+       "value": [
+        {
+         "x": 1,
+         "on": true
+        }
+       ]
+      }
+     ],
+     "result": "[{\"x\":1,\"on\":true}]"
+    }
+   ]
+  },
+  {
+   "name": "a guest without room or steps for its func, which stays usable",
+   "wat": "(module\n  (import \"wasi_snapshot_preview1\" \"fd_write\" (func $fd_write (param i32 i32 i32 i32) (result i32)))\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/probe#echo\") (param $p i32) (param $n i32) (result i32)\n    (i32.store (i32.const 8) (local.get $p))\n    (i32.store (i32.const 12) (local.get $n))\n    (if (i32.ne (call $fd_write (i32.const 0x7fffffff) (i32.const 8) (i32.const 1) (i32.const 24)) (i32.const 0)) (then (unreachable)))\n    (i32.const 0))\n  (func (export \"example:abi/probe#point\") (result i32) (i32.const 32))\n  (data (i32.const 32) \"\\40\\00\\00\\00\\10\\00\\00\\00\")\n  (data (i32.const 72) \"\\ff\\ff\\ff\\ff\\01\")\n)",
+   "wasm": "0061736d0100000001130360047f7f7f7f017f60027f7f017f6000017f02230116776173695f736e617073686f745f70726576696577310866645f77726974650000030504000102020503010001076405066d656d6f727902000c636162695f7265616c6c6f630001166578616d706c653a6162692f70726f6265236563686f0002176578616d706c653a6162692f70726f626523706f696e740003156c617a653a67756573742f696e666f2366756e637300040a3a0405004180080b270041082000360200410c200136020041ffffffff0741084101411810004100470440000b41000b040041200b050041f81f0b0bbd01030041200b0840000000100000000041c8000b05ffffffff010041f81f0b9d01001000009500000000000000000000001000000002000000680000001600000000266b19319d02d37103671aca50f35a3b8d542d9e11c5767245f6096f55e8b0dd0000007e0000001700000000b365b2d0fff9bc0ab3482916ac1d32e0c5caa0a6f6709ad4345267a0331d8ec00000006578616d706c653a6162692f70726f6265236563686f6578616d706c653a6162692f70726f626523706f696e74",
+   "info": [
+    {
+     "name": "example:abi/probe#echo",
+     "import": false,
+     "hash": "echo"
+    },
+    {
+     "name": "example:abi/probe#point",
+     "import": false,
+     "hash": "point"
+    }
+   ],
+   "calls": [
+    {
+     "member": "echo",
+     "args": [
+      "too_large"
+     ],
+     "error": "too_large"
+    },
+    {
+     "member": "point",
+     "result": "{\"x\":-1,\"on\":true}"
+    },
+    {
+     "member": "echo",
+     "args": [
+      "cost_limit"
+     ],
+     "error": "cost_limit"
+    },
+    {
+     "member": "point",
+     "result": "{\"x\":-1,\"on\":true}"
+    }
+   ]
+  },
+  {
+   "name": "a guest whose error is another code, which breaks the instance",
+   "wat": "(module\n  (import \"wasi_snapshot_preview1\" \"fd_write\" (func $fd_write (param i32 i32 i32 i32) (result i32)))\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/probe#echo\") (param $p i32) (param $n i32) (result i32)\n    (i32.store (i32.const 8) (local.get $p))\n    (i32.store (i32.const 12) (local.get $n))\n    (if (i32.ne (call $fd_write (i32.const 0x7fffffff) (i32.const 8) (i32.const 1) (i32.const 24)) (i32.const 0)) (then (unreachable)))\n    (i32.const 0))\n  (func (export \"example:abi/probe#point\") (result i32) (i32.const 32))\n  (data (i32.const 32) \"\\40\\00\\00\\00\\10\\00\\00\\00\")\n  (data (i32.const 72) \"\\ff\\ff\\ff\\ff\\01\")\n)",
+   "wasm": "0061736d0100000001130360047f7f7f7f017f60027f7f017f6000017f02230116776173695f736e617073686f745f70726576696577310866645f77726974650000030504000102020503010001076405066d656d6f727902000c636162695f7265616c6c6f630001166578616d706c653a6162692f70726f6265236563686f0002176578616d706c653a6162692f70726f626523706f696e740003156c617a653a67756573742f696e666f2366756e637300040a3a0405004180080b270041082000360200410c200136020041ffffffff0741084101411810004100470440000b41000b040041200b050041f81f0b0bbd01030041200b0840000000100000000041c8000b05ffffffff010041f81f0b9d01001000009500000000000000000000001000000002000000680000001600000000266b19319d02d37103671aca50f35a3b8d542d9e11c5767245f6096f55e8b0dd0000007e0000001700000000b365b2d0fff9bc0ab3482916ac1d32e0c5caa0a6f6709ad4345267a0331d8ec00000006578616d706c653a6162692f70726f6265236563686f6578616d706c653a6162692f70726f626523706f696e74",
+   "info": [
+    {
+     "name": "example:abi/probe#echo",
+     "import": false,
+     "hash": "echo"
+    },
+    {
+     "name": "example:abi/probe#point",
+     "import": false,
+     "hash": "point"
+    }
+   ],
+   "calls": [
+    {
+     "member": "echo",
+     "args": [
+      "too_large "
+     ],
+     "error": "call_failed: an error that is not too_large or cost_limit"
+    },
+    {
+     "member": "echo",
+     "args": [
+      "too_large"
+     ],
+     "error": "call_failed: the instance is broken: an error that is not too_large or cost_limit"
+    }
+   ]
+  },
+  {
+   "name": "a guest whose error is in two buffers, which breaks the instance",
+   "wat": "(module\n  (import \"wasi_snapshot_preview1\" \"fd_write\" (func $fd_write (param i32 i32 i32 i32) (result i32)))\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/probe#echo\") (param $p i32) (param $n i32) (result i32)\n    (i32.store (i32.const 8) (local.get $p))\n    (i32.store (i32.const 12) (i32.const 4))\n    (i32.store (i32.const 16) (i32.add (local.get $p) (i32.const 4)))\n    (i32.store (i32.const 20) (i32.sub (local.get $n) (i32.const 4)))\n    (if (i32.ne (call $fd_write (i32.const 0x7fffffff) (i32.const 8) (i32.const 2) (i32.const 24)) (i32.const 0)) (then (unreachable)))\n    (i32.const 0))\n  (func (export \"example:abi/probe#point\") (result i32) (i32.const 32))\n  (data (i32.const 32) \"\\40\\00\\00\\00\\10\\00\\00\\00\")\n  (data (i32.const 72) \"\\ff\\ff\\ff\\ff\\01\")\n)",
+   "wasm": "0061736d0100000001130360047f7f7f7f017f60027f7f017f6000017f02230116776173695f736e617073686f745f70726576696577310866645f77726974650000030504000102020503010001076405066d656d6f727902000c636162695f7265616c6c6f630001166578616d706c653a6162692f70726f6265236563686f0002176578616d706c653a6162692f70726f626523706f696e740003156c617a653a67756573742f696e666f2366756e637300040a4e0405004180080b3b0041082000360200410c41043602004110200041046a3602004114200141046b36020041ffffffff0741084102411810004100470440000b41000b040041200b050041f81f0b0bbd01030041200b0840000000100000000041c8000b05ffffffff010041f81f0b9d01001000009500000000000000000000001000000002000000680000001600000000266b19319d02d37103671aca50f35a3b8d542d9e11c5767245f6096f55e8b0dd0000007e0000001700000000b365b2d0fff9bc0ab3482916ac1d32e0c5caa0a6f6709ad4345267a0331d8ec00000006578616d706c653a6162692f70726f6265236563686f6578616d706c653a6162692f70726f626523706f696e74",
+   "info": [
+    {
+     "name": "example:abi/probe#echo",
+     "import": false,
+     "hash": "echo"
+    },
+    {
+     "name": "example:abi/probe#point",
+     "import": false,
+     "hash": "point"
+    }
+   ],
+   "calls": [
+    {
+     "member": "echo",
+     "args": [
+      "too_large"
+     ],
+     "error": "call_failed: an error that is not too_large or cost_limit"
+    },
+    {
+     "member": "point",
+     "error": "call_failed: the instance is broken: an error that is not too_large or cost_limit"
+    }
+   ]
+  },
+  {
+   "name": "a guest whose error comes after that of an import, which stays",
+   "host": true,
+   "wat": "(module\n  (import \"wasi_snapshot_preview1\" \"fd_write\" (func $fd_write (param i32 i32 i32 i32) (result i32)))\n  (import \"example:abi/probe\" \"echo\" (func $echo (param i32 i32 i32)))\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32) (i32.const 1024))\n  (func (export \"example:abi/probe#echo\") (param $p i32) (param $n i32) (result i32)\n    (call $echo (i32.const 65536) (local.get $n) (i32.const 16))\n    (i32.store (i32.const 8) (i32.const 256))\n    (i32.store (i32.const 12) (i32.const 10))\n    (if (i32.ne (call $fd_write (i32.const 0x7fffffff) (i32.const 8) (i32.const 1) (i32.const 24)) (i32.const 29)) (then (unreachable)))\n    (i32.const 0))\n  (func (export \"example:abi/probe#point\") (result i32) (i32.const 32))\n  (data (i32.const 32) \"\\40\\00\\00\\00\\10\\00\\00\\00\")\n  (data (i32.const 72) \"\\ff\\ff\\ff\\ff\\01\")\n  (data (i32.const 256) \"cost_limit\")\n)",
+   "wasm": "0061736d0100000001190460047f7f7f7f017f60037f7f7f0060027f7f017f6000017f023c0216776173695f736e617073686f745f70726576696577310866645f77726974650000116578616d706c653a6162692f70726f6265046563686f0001030504000203030503010001076405066d656d6f727902000c636162695f7265616c6c6f630002166578616d706c653a6162692f70726f6265236563686f0003176578616d706c653a6162692f70726f626523706f696e740004156c617a653a67756573742f696e666f2366756e637300050a450405004180080b3200418080042001411010014108418002360200410c410a36020041ffffffff074108410141181000411d470440000b41000b040041200b050041f81f0b0bcd01040041200b0840000000100000000041c8000b05ffffffff01004180020b0a636f73745f6c696d69740041f81f0b9d01001000009500000000000000000000001000000002000000680000001600000000266b19319d02d37103671aca50f35a3b8d542d9e11c5767245f6096f55e8b0dd0000007e0000001700000000b365b2d0fff9bc0ab3482916ac1d32e0c5caa0a6f6709ad4345267a0331d8ec00000006578616d706c653a6162692f70726f6265236563686f6578616d706c653a6162692f70726f626523706f696e74",
+   "info": [
+    {
+     "name": "example:abi/probe#echo",
+     "import": false,
+     "hash": "echo"
+    },
+    {
+     "name": "example:abi/probe#point",
+     "import": false,
+     "hash": "point"
+    }
+   ],
+   "calls": [
+    {
+     "member": "echo",
+     "args": [
+      "hi"
+     ],
+     "error": "call_failed: a region at 65536 past the end of memory"
+    },
+    {
+     "member": "point",
+     "result": "{\"x\":-1,\"on\":true}"
+    }
+   ]
+  },
+  {
+   "name": "a guest has no error to write in cabi_realloc",
+   "wat": "(module\n  (import \"wasi_snapshot_preview1\" \"fd_write\" (func $fd_write (param i32 i32 i32 i32) (result i32)))\n  (memory (export \"memory\") 1)\n  (func (export \"cabi_realloc\") (param i32 i32 i32 i32) (result i32)\n    (i32.store (i32.const 8) (i32.const 256))\n    (i32.store (i32.const 12) (i32.const 9))\n    (if (i32.ne (call $fd_write (i32.const 0x7fffffff) (i32.const 8) (i32.const 1) (i32.const 24)) (i32.const 8)) (then (unreachable)))\n    (i32.const 1024))\n  (func (export \"example:abi/probe#echo\") (param $p i32) (param $n i32) (result i32)\n    (i32.store (i32.const 16) (local.get $p))\n    (i32.store (i32.const 20) (local.get $n))\n    (i32.const 16))\n  (func (export \"example:abi/probe#point\") (result i32) (i32.const 32))\n  (data (i32.const 32) \"\\40\\00\\00\\00\\10\\00\\00\\00\")\n  (data (i32.const 72) \"\\ff\\ff\\ff\\ff\\01\")\n  (data (i32.const 256) \"too_large\")\n)",
+   "wasm": "0061736d0100000001130360047f7f7f7f017f60027f7f017f6000017f02230116776173695f736e617073686f745f70726576696577310866645f77726974650000030504000102020503010001076405066d656d6f727902000c636162695f7265616c6c6f630001166578616d706c653a6162692f70726f6265236563686f0002176578616d706c653a6162692f70726f626523706f696e740003156c617a653a67756573742f696e666f2366756e637300040a490429004108418002360200410c410936020041ffffffff0741084101411810004108470440000b4180080b1200411020003602004114200136020041100b040041200b050041f81f0b0bcc01040041200b0840000000100000000041c8000b05ffffffff01004180020b09746f6f5f6c617267650041f81f0b9d01001000009500000000000000000000001000000002000000680000001600000000266b19319d02d37103671aca50f35a3b8d542d9e11c5767245f6096f55e8b0dd0000007e0000001700000000b365b2d0fff9bc0ab3482916ac1d32e0c5caa0a6f6709ad4345267a0331d8ec00000006578616d706c653a6162692f70726f6265236563686f6578616d706c653a6162692f70726f626523706f696e74",
+   "info": [
+    {
+     "name": "example:abi/probe#echo",
+     "import": false,
+     "hash": "echo"
+    },
+    {
+     "name": "example:abi/probe#point",
+     "import": false,
+     "hash": "point"
+    }
+   ],
+   "calls": [
+    {
+     "member": "echo",
+     "args": [
+      "hi"
+     ],
+     "result": "\"hi\""
     }
    ]
   }

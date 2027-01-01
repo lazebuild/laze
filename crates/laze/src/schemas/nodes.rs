@@ -230,7 +230,7 @@ pub(super) fn number<'a>(doc: Schema<'a>, imports: &[Package<'_>]) -> Result<Num
         doc,
         decls,
         imports,
-        nodes: decls.iter().map(|d| Node::new(Kind::Rule, d.value().0.off)).collect(),
+        nodes: decls.iter().map(|d| Node::new(Kind::Rule, d.value().0.off())).collect(),
         leaves: Vec::new(),
         prims: BTreeMap::new(),
         stubs: BTreeMap::new(),
@@ -355,7 +355,7 @@ impl<'a> Walk<'a, '_> {
     }
 
     fn add(&mut self, kind: Kind, te: meta::Type<'a>) -> u32 {
-        self.nodes.push(Node::new(kind, te.0.off));
+        self.nodes.push(Node::new(kind, te.0.off()));
         self.nodes.len() as u32 - 1
     }
 
@@ -374,7 +374,7 @@ impl<'a> Walk<'a, '_> {
         if kind.is_primitive() && te.rules().is_none() {
             let leaves = &mut self.leaves;
             let i = *self.prims.entry(kind).or_insert_with(|| {
-                leaves.push(Node::new(kind, te.0.off));
+                leaves.push(Node::new(kind, te.0.off()));
                 leaves.len() as u32 - 1
             });
             return Ok(LEAF | i);
@@ -418,7 +418,7 @@ impl<'a> Walk<'a, '_> {
                 height: d.height(),
                 plain: d.plain(),
                 depth: import.linked().layout.depths().get(decl),
-                ..Node::new(d.kind(), te.0.off)
+                ..Node::new(d.kind(), te.0.off())
             });
             leaves.len() as u32 - 1
         });

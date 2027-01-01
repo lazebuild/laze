@@ -14,7 +14,24 @@ impl Arena {
     #[track_caller]
     pub fn writer<'t>(&mut self, ty: Type<'t>, r: Ref<()>) -> Writer<'_, 't> {
         same_arena(r.arena(), self.id());
-        Writer { place: Place { arena: self, off: r.off() }, ty: ty.deref() }
+        Writer { place: self.place(r.off()), ty: ty.deref() }
+    }
+
+    /// Starts a [`ListWriter`] of a list or map of type `ty`.
+    ///
+    /// # Panics
+    ///
+    /// If `ty` is of another kind, or is a list of a fixed length.
+    pub fn list_writer<'t>(&mut self, ty: Type<'t>) -> ListWriter<'_, 't> {
+        let ty = ty.deref();
+        let n = ty.node();
+        let k = n.kind();
+        assert!(k == Kind::Map || k == Kind::List && n.len() == 0, "laze: Arena::list_writer of a {} type", k.name());
+        let elem = ty.child(n.elem_ty()).deref();
+        let e = elem.node();
+        let key = (k == Kind::Map).then(|| KeyKind::of(elem.child(e.fields().get(0).type_()).deref().node().kind()));
+        let base = self.top_len();
+        ListWriter { arena: self, base, n: 0, elem, size: e.size(), align: e.align() as u32, key }
     }
 }
 
@@ -34,9 +51,10 @@ impl Arena {
 ///
 /// let doc = br#"{"$schema": "laze:schema", "$package": "example:shop",
 ///     "size": {"$type": "variant", "small": null, "custom": "u16"},
-///     "item": {"$type": "record", "name": "string", "qty": "u32", "size": "size",
-///         "tags": {"$type": "list", "of": "string"},
-///         "stock": {"$type": "map", "key": "string", "value": "u32"}}}"#;
+///     "tags": {"$type": "list", "of": "string"},
+///     "stock": {"$type": "map", "key": "string", "value": "u32"},
+///     "item": {"$type": "record", "name": "string", "qty": "u32", "size": "size", "tags": "tags",
+///         "stock": "stock"}}"#;
 /// let mut a = Arena::new();
 /// let off = json::decode(TYPE_SCHEMA, doc, &mut a)?;
 /// let doc: SchemaRef = a.ref_at(off);
@@ -46,32 +64,31 @@ impl Arena {
 ///
 /// let mut v = Arena::new();
 /// let r = v.alloc_value(item)?;
-/// let mut w = v.writer(item, r);
-/// let pen = w.arena().alloc_str("pen")?;
-/// w.field("name").unwrap().set_str(pen);
-/// w.field("qty").unwrap().set(3u32);
-/// let mut size = w.field("size").unwrap();
-/// size.set_case("custom").unwrap();
-/// size.payload().set(12u16);
-/// let mut tags = w.field("tags").unwrap();
-/// let mut b = tags.build();
-/// let blue = b.arena().alloc_str("blue")?;
+/// let pen = v.alloc_str("pen")?;
+/// let blue = v.alloc_str("blue")?;
+/// let mut b = v.list_writer(schemas.get("example:shop#tags").unwrap());
 /// b.push()?.set_str(blue);
-/// let list = b.finish()?;
-/// tags.set_list(list);
-/// let mut stock = w.field("stock").unwrap();
-/// let mut b = stock.build();
+/// let tags = b.finish()?;
+/// let mut b = v.list_writer(schemas.get("example:shop#stock").unwrap());
 /// for (shop, n) in [("north", 4u32), ("east", 1)] {
 ///     let shop = b.arena().alloc_str(shop)?;
 ///     let mut e = b.push()?;
 ///     e.item(0).unwrap().set_str(shop);
 ///     e.item(1).unwrap().set(n);
 /// }
-/// let entries = b.finish()?;
-/// stock.set_list(entries);
+/// let stock = b.finish()?;
+///
+/// let mut w = v.writer(item, r);
+/// w.field("name").unwrap().set_str(pen);
+/// w.field("qty").unwrap().set(3u32);
+/// let mut size = w.field("size").unwrap();
+/// size.set_case("custom").unwrap();
+/// size.payload().set(12u16);
+/// w.field("tags").unwrap().set_list(tags);
+/// w.field("stock").unwrap().set_list(stock);
 ///
 /// let mut text = Vec::new();
-/// laze::json::encode(&mut Arena::new(), item, View { mem: v.as_bytes(), off: r.off() }, &mut text)?;
+/// laze::json::encode(&mut Arena::new(), item, View::new(v.as_bytes(), r.off()), &mut text)?;
 /// let json = r#"{"name":"pen","qty":3,"size":{"custom":12},"tags":["blue"],"stock":{"east":1,"north":4}}"#;
 /// assert_eq!(String::from_utf8(text)?, json);
 /// # Ok::<(), Box<dyn std::error::Error>>(())
@@ -90,11 +107,6 @@ impl<'a, 't> Writer<'a, 't> {
     /// The kind of the type.
     pub fn kind(&self) -> Kind {
         self.ty.node().kind()
-    }
-
-    /// The arena, to allocate what the value points to.
-    pub fn arena(&mut self) -> &mut Arena {
-        self.place.arena
     }
 
     fn at(&mut self, n: u32, ty: u32) -> Writer<'_, 't> {
@@ -183,7 +195,7 @@ impl<'a, 't> Writer<'a, 't> {
     pub fn payload(&mut self) -> Writer<'_, 't> {
         let n = self.ty.node();
         self.expect(matches!(n.kind(), Kind::Variant | Kind::Option | Kind::Result), "payload");
-        let case = self.place.view().uint(0, n.disc_size()) as u32;
+        let case = self.place.uint(0, n.disc_size()) as u32;
         let ty = n.case(case).expect("laze: Writer::payload of a case without one");
         self.at(n.payload_offset(), ty)
     }
@@ -196,32 +208,6 @@ impl<'a, 't> Writer<'a, 't> {
         Some(())
     }
 
-    /// The value that the box points to.
-    ///
-    /// # Panics
-    ///
-    /// If the box points to nothing.
-    pub fn target(&mut self) -> Writer<'_, 't> {
-        let n = self.ty.node();
-        self.expect(n.kind() == Kind::Box, "target");
-        let ptr = self.place.view().u32(0);
-        assert!(ptr != 0, "laze: Writer::target of a null box");
-        let ty = self.ty.child(n.elem_ty()).deref();
-        Writer { place: Place { arena: self.place.arena, off: ptr }, ty }
-    }
-
-    /// Starts a [`ListWriter`] of a list or map of this type.
-    pub fn build(&mut self) -> ListWriter<'_, 't> {
-        let n = self.ty.node();
-        let k = n.kind();
-        self.expect(k == Kind::Map || k == Kind::List && n.len() == 0, "build");
-        let elem = self.ty.child(n.elem_ty()).deref();
-        let e = elem.node();
-        let key = (k == Kind::Map).then(|| KeyKind::of(elem.child(e.fields().get(0).type_()).deref().node().kind()));
-        let arena = &mut *self.place.arena;
-        let base = arena.top_len();
-        ListWriter { arena, base, n: 0, elem, size: e.size(), align: e.align() as u32, key }
-    }
 }
 
 /// Builds a list or map as a [`Builder`](crate::view::Builder) and a
@@ -250,9 +236,9 @@ impl<'t> ListWriter<'_, 't> {
 
     /// Adds a zero element, and returns its writer.
     pub fn push(&mut self) -> Result<Writer<'_, 't>, Error> {
-        let off = self.arena.stage(self.base, self.n, self.size)?;
+        let place = self.arena.stage(self.base, self.n, self.size)?;
         self.n += 1;
-        Ok(Writer { place: Place { arena: self.arena, off }, ty: self.elem })
+        Ok(Writer { place, ty: self.elem })
     }
 
     /// Copies the elements into the values of the arena, and returns the list or map. Set the field
@@ -271,7 +257,7 @@ impl Drop for ListWriter<'_, '_> {
 
 #[cfg(all(test, feature = "compile"))]
 mod tests {
-    use crate::view::{Arena, View};
+    use crate::view::{Arena, Ref, View};
     use crate::Type;
 
     fn shop() -> crate::Package<'static> {
@@ -281,14 +267,27 @@ mod tests {
 
     /// Writes a value of the type `name` with `f`, and returns it as JSON, which also validates it.
     fn written(name: &str, f: impl FnOnce(super::Writer<'_, '_>)) -> String {
+        written_after(name, |_, _| (), |(), w| f(w))
+    }
+
+    /// The same, where `f` also gets what `alloc` allocated for the value.
+    fn written_after<T>(name: &str, alloc: impl FnOnce(&mut Arena, Type<'_>) -> T, f: impl FnOnce(T, super::Writer<'_, '_>)) -> String {
         let ty: Type<'_> = shop().get(name).unwrap();
         let mut a = Arena::new();
         let r = a.alloc_value(ty).unwrap();
-        f(a.writer(ty, r));
+        let t = alloc(&mut a, ty);
+        f(t, a.writer(ty, r));
         let mut text = Vec::new();
-        let v = View { mem: a.as_bytes(), off: r.off() };
+        let v = View::new(a.as_bytes(), r.off());
         crate::json::encode(&mut Arena::new(), ty, v, &mut text).unwrap_or_else(|e| panic!("{name}: {e}"));
         String::from_utf8(text).unwrap()
+    }
+
+    fn nine(a: &mut Arena, ty: Type<'_>) -> Ref<()> {
+        let elem = ty.child(ty.node().elem_ty());
+        let r = a.alloc_value(elem).unwrap();
+        a.writer(elem, r).set(9u8);
+        r
     }
 
     #[test]
@@ -296,10 +295,7 @@ mod tests {
         assert_eq!(written("vChar", |mut w| w.set('x')), r#""x""#);
         assert_eq!(written("vF64", |mut w| w.set(1.5f64)), "1.5");
         assert_eq!(written("fixed", |mut w| w.item(1).unwrap().set(7u8)), "[0,7]");
-        let tup = written("tup", |mut w| {
-            let b = w.arena().alloc_str("b").unwrap();
-            w.item(1).unwrap().set_str(b);
-        });
+        let tup = written_after("tup", |a, _| a.alloc_str("b").unwrap(), |b, mut w| w.item(1).unwrap().set_str(b));
         assert_eq!(tup, r#"[0,"b"]"#);
         assert_eq!(written("en", |mut w| w.set_case("b").unwrap()), r#""b""#);
         let opt = written("opt", |mut w| {
@@ -307,39 +303,29 @@ mod tests {
             w.payload().set(5u8);
         });
         assert_eq!(opt, "5");
-        let res = written("res", |mut w| {
-            let no = w.arena().alloc_str("no").unwrap();
+        let res = written_after("res", |a, _| a.alloc_str("no").unwrap(), |no, mut w| {
             w.set_case("ok").unwrap();
             w.set_case("error").unwrap();
             w.payload().set_str(no);
         });
         assert_eq!(res, r#"{"error":"no"}"#);
         assert_eq!(written("fl", |mut w| w.set_flag("z", true).unwrap()), r#"["z"]"#);
-        let bx = written("bx", |mut w| {
-            let elem = w.ty().child(w.ty().node().elem_ty());
-            let r = w.arena().alloc_value(elem).unwrap();
-            w.set_box(r);
-            w.target().set(9u8);
-        });
+        let bx = written_after("bx", nine, |r, mut w| w.set_box(r));
         assert_eq!(bx, "9");
-        let mb = written("mBool", |mut w| {
-            let mut m = w.build();
+        let entries = |a: &mut Arena, ty: Type<'_>| {
+            let mut m = a.list_writer(ty);
             for k in [true, false, true] {
                 let mut e = m.push().unwrap();
                 e.item(0).unwrap().set(k);
                 e.item(1).unwrap().set(k as u8 + 1);
             }
-            let entries = m.finish().unwrap();
-            w.set_list(entries);
-        });
+            m.finish().unwrap()
+        };
+        let mb = written_after("mBool", entries, |entries, mut w| w.set_list(entries));
         assert_eq!(mb, r#"{"false":1,"true":2}"#);
-        let boxed = written("optBox", |mut w| {
+        let boxed = written_after("optBox", |a, ty| nine(a, ty.child(ty.node().elem_ty()).deref()), |r, mut w| {
             w.set_case("some").unwrap();
-            let mut some = w.payload();
-            let elem = some.ty().child(some.ty().node().elem_ty());
-            let r = some.arena().alloc_value(elem).unwrap();
-            some.set_box(r);
-            some.target().set(9u8);
+            w.payload().set_box(r);
         });
         assert_eq!(boxed, "9");
     }
@@ -355,10 +341,7 @@ mod tests {
     #[test]
     #[should_panic(expected = "Writer::set_str of a u8 value")]
     fn wrong_method_panics() {
-        written("vU8", |mut w| {
-            let x = w.arena().alloc_str("x").unwrap();
-            w.set_str(x)
-        });
+        written_after("vU8", |a, _| a.alloc_str("x").unwrap(), |x, mut w| w.set_str(x));
     }
 
     #[test]

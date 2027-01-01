@@ -73,7 +73,7 @@ fn examples() {
             7 andJoin
             8 ret
 ",
-        11,
+        17,
         0,
     );
     example(

@@ -45,9 +45,9 @@ impl view::Family for Html<'static> {
     type View<'a> = Html<'a>;
     type Mut<'a> = HtmlMut<'a>;
 
-    fn copy(src: Html<'_>, mut dst: view::Place<'_>) -> Result<(), view::Error> {
-        let s = dst.arena.alloc_str(src.0)?;
-        dst.put_str(0, s);
+    fn copy(src: Html<'_>, dst: &mut view::Arena, at: u32) -> Result<(), view::Error> {
+        let s = dst.alloc_str(src.0)?;
+        dst.place(at).put_str(0, s);
         Ok(())
     }
 }
@@ -114,9 +114,9 @@ impl view::Family for Url<'static> {
     type View<'a> = Url<'a>;
     type Mut<'a> = UrlMut<'a>;
 
-    fn copy(src: Url<'_>, mut dst: view::Place<'_>) -> Result<(), view::Error> {
-        let s = dst.arena.alloc_str(src.0)?;
-        dst.put_str(0, s);
+    fn copy(src: Url<'_>, dst: &mut view::Arena, at: u32) -> Result<(), view::Error> {
+        let s = dst.alloc_str(src.0)?;
+        dst.place(at).put_str(0, s);
         Ok(())
     }
 }
@@ -183,9 +183,9 @@ impl view::Family for ResourceUrl<'static> {
     type View<'a> = ResourceUrl<'a>;
     type Mut<'a> = ResourceUrlMut<'a>;
 
-    fn copy(src: ResourceUrl<'_>, mut dst: view::Place<'_>) -> Result<(), view::Error> {
-        let s = dst.arena.alloc_str(src.0)?;
-        dst.put_str(0, s);
+    fn copy(src: ResourceUrl<'_>, dst: &mut view::Arena, at: u32) -> Result<(), view::Error> {
+        let s = dst.alloc_str(src.0)?;
+        dst.place(at).put_str(0, s);
         Ok(())
     }
 }

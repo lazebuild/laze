@@ -207,7 +207,7 @@ fn host_code_without_generated_code() {
     let book = l.get("book").unwrap();
     let mut a = Arena::new();
     let off = laze::json::decode(book, br#"{"title": "Dune", "price": 9}"#, &mut a).unwrap();
-    let book = View { mem: a.as_bytes(), off };
+    let book = View::new(a.as_bytes(), off);
 
     let mut out = Arena::new();
     let mut call = Call::new(&mut out);
@@ -221,6 +221,6 @@ fn host_code_without_generated_code() {
     assert_eq!(implementation.call(members[2], &mut [Arg::Bytes(&[1, 2, 3])], &mut call), Ok(0));
     assert_eq!(call.result::<List<u8>>().bytes(), [3, 2, 1]);
 
-    let bad = Arg::Value(View { mem: &[0xff; 16], off: 0 });
+    let bad = Arg::Value(View::new(&[0xff; 16], 0));
     assert!(matches!(implementation.call(members[0], &mut [bad, Arg::Scalar(1)], &mut call), Err(CallError::Failed(_))));
 }

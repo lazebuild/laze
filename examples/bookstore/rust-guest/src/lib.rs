@@ -23,7 +23,10 @@ impl bookstore::Bookstore for Store {
         let mut arena = Arena::new();
         let mut call = Call::new(&mut arena);
         match SHELF.find(path, &mut call)?.get() {
-            Some(book) => Ok(<Book<'static> as Family>::copy(book, out.at(result).set_ok().0)?),
+            Some(book) => {
+                let ok = out.at(result).set_ok().0.off();
+                Ok(out.copy_at(ok, book)?)
+            }
             None => fail(out, result, Code::NotFound, &format!("{path} not found")),
         }
     }

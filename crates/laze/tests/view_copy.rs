@@ -124,7 +124,7 @@ fn cases() -> Vec<(&'static str, String)> {
 
 fn enc(t: Type<'_>, mem: &[u8], off: u32) -> String {
     let mut out = Vec::new();
-    json::encode(&mut Arena::new(), t, View { mem, off }, &mut out).unwrap();
+    json::encode(&mut Arena::new(), t, View::new(mem, off), &mut out).unwrap();
     String::from_utf8(out).unwrap()
 }
 
@@ -140,16 +140,16 @@ fn copies_and_relocates() {
         for prefill in [0u32, 1, 3] {
             let mut x = Arena::new();
             x.alloc_raw(prefill, 1).unwrap();
-            let at = t.copy(View { mem: &src, off }, &mut x).unwrap();
-            t.validate(&mut Arena::new(), View { mem: x.as_bytes(), off: at }).unwrap_or_else(|e| panic!("{name} prefill {prefill}: {e:?}"));
+            let at = t.copy(View::new(&src, off), &mut x).unwrap();
+            t.validate(&mut Arena::new(), View::new(x.as_bytes(), at)).unwrap_or_else(|e| panic!("{name} prefill {prefill}: {e:?}"));
             assert_eq!(enc(t, x.as_bytes(), at), want, "{name} prefill {prefill}");
         }
         let mut c = Arena::new();
-        let coff = t.copy(View { mem: &src, off }, &mut c).unwrap();
+        let coff = t.copy(View::new(&src, off), &mut c).unwrap();
         let canon = c.as_bytes().to_vec();
         for max in 8..canon.len() as u32 {
             let mut x = Arena::with_max(max);
-            assert_eq!(t.copy(View { mem: &src, off }, &mut x).map_err(|e| e.code), Err(Code::TooLarge), "{name} max {max}");
+            assert_eq!(t.copy(View::new(&src, off), &mut x).map_err(|e| e.code), Err(Code::TooLarge), "{name} max {max}");
             assert_eq!(x.len(), RESERVED, "{name} max {max}");
         }
         for (mem, at, delta) in [(&src, off, 24), (&canon, coff, 8), (&canon, coff, 16), (&canon, coff, 1024)] {
@@ -158,10 +158,10 @@ fn copies_and_relocates() {
             let mut s = r[..8].to_vec();
             s.extend(std::iter::repeat_n(0u8, delta as usize));
             s.extend(&r[8..]);
-            t.validate(&mut Arena::new(), View { mem: &s, off: at + delta }).unwrap_or_else(|e| panic!("{name} delta {delta}: {e:?}"));
+            t.validate(&mut Arena::new(), View::new(&s, at + delta)).unwrap_or_else(|e| panic!("{name} delta {delta}: {e:?}"));
             assert_eq!(enc(t, &s, at + delta), want, "{name} delta {delta}");
             let mut back = Arena::new();
-            t.copy(View { mem: &s, off: at + delta }, &mut back).unwrap();
+            t.copy(View::new(&s, at + delta), &mut back).unwrap();
             assert!(back.as_bytes() == canon.as_slice(), "{name} delta {delta} recopy");
         }
     }

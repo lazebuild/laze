@@ -36,7 +36,7 @@ fn renders_grow_to_max() {
     for w in template::workloads() {
         let render = |work: &mut Arena| -> (Vec<u8>, Result<Spent, RenderError>) {
             let mut out = Vec::new();
-            let arg = Arg::Value(laze::view::View { mem: &w.mem, off: w.arg });
+            let arg = Arg::Value(laze::view::View::new(&w.mem, w.arg));
             let r = template::sets::render_to(&w.export, 0, &[arg], Budget::Untrusted, work, &mut out, &mut Vec::new());
             (out, r)
         };
@@ -77,7 +77,7 @@ fn nested_sets_share_one_max() {
     let fits = |work: &mut Arena, n: usize| {
         let mut x = Arena::new();
         let off = laze::json::decode(list, format!("[{:?}]", "x".repeat(n)).as_bytes(), &mut x).unwrap();
-        let args = [Arg::Value(laze::view::View { mem: x.as_bytes(), off })];
+        let args = [Arg::Value(laze::view::View::new(x.as_bytes(), off))];
         let mut out = Vec::new();
         let r = template::sets::render_to(export, 0, &args, Budget::Untrusted, work, &mut out, &mut Vec::new());
         match r {

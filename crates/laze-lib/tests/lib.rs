@@ -27,7 +27,7 @@ fn result<T: Family>(out: &Arena) -> ViewOf<'_, T> {
 
 /// The value of `T` at `RESERVED` of `a`.
 fn root<'a, T: Elem<'a>>(a: &'a Arena) -> T {
-    T::of(View { mem: a.as_bytes(), off: RESERVED })
+    T::of(View::new(a.as_bytes(), RESERVED))
 }
 
 /// An arena with the documents `texts` as a `list<meta.schema>`.
@@ -38,7 +38,7 @@ fn docs(texts: &[&[u8]]) -> Arena {
     for (i, text) in (0..).zip(texts) {
         let mut d = Arena::new();
         let doc = laze::json::decode(TYPE_SCHEMA, text, &mut d).map(|off| -> SchemaRef { d.ref_at(off) }).unwrap();
-        <meta::Schema<'static> as Family>::copy(d.get(doc), a.at(l.at(i)).0).unwrap();
+        a.copy_at(l.at(i).off(), d.get(doc)).unwrap();
     }
     a.at(r).set(l);
     a
@@ -65,7 +65,7 @@ fn built(out: &Built) -> Result<List<'_, Linked<'_>>, String> {
 }
 
 fn names(list: List<'_, Linked<'_>>) -> Vec<String> {
-    let name = |l: Linked<'_>| laze::formats::bundle::Compiled(View { mem: l.file().bytes(), off: RESERVED }).document().get().package().to_string();
+    let name = |l: Linked<'_>| laze::formats::bundle::Compiled(View::new(l.file().bytes(), RESERVED)).document().get().package().to_string();
     list.iter().map(name).collect()
 }
 

@@ -60,7 +60,7 @@ fn renders_with_host_code() {
     let instance = Instance::new(&set, &[&site, &catalog]).unwrap();
     let export = instance.export("pages").unwrap();
     let (a, off) = order();
-    let o = shop::Order(View { mem: a.as_bytes(), off });
+    let o = shop::Order(View::new(a.as_bytes(), off));
 
     let client = pages::PagesClient::new(&export).unwrap();
     let mut out = Arena::new();
@@ -128,7 +128,7 @@ fn links_to_another_set() {
     let (a, off) = order();
     let mut text = Vec::new();
     let mut reports = |_: View<'_>| -> Result<(), Refused> { Ok(()) };
-    let mut args = [Arg::Value(View { mem: a.as_bytes(), off }), Arg::Sink(&mut text), Arg::Values(&mut reports)];
+    let mut args = [Arg::Value(View::new(a.as_bytes(), off)), Arg::Sink(&mut text), Arg::Values(&mut reports)];
     export.func("page").unwrap().render(&mut Arena::new(), &mut args, Budget::Untrusted).unwrap();
     let html = include_str!("../../../conformance/gen/set/pages/order.html");
     assert_eq!(String::from_utf8(text).unwrap(), format!("<main>{html}</main>"));

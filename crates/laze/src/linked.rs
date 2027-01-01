@@ -33,7 +33,7 @@ fn open<'a, T: view::Elem<'a> + view::Typed>(file: &'a [u8], header: &[u8; 8], w
     if !file.starts_with(header) {
         return Err(view::Error { code: view::Code::BadHeader, offset: 0 }.into());
     }
-    view::validate::<T>(work, View { mem: file, off: RESERVED })
+    view::validate::<T>(work, View::new(file, RESERVED))
 }
 
 impl<'a> Compiled<'a> {
@@ -147,6 +147,12 @@ pub struct Interface<'a> {
 }
 
 impl<'a> Linked<'a> {
+    /// The bytes of the compiled file, which hold the document, the layout and the rules.
+    #[inline]
+    pub fn file(&self) -> &'a [u8] {
+        self.schema.0.mem().bytes()
+    }
+
     /// Whether both are the same compiled schema, which have the same hash. A program may hold
     /// several copies of the file of a schema.
     pub fn is(&self, other: &Linked<'_>) -> bool {
@@ -339,9 +345,9 @@ impl<'a> Linked<'a> {
             i += 1;
         }
         Linked {
-            schema: Schema(View { mem: file, off: u32_at(file, DOCUMENT as usize) }),
-            layout: Layout(View { mem: file, off: u32_at(file, LAYOUT as usize) }),
-            program: crate::formats::program::Program(View { mem: file, off: u32_at(file, PROGRAM as usize) }),
+            schema: Schema(View::new(file, u32_at(file, DOCUMENT as usize))),
+            layout: Layout(View::new(file, u32_at(file, LAYOUT as usize))),
+            program: crate::formats::program::Program(View::new(file, u32_at(file, PROGRAM as usize))),
             hash,
             imports,
             nodes: nodes(file, u32_at(file, LAYOUT as usize)),
@@ -361,7 +367,7 @@ impl<'a> Linked<'a> {
 
     #[inline(always)]
     pub(crate) const fn node(&self, i: u32) -> LayoutNode<'a> {
-        LayoutNode::new(self.layout.0.mem, &self.nodes[i as usize])
+        LayoutNode::new(self.layout.0.mem().bytes(), &self.nodes[i as usize])
     }
 
     /// The number of nodes in the layout.
@@ -480,7 +486,7 @@ impl<'a> Package<'a> {
         };
         let at = |part: u32| u32_at(&c.file, part as usize);
         let parts = [(l.schema.0, DOCUMENT), (l.layout.0, LAYOUT), (l.program.0, PROGRAM)];
-        let same = parts.iter().all(|&(v, part)| v.mem == c.file && v.off == at(part))
+        let same = parts.iter().all(|&(v, part)| v.mem().bytes() == c.file && v.off() == at(part))
             && l.nodes == nodes(&c.file, at(LAYOUT))
             && c.hash == l.hash;
         if !same {
@@ -579,7 +585,7 @@ impl<'a> Type<'a> {
     /// the entry of a map have none.
     pub fn expr(self) -> Option<meta::Type<'a>> {
         let n = self.node();
-        let x = meta::Type(View { mem: self.linked().schema.0.mem, off: n.expr() });
+        let x = meta::Type(View::new(self.linked().file(), n.expr()));
         if let Some(b) = n.base() {
             return (!matches!(b.case(), NodeBaseCase::Import(_))).then_some(x);
         }

@@ -43,7 +43,7 @@ fn guest() {
             let mut call = Call::new(&mut out);
             let res = client.get_book(a.get(req), &mut call).unwrap();
             let mut text = Vec::new();
-            json::encode(&mut Arena::new(), TYPE_GET_BOOK_RESULT, View { mem: res.0.mem, off: res.0.off }, &mut text).unwrap();
+            json::encode(&mut Arena::new(), TYPE_GET_BOOK_RESULT, res.0, &mut text).unwrap();
             assert_eq!(String::from_utf8(text).unwrap(), w, "{path}, after {garbage} bytes");
         }
     }
@@ -179,7 +179,7 @@ struct Kept {
 impl Values for Kept {
     fn put(&mut self, v: View<'_>) -> Result<(), Refused> {
         let mut text = Vec::new();
-        json::encode(&mut Arena::new(), self.ty, View { mem: v.mem, off: v.off }, &mut text).map_err(|_| Refused)?;
+        json::encode(&mut Arena::new(), self.ty, v, &mut text).map_err(|_| Refused)?;
         self.json.push(Value::String(String::from_utf8(text).unwrap()));
         Ok(())
     }
@@ -296,7 +296,7 @@ fn guests(file: &str) {
                             out.as_bytes_mut()[at..][..n as usize].copy_from_slice(&bits.to_le_bytes()[..n as usize]);
                         }
                         let mut text = Vec::new();
-                        json::encode(&mut Arena::new(), ty, View { mem: out.as_bytes(), off: laze::RESERVED }, &mut text).unwrap();
+                        json::encode(&mut Arena::new(), ty, View::new(out.as_bytes(), laze::RESERVED), &mut text).unwrap();
                         assert_eq!(String::from_utf8(text).unwrap(), want, "{name}");
                     }
                 }
@@ -390,7 +390,7 @@ fn refused_arguments_leave_no_buffer() {
     let mut out = Arena::new();
     let mut call = |on: u8| {
         let mem = [0, 0, 0, 0, 0, 0, 0, 0, on];
-        let mut args = [Arg::Text("hi"), Arg::Value(laze::view::View { mem: &mem, off: laze::RESERVED })];
+        let mut args = [Arg::Text("hi"), Arg::Value(laze::view::View::new(&mem, laze::RESERVED))];
         export.call(0, &mut args, &mut Call::new(&mut out)).map_err(|e| e.to_string())
     };
     for _ in 0..3 {
@@ -497,7 +497,7 @@ fn liblazec() {
     let text = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../schema.json")).unwrap();
     let off = laze::json::decode(TYPE_SCHEMA, &text, &mut d).unwrap();
     let doc: SchemaRef = d.ref_at(off);
-    <laze::formats::meta::Schema<'static> as Family>::copy(d.get(doc), docs.at(l.at(0)).0).unwrap();
+    docs.copy_at(l.at(0).off(), d.get(doc)).unwrap();
     let mut none = Arena::new();
     let n = none.alloc::<List<laze::formats::meta::Schema>>().unwrap();
     let mut refuse = |_: View<'_>| Err(Refused);

@@ -58,11 +58,11 @@ fn warm_codec_allocates_nothing() {
                     let _ = decode_from(&mut work, ty, &mut &input[..], &mut arena);
                     arena.clear();
                     if let Ok(off) = decode(ty, input, &mut arena) {
-                        let _ = encode(&mut work, to, View { mem: arena.as_bytes(), off }, &mut out);
+                        let _ = encode(&mut work, to, View::new(arena.as_bytes(), off), &mut out);
                     }
                 }
                 Err((bytes, off)) => {
-                    let _ = encode(&mut work, to, View { mem: bytes, off: *off }, &mut out);
+                    let _ = encode(&mut work, to, View::new(bytes, *off), &mut out);
                 }
             }
             counts.push(ALLOCS.get() - before);
@@ -97,7 +97,7 @@ fn warm_encode_to_a_sink_allocates_nothing() {
             n += b.len();
             Ok(())
         };
-        encode_to(&mut work, t, View { mem: a.as_bytes(), off }, &mut count).unwrap();
+        encode_to(&mut work, t, View::new(a.as_bytes(), off), &mut count).unwrap();
         ALLOCS.get() - before
     };
     assert!(pass() > 0, "the first pass grows the work arena");

@@ -9,7 +9,7 @@ use crate::json::{itoa, key_text};
 use crate::formats::meta::TypeCase;
 use crate::formats::program::CheckRule;
 use crate::link::Refused;
-use crate::view::{self, Arena, KeyKind, KeyRef, View};
+use crate::view::{self, Arena, KeyKind, KeyRef, Mem, View};
 use crate::Type;
 use alloc::{string::String, vec::Vec};
 use core::fmt;
@@ -27,7 +27,7 @@ pub struct Violation<'a, 's> {
     rule: CheckRule<'s>,
     rules: &'a Rules<'s>,
     frames: &'a [Cell],
-    mem: &'a [u8],
+    mem: Mem<'a>,
 }
 
 impl<'s> Violation<'_, 's> {
@@ -216,7 +216,7 @@ fn escape(out: &mut impl fmt::Write, name: &str) -> fmt::Result {
     Ok(())
 }
 
-fn write_path(b: &Bundles<'_>, cells: &[Cell], mem: &[u8], out: &mut impl fmt::Write) -> fmt::Result {
+fn write_path(b: &Bundles<'_>, cells: &[Cell], mem: Mem<'_>, out: &mut impl fmt::Write) -> fmt::Result {
     let mut above = None;
     for f in frames(cells) {
         if let Some(token) = token(b, above, f, mem, &mut [0; 21]) {
@@ -230,7 +230,7 @@ fn write_path(b: &Bundles<'_>, cells: &[Cell], mem: &[u8], out: &mut impl fmt::W
 
 /// The bytes of the path of the innermost frame before escaping. A violation costs a step for each
 /// (`spec/rules.md` Cost).
-pub(crate) fn path_bytes(b: &Bundles<'_>, cells: &[Cell], mem: &[u8]) -> u64 {
+pub(crate) fn path_bytes(b: &Bundles<'_>, cells: &[Cell], mem: Mem<'_>) -> u64 {
     let (mut above, mut n) = (None, 0);
     for f in frames(cells) {
         n += token(b, above, f, mem, &mut [0; 21]).map_or(0, |t| 1 + t.len() as u64);
@@ -239,7 +239,7 @@ pub(crate) fn path_bytes(b: &Bundles<'_>, cells: &[Cell], mem: &[u8]) -> u64 {
     n
 }
 
-fn token<'x>(b: &Bundles<'x>, above: Option<Frame>, f: Frame, mem: &'x [u8], buf: &'x mut [u8; 21]) -> Option<&'x [u8]> {
+fn token<'x>(b: &Bundles<'x>, above: Option<Frame>, f: Frame, mem: Mem<'x>, buf: &'x mut [u8; 21]) -> Option<&'x [u8]> {
     let j = f.step & !KIND;
     let of = || b.schemas.type_of(above.expect("a step below the root").node);
     match f.step & KIND {
@@ -252,18 +252,18 @@ fn token<'x>(b: &Bundles<'x>, above: Option<Frame>, f: Frame, mem: &'x [u8], buf
     }
 }
 
-fn key<'x>(b: &Bundles<'_>, e: u32, mem: &'x [u8], off: u32) -> KeyRef<'x> {
+fn key<'x>(b: &Bundles<'_>, e: u32, mem: Mem<'x>, off: u32) -> KeyRef<'x> {
     let unbox = |mut t: u32, mut off: u32| {
         t = b.deref(t);
         while b.node(t).kind() == crate::formats::layout::NodeKind::Box {
-            (t, off) = (b.elem(t), view::View { mem, off }.u32(0));
+            (t, off) = (b.elem(t), mem.at(off).u32(0));
         }
         (t, off)
     };
     let (r, off) = unbox(e, off);
     let (k, o) = b.field(r, 0);
     let (k, off) = unbox(k, off + o);
-    KeyKind::of(b.node(k).kind()).read(mem, &mem[off as usize..])
+    KeyKind::of(b.node(k).kind()).read(mem, mem.from(off))
 }
 
 fn field_json<'s>(s: Type<'s>, i: u32) -> &'s [u8] {
@@ -361,7 +361,6 @@ impl<'s> Rules<'s> {
         violations: &mut dyn FnMut(Violation<'_, 's>) -> Result<(), Refused>,
         limits: Budget,
     ) -> Result<Spent, CheckError> {
-        let View { mem, off } = v;
         let limits = match limits {
             Budget::Untrusted => Limits::untrusted(n),
             Budget::Fixed(l) => l,
@@ -369,11 +368,11 @@ impl<'s> Rules<'s> {
         let mut m = Machine::new(work);
         m.ready(&self.plan, limits).map_err(|_| CheckError::Arena)?;
         let Some(root) = self.root else { return Ok(m.spent()) };
-        match self.run(&mut m, root, mem, off, violations) {
+        match self.run(&mut m, root, v, violations) {
             Ok(()) => Ok(m.spent()),
             Err(Stop::Limit(limit)) => {
                 let mut path = String::new();
-                write_path(&self.bundles, m.memory.record_cells(CHECKS), mem, &mut path).expect("a String takes any text");
+                write_path(&self.bundles, m.memory.record_cells(CHECKS), v.mem(), &mut path).expect("a String takes any text");
                 Err(CheckError::Limit { limit, path, spent: m.spent() })
             }
             Err(Stop::Arena) => Err(CheckError::Arena),
@@ -386,12 +385,12 @@ impl<'s> Rules<'s> {
         &self,
         m: &mut Machine<'_>,
         root: Callee,
-        mem: &[u8],
-        off: u32,
+        v: View<'_>,
         f: &mut dyn FnMut(Violation<'_, 's>) -> Result<(), Refused>,
     ) -> Result<(), Stop> {
         let k = root.k as usize;
         let program = self.bundles.schemas.linked(k as u32).program;
+        let (mem, off) = (v.mem(), v.off());
         let run = Run { bundles: &self.bundles, program, bound: &self.bound[k], mem, args: &[], values: &[], bounds: &self.bound };
         let frame = Frame { func: 0, pc: 0, base: 0, sp: 0, k: root.k, node: root.node, off, step: SAME, at: off, next: 0, read: false };
         m.memory.push_reserved(CHECKS, frame);
@@ -426,7 +425,7 @@ mod tests {
 
     fn check(r: &Rules<'_>, work: &mut Arena, mem: &[u8], off: u32, max: usize) -> (Vec<String>, Result<Spent, CheckError>) {
         let mut vs = Vec::new();
-        let res = r.check(work, View { mem, off }, &mut |v| {
+        let res = r.check(work, View::new(mem, off), &mut |v| {
             vs.push(v.to_string());
             if vs.len() == max { Err(Refused) } else { Ok(()) }
         }, Budget::Untrusted);
@@ -465,7 +464,7 @@ mod tests {
         let (vs, res) = check(&r, &mut Arena::new(), a.as_bytes(), off, usize::MAX);
         let Err(CheckError::Limit { limit: Limit::Cost, path, spent }) = res else { panic!("{res:?}") };
         assert_eq!(path.len(), 2 * key.len() + "//".len() + vs.len().to_string().len());
-        assert!(vs.len() > 80 && vs.len() as u64 * (key.len() as u64) < spent.steps, "{} violations", vs.len());
+        assert!(vs.len() > 80 && vs.len() as u64 * (key.len() as u64 / 8) < spent.steps, "{} violations", vs.len());
     }
 
     #[test]

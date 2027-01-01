@@ -4,15 +4,15 @@ A template set is text with holes and blocks whose expressions are CEL. A set is
 type-checked once, then rendered over values of declared types as often as the caller wants. A
 misspelled field is a compile error with a line and column, not a missing value in the output.
 Templates are trusted, because they come from the application. The values that a render writes may
-be untrusted, so limits from the caller bound the work of a render, and a set in HTML mode escapes
-each value for its place in the page.
+be untrusted, so the arena of a render bounds its work and its memory (Limits), and a set in HTML
+mode escapes each value for its place in the page.
 
 A set compiles to a program (`program.md` Templates), which a runtime renders without a compiler.
 The Rust crate compiles and renders sets (`laze::templates`). laze-go and laze-es render natively,
 and compile through `liblazec.wasm` (`abi.md` liblaze). C and Swift do both through `liblaze.a`.
-Every runtime runs the same program, so each writes the same output, pays the same steps and bytes,
-and stops at the same point. `conformance/template` and `conformance/program/template.json` test
-them.
+Every runtime runs the same program, so each writes the same output, pays the same steps, and stops
+at the same point when they run out. `conformance/template` and `conformance/program/template.json`
+test them.
 
 ## Sets
 
@@ -72,9 +72,7 @@ only.
 - A type is a declaration of the package, or `alias.name` for a declaration of a package that it
   uses (Types).
 
-The package is built as any other package is (`schema.md` Build). An error about a member of an
-interface is at the member, such as `pages.order: message`, or at one of its params,
-`pages.order.o: message`.
+The package is built as any other package is (`schema.md` Build).
 
 ### Sources
 
@@ -118,8 +116,7 @@ At most 256 types may nest inside one another, as in an expression (`rules.md` T
 in an interface fails with `its type nests too deeply for a template`, and one on a define's line
 with `invalid type "T"`. A define's line has no `any`, and states no result.
 
-A func that a set exports has at most 16 params before its sinks. At most 8 of them are not scalars,
-and none is a flags type. A func that a set calls has at most 16 params.
+No param of a func that a set exports is a flags type.
 
 ## Syntax
 
@@ -274,13 +271,13 @@ returns the output of the define's body, a `string` in text mode and an `html` i
   `dyn`, `type`, `bytes`, `timestamp`, `duration`, `list`, `null_type`, `optMap`, `optFlatMap` and
   the timestamp accessors such as `getHours`.
 
-Defines may call each other and recurse, as deeply as the depth limit allows (Limits). A define has
-no side effects. Each call renders it again, and calls its host functions again.
+Defines may call each other and recurse, as deeply as the arena has room (Limits). A define has no
+side effects. Each call renders it again, and calls its host functions again.
 
-The arguments of a call are assignable to the types of the params (`rules.md` Types). The compiler
-checks them, so a render does not. An argument whose type is or holds `any` is a compile error at
-the call: `f's argument a is of type list<any>, which f can't take`. An empty list or map literal
-has the type of the param, as in `f([])`. An absent optional is `optional.none()`.
+The arguments of a call are assignable to the types of the params (`rules.md` Types). An argument
+whose type is or holds `any` is a compile error at the call:
+`f's argument a is of type list<any>, which f can't take`. An empty list or map literal has the type
+of the param, as in `f([])`. An absent optional is `optional.none()`.
 
 ## Exports
 
@@ -292,10 +289,10 @@ names:
 | text | a sink of `u8`, which takes the output | `a func that a template set exports ends with a sink of u8, and has no result` |
 | HTML | a sink of `html.html`, which takes the output, then a sink of `html.report`, which takes the reports (HTML mode, Reports) | `a func that a template set exports ends with a sink of html.html and a sink of html.report, and has no result` |
 
-A render starts at such a func, with one argument for each param (`interface.md` Calling a member).
-It writes the output of the func's define to the sink of output, and nothing else. Before that, it
-checks the arguments against their types, at the cost that Cost states:
-`pages.order's argument o: out_of_bounds at offset 16`.
+A render starts at such a func, with one argument for each param. The call checks them first
+(`interface.md` Calling a member):
+`call_failed: pages.order's argument o: out_of_bounds at offset 16`. Then the render writes the
+output of the func's define to the sink of output, and nothing else.
 
 ## Values
 
@@ -303,18 +300,7 @@ A value member of an imported interface is a variable of the set, `data.site`. A
 value that the templates use once, when it instantiates the set (`interface.md` Instantiate). If a
 value fails or is not valid, instantiation fails and no render starts.
 
-A scalar, a string, a trusted type and bytes pass as an argument directly. An argument of any other
-type is a value in memory, and each render validates it (`layout.md` Validation). A host that has
-JSON decodes it first (`json.md`).
-
-`n` is the size of a render's values, from which its untrusted limits are computed (Limits). It
-counts each argument:
-
-- an object in memory: 8, and its region bytes (`layout.md` Validation), which are its inline part
-  and every region that its pointers lead to. The values inside it add nothing more.
-- a list or map in memory: 8, and the bytes of its elements and of every region that they lead to
-- a string, or a value of a trusted type: 8 and its bytes
-- any other value: 8
+A host that has a value as JSON decodes it before it renders (`json.md`).
 
 ## Host functions
 
@@ -346,68 +332,44 @@ A call of a host function:
 
 1. Evaluates its arguments left to right. The first error is the call's result, without calling
    the host.
-2. Pays for the arguments (`program.md` Host calls). If the render can't pay, it stops with
-   `cost_limit` without calling the host. An object, list or map in memory passes in place if its
-   layout is that of the param, and pays for the bytes that it spans. A list of fixed length in
-   memory passes as a list of that length. Any other list or map is written into a call arena, and
-   pays for each value in it.
+2. Pays for the arguments, and for the call's check of them (`program.md` Host calls). If the render
+   can't pay, it stops with `cost_limit` without calling the host. An object, list or map in memory
+   passes in place if its layout is that of the param. Any other list or map is built in the arena
+   with a copy of each value in it. So no argument shares memory (`layout.md` Writing).
 3. Calls the host. An expression calls the host each time it is evaluated, in order, and no result
    is remembered. So a host may record results and replay them in order. Calls are synchronous, and
    host time is not counted.
-4. Validates the result against the declared type (`layout.md` Validation), and pays for a copy of
-   it in the same walk (`program.md` Host calls). A result that shares a region (`layout.md`
-   Writing) fails with `overlap`.
+4. Pays for the call's check of the result, and for the result (`program.md` Host calls).
 
 The arguments hold no `any`, as for a call of a define (Defines).
 
-A call that fails, or whose result is not a valid value of the declared type, ends the render at the
-call: `page.tmpl:3:12: call_failed: i18n.t: no message cart.items`. No `||`, `&&`, `?:`, `or` or
+A call that fails, also because its result is not a value of the declared type, ends the render at
+the call: `page.tmpl:3:12: call_failed: i18n.t: no message cart.items`. No `||`, `&&`, `?:`, `or` or
 macro catches the error, and the render makes no further host call. If the param's type can't hold
 an integer, a string or a list argument, the render ends with `argument_range` before it calls the
 host. An `f64` argument is rounded to an `f32` param.
 
 The value of a call of a func that renders, such as another set's export, is the output that the
 func writes to its sink. In a hole that writes the value as it is, the call streams instead
-(Output). The reports of the func go to the render's sink of reports. The define calls of another
-set nest at most 64 deep, counted apart from those of its caller. If the func writes text that is
-not UTF-8, the call fails (`call_failed: i.f: it wrote text that is not UTF-8`).
+(Output). The reports of the func go to the render's sink of reports. If the func writes text that
+is not UTF-8, the call fails (`call_failed: i.f: it wrote text that is not UTF-8`).
 
 A host function can't reach the render that called it.
 
 ## Limits
 
-A render takes limits from its caller, and stops with an error at the text, tag or expression that
-goes past a limit:
+The arena of a render is its limit (`interface.md` Arenas). A render whose arena has too few steps
+left (Cost) stops with `cost_limit` at the text, tag or expression that it has reached, the same on
+every runtime. One whose arena has too few free bytes stops with `too_large`, at no place, because
+that depends on the runtime. What a render builds, the output of each call that is a value, and the
+state of each open define call take bytes. So the arena also bounds how deep define calls nest.
 
-| Limit | Counts | At most | Error |
-| --- | --- | --- | --- |
-| steps | the steps of Cost | | `cost_limit` |
-| bytes | the bytes of Cost | 2^28 | `memory_limit` |
-| output | bytes written to the sink of output, a streamed call's too. The output of a call that is a value counts where it is written, not where the call writes it. | 2^32 - 1 | `the output is larger than N bytes` |
-| depth | how deeply define calls nest. The export counts 1, and each define call counts 1 more. | 256 | `define calls nest more than N deep` |
+Steps bound the output too, but loosely. A step writes up to 8 bytes of a string, and up to 6 bytes
+for each of them once escaped. So a render writes at most 48 bytes for each step, beside what its
+host functions write. A caller that needs a closer bound gives a sink that counts the bytes, and
+refuses the write that goes past it (Output).
 
-For values from an untrusted sender the limits are these, where `n` is the size of the render's
-values (Values):
-
-- steps: 2^20 + 2^6 x `n`, the steps of a `$rules` check, so a render's work is linear in its
-  input
-- bytes: 2^20 + 2^4 x `n`, at most 2^28, the bytes of a rule
-- output: 2^24 bytes
-- depth: 64
-
-A caller asks for these limits with one choice, such as Rust's `Budget::Untrusted`, and never
-computes `n`. A bytes limit above 2^28 counts as 2^28. A depth limit above 256 is an error before
-rendering, and a panic in Rust. `laze gen`, over trusted templates and input, renders with 2^30
-steps, 2^28 bytes, 2^28 bytes of output and depth 64.
-
-The bytes limit bounds two things: the memory of the values that a render builds, and the span of
-the values in memory that it validates (Cost). The memory it builds is at most about 6 bytes for
-each byte counted (`program.md` Built values), so the largest limit, 2^28, allows about 1.5 GB.
-
-A render runs in the free space of a work arena that its caller supplies, up to the arena's max. If
-it needs more, it stops with the arena's `too_large` (`program.md` Cost). This error says nothing
-about the template or its values. The caller discards the output so far, and may render again with
-more memory.
+`laze gen`, over trusted templates and input, renders with 2^30 steps.
 
 Compiling has fixed limits:
 
@@ -433,46 +395,18 @@ runtime's stack.
 
 ### Cost
 
-A render runs its set's program (`program.md` Templates). It pays rules R1 to R3 and bytes as any
-run does (`program.md` Cost), and the charges of the template instructions below. Steps and bytes
-count over the whole render and are never reset. A render starts in this order:
+A render runs its set's program, and pays rules R1 to R3 as any run does (`program.md` Cost).
+`program.md` Rendering a set gives the charges of the template instructions, and `program.md` Host
+calls those of a host call. A render starts in this order:
 
-1. The func is found, and its count of arguments checked. Nothing is charged.
-2. Each argument in memory is validated (`layout.md` Validation), as for a check.
-3. `n` is summed (Values), and the limits are fixed.
+1. The func is found.
+2. The call checks the arguments, and pays for that (`interface.md` Steps). A render without the steps
+   for it fails with `cost_limit` at no place.
+3. The arguments are bound, in order. Each pays 1 step, and then for the boxes and options that a read
+   of it follows (`program.md` Reading from memory).
 
-   Steps 2 and 3 walk the arguments in order. They keep a count of bytes that is not part of what
-   the render spends: 8 for each argument, before it is validated, the bytes of a string, and the
-   span of a value in memory, once it is validated. The span is the bytes from the start of the
-   value's lowest region of a byte or more to the end of its highest (`layout.md` Validation). It
-   bounds the work of validating the value. If the count passes 2^28, or the caller's bytes limit if
-   that is less, the render stops with `memory_limit`.
-4. The arguments are bound, in order, under those limits. Each pays 1 step and 8 bytes. A string
-   or a trusted text then pays R2 and its bytes. A value in memory is a reference, and pays nothing
-   for the values in it.
-5. The depth is checked. The func's define counts 1, so a depth limit of 0 stops every render with
-   `define calls nest more than 0 deep`, after the arguments have paid.
-
-A failure in these steps is an error before rendering, in no source. A stop in step 4 has the
-message `cost_limit` or `memory_limit` alone. With the untrusted limits, binding pays at most `n`
-steps and `n` bytes, so it fits unless `n` is past 2^28.
-
-Then the export runs. Each template instruction costs:
-
-| Instruction | Steps | Bytes |
-| --- | --- | --- |
-| literal text | R1, and R2 over its bytes | as Output writes |
-| a hole of a string or an integer | R1, and R2 over a string | as Output writes |
-| a JSON hole | R1, then per value of the walk 1 step, and R2 over a string, a map's string key, or an object's inline part and regions | as Output writes |
-| `if` and `elif` conditions, `let`, reading a param or a value member, a `jump` | R1 | |
-| a `for` | R1 to start, R1 to jump to its test, and R1 per test: once per iteration and once at the end | |
-| a define call | R1 | |
-| a define's end | R1 | 8, for a call whose output is a value |
-
-A call whose output is a value charges the output to bytes as it writes it (Output). So the value
-costs 8 and its bytes, and no steps beyond the instructions that wrote it. A streamed call writes to
-the sink, and its output costs no bytes. The hole of a streamed call pays R1. `program.md` Host
-calls states the cost of a host call.
+Then the export runs. The output of a call of a define costs no steps beyond the instructions that
+wrote it, and the hole of a streamed call pays R1.
 
 In this example of a text-mode set, `items` is a param of the type `list<string>`, given n strings
 of b bytes each in memory:
@@ -488,62 +422,60 @@ of b bytes each in memory:
 2  jump 7               1
 3  text #0  "<li>"      2                per iteration
 4  load 3               1                per iteration
-5  emit verbatim        1 + ceil(b/64)   per iteration
+5  emit verbatim        1 + ceil(b/8)    per iteration
 6  text #1  "</li>\n"   2                per iteration
 7  forNext 1, 3         1                per iteration, and once more at the end
 9  end                  1
 ```
 
-These instructions take 3 + n(7 + ceil(b/64)) + 2 steps. Binding `items`, a reference, takes 1 step
-more, and the 8 bytes that the render spends. The output is n(10 + b) bytes.
+These instructions take 3 + n(7 + ceil(b/8)) + 2 steps. Before them, binding `items` takes 1 step.
+The check of its n(8 + b) bytes takes ceil(n(8 + b)/8), and ceil(n(8 + b)/1024) if nothing is between
+them. The output is n(10 + b) bytes.
 
 Two more examples follow. Each is the body of an export of an HTML-mode set, and each is a case of
 `conformance/template/html.json`:
 
-- `<p>{{ s }}</p>`, with `s` a param given the 32 bytes `<b> is 32 bytes with one escape.`. Binding
-  `s` pays 1 step and R2, which is 1, and 8 and 32 bytes. Then `<p>` pays 2 steps, reading `s` 1,
-  `</p>` 2 and the end 1. The hole pays 1 and R2 over the 32 bytes of `s`, though it writes 38. The
-  total is 10 steps and 40 bytes.
+- `<p>{{ s }}</p>`, with `s` a param given the 32 bytes `<b> is 32 bytes with one escape.`. The
+  check of `s` pays 4 steps for its bytes and 1 for their span, and binding it pays 1. Then `<p>` pays
+  2 steps, reading `s` 1, `</p>` 2 and the end 1. The hole pays 1 and R2 over the 32 bytes of `s`,
+  though it writes 38. The total is 17 steps.
 - `{{ a() }}{{ a() }}`, beside `{% define a() %}<a href="{{ site.s }}">x</a>{% end %}`, with
   `site.s` a value of the 12 bytes `javascript:x`. Each hole streams its call. The call pays 1. Then
-  the define runs: `<a href="` pays 2, reading `site.s` 1, its hole 2, `">x</a>` 2 and its end 1. It
-  writes 34 bytes to the sink, which cost no bytes. The hole of the call pays 1. So each of the two
-  holes pays 10, and the export's end pays 1. The total is 21 steps and 0 bytes. Each hole puts a
-  report.
+  the define runs: `<a href="` pays 3, reading `site.s` 1, its hole 3, `">x</a>` 2 and its end 1.
+  The hole of the call pays 1. Each hole also puts a report. Its label `main.tmpl` is 9 bytes and the
+  rest of it 20, so its check pays 4 steps for them and 1 for their span. So each of the two holes of
+  the export pays 17, and its end pays 1. The total is 35 steps.
 
 ## Output
 
 A render does no I/O. It writes its output, in order, to the sink of output that its caller supplies
-(`interface.md` Sinks and sources), in pieces of at most 16 KiB. A piece may end inside a UTF-8
-character. In HTML mode the render also puts each report, a value of `html.report`, to the sink of
-reports (HTML mode, Reports), and goes on. If a sink refuses a piece or a report, the render ends
-there. It reports the refusal, such as Rust's `RenderError::Refused`, and no error of its own.
+(`interface.md` Sinks and sources). In HTML mode the render also puts each report, a value of
+`html.report`, to the sink of reports (HTML mode, Reports), and goes on. If a sink refuses, the
+render ends there with `refused`.
 
 The output that a render has written but not yet passed to the sink is pending. Literal text, a
 hole, each write of a JSON hole and the end of the render pass pending bytes on in pieces once there
-are 16 KiB of them. The end of the render also passes on the rest. So the pending bytes are never
-more than 16 KiB and one write. Before a streamed call of a func that renders, all pending bytes are
-passed on, so the func's writes follow them. Reports are in order among themselves. But a render
-puts a report as soon as its hole is written, so a report may arrive before output that precedes its
-hole.
+are 16 KiB of them. A render with little free memory may gather fewer. The end of the render also
+passes on the rest. So the pending bytes are never more than 16 KiB and one write. Before a streamed
+call of a func that renders, all pending bytes are passed on, so the func's writes follow them. A
+render may do the same before a call whose output is a value, and before a schema object in a JSON
+hole. Reports are in order among themselves. But a render puts a report as soon as its hole is
+written, so a report may arrive before output that precedes its hole.
 
 A hole **streams** a call if its expression is a call of a define or of a func that renders, and the
 hole writes the value as it is. Any such hole does so in text mode, and one in element content in
 HTML mode. The callee then writes to the output as it renders. The export that a render starts at
 streams too. The output of any other call is a value, which the expression may compare, concatenate,
-pass on or write twice. That output is held until the call ends, and is charged to bytes as it is
-written.
+pass on or write twice. That output is held in the arena until the call ends.
 
-Each write is checked before it is made. If a write of L bytes would take the output past its limit,
-the render stops, and none of the L bytes are written. Literal text and a hole of a string or an
-integer are each one write. A JSON hole writes each value of its walk in turn, with a check for
-each. So a value whose lists share one list many times stops at the first part past a limit. A
-schema object is one write, measured before it is written (`program.md` Templates). In a call whose
-output is a value, each write is checked against the bytes limit in the same way.
+Literal text and a hole of a string or an integer are each one write. A JSON hole writes each value
+of its walk in turn, and pays for each before it writes it. So a value whose lists share one list
+many times stops when the steps run out. A schema object is one write for each piece that the JSON
+codec gives (`json.md` Decoding and encoding), so a render does not have to hold its text.
 
 A render that fails has already passed on what it rendered before the error. A caller that must not
-show part of a page keeps the output until the render succeeds. `laze gen` writes its file under a
-temporary name, and renames it once the run succeeds.
+show part of a page has the arena hold the output first (`interface.md` Texts). `laze gen` writes
+its file under a temporary name, and renames it once the run succeeds.
 
 ## Errors
 
@@ -556,10 +488,10 @@ An error is one of:
   such as `pages.order.o: param o is never used`.
 - `message`, at none of these places, such as an error of the package's build.
 
-A render past its steps or bytes fails with `cost_limit` or `memory_limit`, and a render past the
-max of its work arena with `too_large`. The message is the code alone. The message of a failed call
-is `code: name: message`, where the code is `call_failed` or `busy` (`interface.md` Calling a
-member) or `argument_range`. Any other evaluation error has the message that cel-go has for it.
+A stop has the message `cost_limit` or `too_large` (Limits), also when a call of another set in the
+same arena fails with it. The message of a failed call is `code: name: message`, where the code is
+`call_failed` or `busy` (`interface.md` Calling a member) or `argument_range`. Any other evaluation
+error has the message that cel-go has for it.
 
 ### Parsing
 
@@ -594,7 +526,7 @@ A compile runs these steps in order, and reports the errors of the first step th
 | Message | At |
 | --- | --- |
 | `P declares N worlds, and a template set's package declares one` | no source |
-| `its type nests too deeply for a template`, `a func that a template calls has at most 16 params`, `a func that a template set exports has at most 16 params, and 8 that are not scalars`, `p is flags, which a template set's export can't take`, `a template set exports funcs, not values`, `a func that a template set exports ends with a sink of u8, and has no result` (text mode), `a func that a template set exports ends with a sink of html.html and a sink of html.report, and has no result` (HTML mode), `a template takes the trusted types of laze:html and no other`, `a template set takes no sink or source but its own`, `two exported interfaces have a func f`, `CEL can't call f` | the member |
+| `its type nests too deeply for a template`, `p is flags, which a template set's export can't take`, `a template set exports funcs, not values`, `a func that a template set exports ends with a sink of u8, and has no result` (text mode), `a func that a template set exports ends with a sink of html.html and a sink of html.report, and has no result` (HTML mode), `a template takes the trusted types of laze:html and no other`, `a template set takes no sink or source but its own`, `two exported interfaces have a func f`, `CEL can't call f` | the member |
 | `invalid type "T"`, `no type x`, `no package shop`, `shop has no type x` (Types) | the type on a define's line |
 | `pages.order: no define for the func order` | the member |
 | `i18n names an imported interface` | the name |
@@ -616,18 +548,12 @@ such as `pages.order.o`, and not at the define.
 
 | Message | At |
 | --- | --- |
-| `pages.f takes N arguments, not M`, with its sinks counted, `pages.f's argument a is not of its type`, `pages.f's argument a is not a value of its type` | no source |
-| `pages.f's argument a: code at offset N`, a value in memory that is not valid (`layout.md` Validation) | no source |
-| `cost_limit`, `memory_limit`, `too_large` | the text, tag or expression, or the `for`'s list. No source for an argument's binding, or for a set whose program alone needs more memory than the work arena's max. |
-| `call_failed: i.f: message`, `busy: i.f: message`, `argument_range: i.f: argument N: message` | the call |
-| `the output is larger than N bytes`, of a streamed call of a func that renders | the call |
+| `call_failed: message`, for arguments that fail their check, such as `pages.f takes N arguments, not M` (`interface.md` Calling a member) | no source |
+| `cost_limit` | the text, tag or expression, or the `for`'s list. No source before the export runs (Cost). |
+| `too_large` | no source |
+| `call_failed: i.f: message`, `busy: i.f: the implementation is in another call`, `argument_range: i.f: argument N: message` | the call |
 | an evaluation error | the expression, or inside a define the innermost expression |
-| `the output is larger than N bytes` | the text or expression past it |
-| `define calls nest more than N deep` | the call. No source for the export (Cost). |
 | `JSON has no NaN or infinity`, `can't write JSON: code` | the JSON hole |
-
-An error in writing the output somewhere is the caller's, such as `laze gen`'s
-`can't write the output: ...`.
 
 ## HTML mode
 
@@ -876,8 +802,10 @@ can't end the script or open a comment, and `JSON.parse` of the body gives the s
 
 A filter that replaces a value doesn't stop the render. The render puts a report to its sink of
 reports, so the application can log it. A report is a value of `html.report` (`html.json`). It holds
-the label, line and column of the hole, as in the place of an error, and the filter. The message of
-each filter is:
+the label, line and column of the hole, as in the place of an error, and the filter. The render adds
+it to the arena, puts it to the sink, which checks it and pays for that (`interface.md` Steps), and
+drops it. A render without a caller that reads the reports pays the same. The message of each filter
+is:
 
 | Filter | Message |
 | --- | --- |

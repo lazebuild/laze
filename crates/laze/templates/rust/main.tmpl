@@ -172,9 +172,9 @@ impl view::Family for {{ n }}<'static> {
     type View<'a> = {{ n }}<'a>;
     type Mut<'a> = {{ m }}<'a>;
 
-    fn copy(src: {{ n }}<'_>, mut dst: view::Place<'_>) -> Result<(), view::Error> {
-        let s = dst.arena.alloc_str(src.0)?;
-        dst.put_str(0, s);
+    fn copy(src: {{ n }}<'_>, dst: &mut view::Arena, at: u32) -> Result<(), view::Error> {
+        let s = dst.alloc_str(src.0)?;
+        dst.place(at).put_str(0, s);
         Ok(())
     }
 }

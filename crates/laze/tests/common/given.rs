@@ -162,7 +162,7 @@ impl Args {
                 &Pending::Scalar(bits) => Arg::Scalar(bits),
                 Pending::Text(s) => Arg::Text(s),
                 Pending::Bytes(b) => Arg::Bytes(b),
-                &Pending::Value(off) => Arg::Value(View { mem, off }),
+                &Pending::Value(off) => Arg::Value(View::new(mem, off)),
             })
             .collect()
     }

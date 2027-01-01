@@ -19,8 +19,7 @@ lead to.
 | empty string | length 0, pointer 1 |
 | empty list or map | length 0, pointer equal to the element's alignment |
 | bound | a size, and the byte length of a list or string, is below 2^28 |
-| arena | at most 2^32 - 1 bytes. An allocation that would pass the limit fails `too_large`. |
-| moving | a value moved `d` bytes on, with the regions it points to, has `d` added to each pointer of a non-empty string, list or map, and of a box. An empty one keeps its pointer. |
+| arena | a block of a fixed size, at most 2^32 - 1 bytes (`interface.md` Arenas) |
 
 ### Writing
 
@@ -32,46 +31,41 @@ Only an allocation can fail, with `too_large` when the arena has no room, becaus
 takes bytes of the arena. An allocation that fails takes no bytes. Setting a field writes in place
 and cannot fail, so no write to a value is ever dropped.
 
-A pointer may be set to a region that another pointer already leads to. The two pointers then share
-the region, and a write through one is seen through the other. Sharing is a property of memory only:
-
-| Where | Sharing |
-| --- | --- |
-| an arena | allowed, within one arena. A pointer never leads to another arena. |
-| canonical bytes | none. A copy allocates a region for each pointer, so it un-shares the value. |
-| validation | fails `overlap` at the second pointer to a shared byte (Validation) |
-| an argument or a result of a wasm call | fails `overlap` (`abi.md` Contained value) |
+A pointer leads to a region of its own arena. It may be set to a region that another pointer already
+leads to. The two then share the region, and a write through one is seen through the other. A value
+that shares is not valid (Validation), so neither a check nor a call takes it. A copy allocates a
+region for each pointer, so it shares nothing (Canonical bytes).
 
 ### Building
 
-A list or map whose length is not known when it starts is built on the arena's top region. The top
-region is a stack of scratch bytes at the end of the arena's buffer, which grows down while the
-values grow up. Values and the top region share the arena's limit. A builder stages each element on
-the top region. When it finishes, it copies the elements into the values in one allocation, so each
-element is copied once.
+A list or map whose length is not known when it starts is built at the end of the arena, where an
+operation works (`interface.md` Arenas). The builder stages each element there. When it finishes, it
+copies the elements into the values in one allocation, so each element is copied once.
 
 | Step | |
 | --- | --- |
-| start | The builder notes the top region's length, its base. |
-| append | Pushes a zero element on the top region and returns it. What the element points to, such as a string's bytes, is allocated in the values while it is staged. |
-| finish | Allocates one region of the values for the staged elements, at the element's alignment, copies them into it in the order they were staged, and pops the top region to the base. It gives the region and the element count, which a list or map field is then set to. With no element staged, the list is empty. |
+| start | The builder notes the arena's `end`. |
+| append | Moves `end` down past a zero element, and returns the element. What it points to, such as a string's bytes, is allocated in the values while it is staged. |
+| finish | Allocates one region of the values for the staged elements, at the element's alignment, copies them into it in the order they were staged, and sets `end` back. It gives the region and the element count, which a list or map field is then set to. With no element staged, the list is empty. |
 | finish a map | As finish, with the entries in strictly ascending key order. The entries are sorted by key, stably, and of entries with equal keys only the last staged is kept, whole. An earlier entry is not copied, and what it points to stays in the values, pointed to by nothing. |
 
 To finish a map, a builder copies entries that are already in strictly ascending key order as they
-are. It sorts any others through a permutation of their indexes, which it pushes on the top region.
-The sort takes O(n log n) time and allocates nothing.
+are. It sorts any others through a permutation of their indexes, which it puts below them. The sort
+takes O(n log n) time.
 
 Builders nest last in, first out. A builder that starts after another, such as one for a list in a
-staged element, finishes before the other appends again or finishes. A builder that is abandoned
-pops what it staged. What its elements allocated stays in the values, and nothing points to it. A
-JSON decode (`json.md`) stages on the top region too, and nests with builders in the same way.
+staged element, finishes before the other appends again or finishes. So code that is called can't
+append to a builder that was started before the call. The staged elements of a builder that is not
+finished take room until its code returns or resets the arena. What they allocated stays in the
+values, and nothing points to it. A JSON decode (`json.md`) stages in the same way, and nests with
+builders.
 
 A staged element is not part of a value until its builder finishes and a field is set to the list.
 Validation does not reach staged elements.
 
 An append fails `too_large` and stages nothing if the arena has no room for the element, or if the
 staged elements would take 2^28 bytes or more. A finish fails `too_large` and takes no bytes of the
-values if the arena has no room for the copy. A builder that failed can still be abandoned.
+values if the arena has no room for the copy.
 
 ## Kinds
 
@@ -135,23 +129,6 @@ Every byte that holds no part of the value is 0: padding, the bytes past a case'
 bytes of an absent payload. A value built in place, such as with a builder, need not be in this
 order. Copying it gives its canonical bytes.
 
-### Contained values
-
-A value is contained in an arena when the arena holds the value and nothing else, so the arena's
-bytes can stand for the value. Its inline part is at offset 8, and every byte of the arena that it
-does not use is 0, the reserved bytes included. Its regions may be in any order. A value's canonical
-bytes are contained.
-
-A value that is built first in an empty arena is contained, and so is one that is decoded from JSON
-into an empty arena. A value is no longer contained if the arena also has bytes that no region uses:
-a second value, a string that a field was set to and then replaced, or what an abandoned builder
-allocated. A value that shares a region (Writing) fails validation with `overlap`, so it is not
-contained either.
-
-Validation marks each byte that a region uses, so it can also tell whether a value is contained: the
-value is at offset 8, and every unmarked byte is 0. A call across wasm memories sends a contained
-value as its arena, and copies any other value first (`abi.md` Contained value).
-
 ## Validation
 
 Validation checks that the bytes at an offset of an arena are a value of a type. It does not check
@@ -160,7 +137,7 @@ Validation checks that the bytes at an offset of an arena are a value of a type.
 | Code | At | When |
 | --- | --- | --- |
 | `out_of_bounds` | 0 | the arena is shorter than 8 bytes or longer than 2^32 - 1 |
-| `out_of_bounds` | the region | a region ends past the arena |
+| `out_of_bounds` | the region | a region ends past the arena's values, or a result of a call has a region that the call did not add (`interface.md` Calling a member) |
 | `misaligned` | the region | a region does not start at a multiple of its alignment |
 | `overlap` | the region | a region shares a byte with another, or with bytes 0 to 7 |
 | `too_large` | the value | a string or list of 2^28 bytes or more |
@@ -209,14 +186,13 @@ of the region root's node exceeds 64. Validation fails at the first such region 
 or map at level 64 is valid. The limit is fixed, so every implementation accepts the same values,
 and JSON decoding fails as validation does (`json.md` Errors).
 
-Validation takes a work arena, which is not the arena that holds the value. It marks each byte of
-the regions that it has claimed in the work arena's free space, which is the bytes between the work
-arena's values and its top region. The marks take at most 2 bits for each byte that the value's
-regions span. Validation leaves the work arena's values and top region as they were.
-
-If the work arena would pass its limit, validation stops with the work arena's `too_large`, which an
-implementation reports apart from the codes above. That stop says nothing about the value, which can
-be validated with a larger work arena.
+Validation takes an arena, and works at its end (`interface.md` Arenas). The value may be in that
+arena or in any other memory. Validation marks there each byte of the regions that it has claimed.
+The marks take at most 2 bits for each byte that the value's regions span. If the arena has no room
+for the marks, validation stops with the arena's `too_large`, which an implementation reports apart
+from the codes above. So is `cost_limit`, for a validation that the arena has too few steps for
+(`interface.md` Steps). A region counts as claimed once it is aligned, in the values and overlaps no
+other.
 
 A reader may read bytes that were not validated. It computes each offset and each region's size,
 such as a pointer plus an index times an element's size, without wrapping, so a bad pointer or

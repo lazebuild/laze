@@ -126,26 +126,26 @@ const fn step<S: Typed>(schema: u32, index: u32) -> Option<(u32, u32)> {
 /// use laze::view::{Field, View};
 ///
 /// let node = |v: View<'_>| v.read::<Field<MemberParam, 1>, u32>();
-/// assert_eq!(node(View { mem: &[0, 0, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0], off: 0 }), 7);
+/// assert_eq!(node(View::new(&[0, 0, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0], 0)), 7);
 /// ```
 ///
 /// A type of the same size is another type:
 ///
 /// ```compile_fail
 /// # use laze::{formats::layout::MemberParam, view::{Field, View}};
-/// View { mem: &[0; 12], off: 0 }.read::<Field<MemberParam, 1>, i32>();
+/// View::new(&[0; 12], 0).read::<Field<MemberParam, 1>, i32>();
 /// ```
 ///
 /// So is a part that the type does not have:
 ///
 /// ```compile_fail
 /// # use laze::{formats::layout::MemberParam, view::{Field, View}};
-/// View { mem: &[0; 12], off: 0 }.read::<Field<MemberParam, 2>, u32>();
+/// View::new(&[0; 12], 0).read::<Field<MemberParam, 2>, u32>();
 /// ```
 ///
 /// ```compile_fail
 /// # use laze::{formats::layout::NodeShape, view::{Case, View}};
-/// View { mem: &[0; 20], off: 0 }.read::<Case<NodeShape, 0>, u32>();
+/// View::new(&[0; 20], 0).read::<Case<NodeShape, 0>, u32>();
 /// ```
 #[doc(hidden)]
 pub trait Reads<'a, N: Typed>: Elem<'a> {

@@ -90,17 +90,17 @@ use crate::Out;
             {% let ty = "TYPE_" + words(k).upperAscii() %}
 
 pub fn v{{ i }}(mem: &[u8], off: u32) -> Result<(), view::ValidateError> {
-    {{ ty }}.validate(&mut view::Arena::new(), view::View { mem, off }).map(drop)
+    {{ ty }}.validate(&mut view::Arena::new(), view::View::new(mem, off)).map(drop)
 }
 
 pub fn w{{ i }}(mem: &[u8], off: u32, o: &mut Out) {
-    {{ ty }}.validate(&mut view::Arena::new(), view::View { mem, off }).unwrap();
-    n{{ i }}(view::Elem::of(view::View { mem, off }), o);
+    {{ ty }}.validate(&mut view::Arena::new(), view::View::new(mem, off)).unwrap();
+    n{{ i }}(view::Elem::of(view::View::new(mem, off)), o);
 }
 
 pub fn c{{ i }}(mem: &[u8], off: u32) -> (std::vec::Vec<u8>, u32) {
-    {{ ty }}.validate(&mut view::Arena::new(), view::View { mem, off }).unwrap();
-    let x = <{{ tname(k) }} as view::Elem>::of(view::View { mem, off });
+    {{ ty }}.validate(&mut view::Arena::new(), view::View::new(mem, off)).unwrap();
+    let x = <{{ tname(k) }} as view::Elem>::of(view::View::new(mem, off));
     let mut a = view::Arena::new();
     let r = a.copy(x).unwrap();
     (a.into_vec(), r.off())

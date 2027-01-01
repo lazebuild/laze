@@ -26,7 +26,8 @@ as an RPC or a JSON Schema, is described by values of a type that some schema de
 `$schema` names the meta-schema, `schema.json` (see Meta-schema), whose root type is the record
 `schema`. `$schema` is that record's `schema` field, which the rule `schema.schema` requires to be
 `laze:schema`. Inside a schema, a type expression's `$type` is its kind, a case of the meta-schema's
-`type`, or a reference.
+`type`, or a reference. It is the tag of a tagged variant, so it is the first member of the
+expression's object (`json.md` Documents).
 
 ### Packages
 
@@ -270,7 +271,7 @@ element:
 | `of`, with its references followed | The func writes or reads |
 | --- | --- |
 | `u8` | bytes |
-| a trusted type | text of that type, in pieces. A piece may end inside a character. |
+| a trusted type | text of that type |
 | any other data type | values of that type, one whole value for each write. Only a sink takes one. |
 
 A source of any other `of` fails `source_of` at its `of`. A sink or a source takes `$doc` and no
@@ -581,7 +582,8 @@ field whose JSON name is `t`. The `fallback` case's payload is a record with a f
 Decoding:
 
 1. With `shorthand`, a JSON string `s` decodes as the object `{t: s}`.
-2. The value is an object with a member `t` whose value is a string `c`, or decoding fails.
+2. The value is an object whose first member is `t`, with a string `c` as its value, or decoding
+   fails.
 3. If `c` is the JSON name of a case other than the `fallback`, the value is of that case. Its
    payload decodes from the object without `t`. A case without a payload requires no other members.
 4. Otherwise, with `fallback` `f`, the case is `f`, and its payload decodes from the whole object,
@@ -766,7 +768,7 @@ A build returns the first error in this order:
 1. Load and document errors, in load order (Build). A document more than 63 levels deep fails
    `depth_limit` (Structure). Its other errors come after, in this order:
    1. The first violation of a rule of `schema.json`, in Check order (`rules.md` Checking). Its code
-      is the rule's id, and its pointer is the violation's path. A check that stops at a limit fails
+      is the rule's id, and its pointer is the violation's path. A check that stops fails
       `too_large` at the path where it stopped.
    2. `meta_package`: a document other than the built-in `schema.json` has the package
       `laze:schema`.
@@ -833,8 +835,8 @@ schema document. It holds only what a schema author writes. A schema's layout is
 Decoding a document as a value of `schema.json#schema` checks each object's keys, and which `$json`
 options each kind takes. The rules of `schema.json` check counts, the Names table, package names,
 the forms of `rule` and `$json`, and that a `rule` is never a data type. A build runs these rules on
-each document, so they are the definition of these checks. The check of a document stays within the
-steps that `rules.md` Cost gives it, because each rule's cost is linear in the value it is on.
+each document, so they are the definition of these checks. The cost of each rule is linear in the
+value it is on, so the steps that `interface.md` Arenas gives for a request are enough.
 
 `schema.json` does not express these checks, which only this document defines:
 

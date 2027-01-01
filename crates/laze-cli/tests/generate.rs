@@ -144,7 +144,7 @@ fn embed() {
     assert_eq!(name, "dir/views.laze");
     let linked = common::loader::link(&basecase());
     assert_eq!(out.main, linked.linked().hash);
-    assert!(file == linked.linked().schema.0.mem);
+    assert!(file == linked.linked().file());
     let e = generate("dir/views.laze").unwrap_err();
     assert_eq!(e.to_string(), "the file dir/views.laze has the name of the package's .laze file");
     assert!(common::generate(&basecase(), &[], &[], &set("", "x", &[]), &[]).unwrap().embed.is_none());

@@ -155,7 +155,7 @@ impl<'c> Out<'c> {
         });
         let r = match (valid, s.kind) {
             (Some(v), _) => Ok(v),
-            (None, kind::OBJECT) => ty.validate_in(mem, at, self.above.claims()),
+            (None, kind::OBJECT) => ty.validate_in(mem.at(at), self.above.claims()),
             (None, k) => ty.validate_elems_in(mem, at, s.a, k == kind::MAP_MEM, self.above.claims()),
         };
         let (n, span) = match validated(r) {
@@ -179,7 +179,7 @@ impl<'c> Out<'c> {
             self.some();
         }
         let s = Slot { somes: s.somes - own, ..s };
-        let here = core::ptr::eq(at.run.mem, self.run.mem) && core::ptr::eq(at.run.args, self.run.args);
+        let here = core::ptr::eq(at.run.mem.bytes(), self.run.mem.bytes()) && core::ptr::eq(at.run.args, self.run.args);
         match s.kind {
             kind::LIST_MEM | kind::MAP_MEM | kind::OBJECT => {
                 assert!(here, "a host function gives a value in the memory its call reads");

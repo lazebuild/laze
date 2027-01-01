@@ -32,7 +32,7 @@ links the set to, and `<Interface>Client` calls an export, since a `laze::templa
 - `PACKAGE`, a `const laze::Package<'static>`: the schema, the last of `SCHEMAS`.
 - Per declared type `t`, `TYPE_T` (`TYPE_GIVEN_NAME` for `givenName`), a
   `const laze::Type<'static>`. It is the `Type` that `laze::json::decode(TYPE_BOOK, text, arena)`,
-  `TYPE_BOOK.validate(work, View { mem, off })` and `laze::values::Rules::new(TYPE_BOOK)` take.
+  `TYPE_BOOK.validate(work, View::new(mem, off))` and `laze::values::Rules::new(TYPE_BOOK)` take.
   `Rules::new` fails with a `LoadError` if `laze gen` wrote a file it needs with a program of
   another version. Declared names are camelCase, so these never collide.
 - Per import, `use <location> as <alias>;`, with `<location>` from `laze gen`'s `-L name=location`, or `super::<name>` for a package the run writes,
@@ -54,13 +54,13 @@ links the set to, and `<Interface>Client` calls an export, since a `laze::templa
   - Variants have only `case()`, returning `enum TCase` with a Rust variant per case, holding its
     payload. Results have only `get()`, returning `Result`.
   - Flags have a `bool` accessor per flag.
-  - Write views have no methods of their own, only one per field, case or flag (`docs/api.md`
-    Naming fields). A field stored inline, a record, tuple, variant, result, flags, fixed-length
-    list or option, is `x(&mut self)`, returning its write view. Any other field has
+  - Write views have no methods of their own, only one per field, case or flag (`docs/api.md` One
+    naming rule for fields). A field stored inline, a record, tuple, variant, result, flags,
+    fixed-length list or option, is `x(&mut self)`, returning its write view. Any other field has
     `set_x(v)`, which can't fail: a number, `bool`, `char` or enum takes its value, a string a
     `laze::view::StrRef`, a list a `ListRef`, a map a `MapRef` and a box a `Ref`, each allocated
-    first in the same arena. Each case has `set_x`, which selects it and takes its payload the
-    same way, or returns the payload's write view. Each flag has `set_x(bool)`.
+    first in the same arena. Each case has `set_x`, which selects it and takes its payload the same
+    way, or returns the payload's write view. Each flag has `set_x(bool)`.
 - An enum is a `pub enum T` with a Rust variant per
   case, `from_disc(d)` and `name()`, the case's schema name, implementing `Elem`, `Typed`,
   `Family`, `Scalar` and `Display` (the name). `laze::view_enum!` defines it from its cases. Its
@@ -111,7 +111,7 @@ links the set to, and `<Interface>Client` calls an export, since a `laze::templa
   writes the core imports and `static IMPORT_X: laze::wasm::guest::Import`, an `Implementation`
   that an `XClient` calls. The macro names the views by `$crate`, so they must be at the root of
   their crate, and the guest depends on `laze` with the feature `guest`.
-- `Arena::validate::<T>(off, work)` and `laze::view::validate::<T>(work, View { mem, off })` check the
+- `Arena::validate::<T>(off, work)` and `laze::view::validate::<T>(work, View::new(mem, off))` check the
   bytes of a generated view's `T::TYPE`, returning a `Ref` or the view. Other types validate through
   their `TYPE_T`. `work` is the work `laze::view::Arena` the check marks bytes in, which the caller
   keeps for the next call.

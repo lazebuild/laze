@@ -48,7 +48,7 @@ fn mutations_of_r_validate_as_resolved() {
         let b = buf[at];
         for x in [0, 1, 0xFF, b ^ 1, b.wrapping_add(4), b.wrapping_add(8), b.wrapping_sub(4), b.wrapping_sub(8)] {
             buf[at] = x;
-            let want = t.validate(&mut Arena::new(), View { mem: &buf, off: r }).map(drop);
+            let want = t.validate(&mut Arena::new(), View::new(&buf, r)).map(drop);
             let got = (root.validate)(&buf, r);
             compared += 1;
             if got != want {
@@ -68,7 +68,7 @@ fn every_extra_type_validates_as_resolved() {
         let t = s.get(root.name).unwrap();
         for fill in [0, 1] {
             let buf = vec![fill; 64];
-            let want = t.validate(&mut Arena::new(), View { mem: &buf, off: 8 }).map(drop);
+            let want = t.validate(&mut Arena::new(), View::new(&buf, 8)).map(drop);
             let got = (root.validate)(&buf, 8);
             assert_eq!(got, want, "{} filled with {fill}", root.name);
         }
@@ -122,7 +122,7 @@ fn lists_nest_to_the_depth_limit() {
         let mut a = Arena::new();
         let r = deep(&mut a, n);
         let buf = a.into_vec();
-        assert_eq!(t.validate(&mut Arena::new(), View { mem: &buf, off: r.off() }).map(drop).map_err(|e| e.code()), want, "{n}");
+        assert_eq!(t.validate(&mut Arena::new(), View::new(&buf, r.off())).map(drop).map_err(|e| e.code()), want, "{n}");
         assert_eq!((root.validate)(&buf, r.off()).map_err(|e| e.code()), want, "{n}");
     }
 }
@@ -215,7 +215,7 @@ fn debug_shows_the_schemas_names() {
     let t = s.get("t").unwrap();
     let mut a = Arena::new();
     let off = laze::json::decode(t, br#"{"m":{"b":null,"a":1},"x":{"at":[-1,2]}}"#, &mut a).unwrap();
-    let at = laze::view::View { mem: a.as_bytes(), off };
+    let at = laze::view::View::new(a.as_bytes(), off);
     assert_eq!(format!("{:?}", t.debug(at)), r#"t { m: {"a": Some(1), "b": None}, x: record { at: [-1, 2] } }"#);
     let pretty = r#"t {
     m: {
@@ -240,7 +240,7 @@ fn debug_shows_every_level() {
     let mut a = Arena::new();
     let doc = format!("{}{{}}{}", r#"{"next":"#.repeat(63), "}".repeat(63));
     let off = laze::json::decode(t, doc.as_bytes(), &mut a).unwrap();
-    let at = laze::view::View { mem: a.as_bytes(), off };
+    let at = laze::view::View::new(a.as_bytes(), off);
     let want = format!("{}n {{ next: None }}{}", "n { next: Some(".repeat(63), ") }".repeat(63));
     assert_eq!(format!("{:?}", t.debug(at)), want);
 }
@@ -258,7 +258,7 @@ fn debug_at_the_depth_limit() {
     let (lists, records) = std::thread::Builder::new()
         .stack_size(64 << 10)
         .spawn(move || {
-            let at = laze::view::View { mem: b.as_bytes(), off };
+            let at = laze::view::View::new(b.as_bytes(), off);
             let lists = [format!("{:?}", a.get(r)), format!("{:#?}", a.get(r))];
             (lists, [format!("{:?}", t.debug(at)), format!("{:#?}", t.debug(at))])
         })

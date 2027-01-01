@@ -78,7 +78,7 @@ fn profile_store() {
     let buf = hex(text(&golden, "bytes"));
     let off = num(&golden, "offset") as u32;
     let p = l.get("profile").unwrap();
-    p.validate(&mut laze::view::Arena::new(), View { mem: &buf, off }).unwrap();
+    p.validate(&mut laze::view::Arena::new(), View::new(&buf, off)).unwrap();
 
     let id = u64::from_le_bytes(buf[(off + field(p, "id").0) as usize..][..8].try_into().unwrap());
     let age = buf[(off + field(p, "age").0) as usize];

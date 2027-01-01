@@ -148,7 +148,7 @@ pub(crate) fn text_at(mem: &[u8]) -> Result<&[u8], Error> {
     if mem.len() < end {
         return fail(Code::OutOfBounds, RESERVED);
     }
-    let v = View { mem, off: RESERVED };
+    let v = View::new(mem, RESERVED);
     let (ptr, n) = (v.u32(0), v.u32(4));
     if n as u64 > MAX_BYTES {
         return fail(Code::TooLarge, RESERVED);
@@ -167,7 +167,7 @@ pub(crate) fn text_at(mem: &[u8]) -> Result<&[u8], Error> {
 }
 
 impl<'m> Type<'m> {
-    /// Checks that `v.mem` holds a valid value of this type at `v.off` (`spec/layout.md`
+    /// Checks that a valid value of this type is at `v` (`spec/layout.md`
     /// Validation), and returns the size of the value, which is the bytes of its regions.
     ///
     /// It uses at most 2 bits of the free space of `work` for each byte that the value spans, and
@@ -177,7 +177,7 @@ impl<'m> Type<'m> {
     /// # Panics
     ///
     /// If a link of the schema does not resolve, which [`crate::Package::check`] rules out. No
-    /// bytes in `v.mem` cause a panic.
+    /// bytes cause a panic.
     ///
     /// ```
     /// use laze::formats::bundle::TYPE_COMPILED;
@@ -185,29 +185,30 @@ impl<'m> Type<'m> {
     ///
     /// let mut work = Arena::new();
     /// for file in [laze::formats::meta::BUNDLE, laze::formats::layout::BUNDLE] {
-    ///     TYPE_COMPILED.validate(&mut work, View { mem: file, off: laze::RESERVED })?;
+    ///     TYPE_COMPILED.validate(&mut work, View::new(file, laze::RESERVED))?;
     /// }
     /// # Ok::<(), laze::view::ValidateError>(())
     /// ```
     pub fn validate(self, work: &mut Arena, v: View<'_>) -> Result<u64, ValidateError> {
-        let mut c = Validator::new(v.mem, work.claims());
-        let result = c.value(self, v.off);
+        let mut c = Validator::new(v.mem(), work.claims());
+        let result = c.value(self, v.off());
         *work = c.claims.mem;
         result.map(|()| c.used.size)
     }
 
     #[cfg(feature = "runtime")]
-    pub(crate) fn validate_in<S: Claimed>(self, mem: &[u8], off: u32, claims: Claims<S>) -> Result<(u64, u64), ValidateError> {
-        let mut v = Validator::new(mem, claims);
-        v.value(self, off)?;
-        Ok(v.used.measured())
+    pub(crate) fn validate_in<S: Claimed>(self, v: View<'_>, claims: Claims<S>) -> Result<(u64, u64), ValidateError> {
+        let mut c = Validator::new(v.mem(), claims);
+        c.value(self, v.off())?;
+        Ok(c.used.measured())
     }
 
     /// The size of a valid value and the span of its regions, as [`Type::validate_in`] returns
     /// them.
     #[cfg(feature = "runtime")]
-    pub(crate) fn measure(self, mem: &[u8], off: u32) -> (u64, u64) {
-        let mut m = Measure { mem, used: Used::NONE };
+    pub(crate) fn measure(self, v: View<'_>) -> (u64, u64) {
+        let off = v.off();
+        let mut m = Measure { mem: v.mem(), used: Used::NONE };
         m.used.add(off, self.layout_node().size());
         let Ok(()) = walk(&mut m, self, off, off);
         m.used.measured()
@@ -216,7 +217,7 @@ impl<'m> Type<'m> {
     /// The size of valid elements and the span of their regions, as [`Type::validate_elems_in`]
     /// returns them.
     #[cfg(feature = "runtime")]
-    pub(crate) fn measure_elems(self, mem: &[u8], ptr: u32, n: u32, map: bool) -> (u64, u64) {
+    pub(crate) fn measure_elems(self, mem: Mem<'_>, ptr: u32, n: u32, map: bool) -> (u64, u64) {
         let mut m = Measure { mem, used: Used::NONE };
         let e = self.deref().layout_node();
         if m.elems(e.kind(), e.size(), ptr, n) {
@@ -228,7 +229,7 @@ impl<'m> Type<'m> {
     #[cfg(feature = "runtime")]
     pub(crate) fn validate_elems_in<S: Claimed>(
         self,
-        mem: &[u8],
+        mem: Mem<'_>,
         ptr: u32,
         n: u32,
         map: bool,
@@ -265,7 +266,7 @@ impl Used {
 
 #[cfg(feature = "runtime")]
 struct Measure<'a> {
-    mem: &'a [u8],
+    mem: Mem<'a>,
     used: Used,
 }
 
@@ -288,17 +289,17 @@ impl<'m> Visit<'m> for Measure<'_> {
     }
 
     fn string(&mut self, at: u32, _: u32) -> Result<(), Infallible> {
-        let v = View { mem: self.mem, off: at };
+        let v = self.mem.at(at);
         self.used.add(v.u32(0), v.u32(4));
         Ok(())
     }
 
     fn disc(&mut self, size: u32, _: u32, at: u32, _: u32) -> Result<u32, Infallible> {
-        Ok(View { mem: self.mem, off: at }.uint(0, size) as u32)
+        Ok(self.mem.at(at).uint(0, size) as u32)
     }
 
     fn pointer(&mut self, n: LayoutNode<'m>, elem: LayoutNode<'m>, at: u32, _: u32) -> Result<Region, Infallible> {
-        let v = View { mem: self.mem, off: at };
+        let v = self.mem.at(at);
         let (ptr, len) = (v.u32(0), if n.kind() == Kind::Box { 1 } else { v.u32(4) });
         Ok(self.elems(elem.kind(), elem.size(), ptr, len).then_some((ptr, ptr, len)))
     }
@@ -339,7 +340,7 @@ impl<S: Claimed> Claimed for &mut S {
 }
 
 pub(crate) struct Validator<'a, S> {
-    mem: &'a [u8],
+    mem: Mem<'a>,
     pub(crate) claims: Claims<S>,
     lo: usize,
     words: usize,
@@ -347,12 +348,13 @@ pub(crate) struct Validator<'a, S> {
 }
 
 impl<'a, S: Claimed> Validator<'a, S> {
-    pub(crate) fn new(mem: &'a [u8], claims: Claims<S>) -> Self {
+    pub(crate) fn new(mem: Mem<'a>, claims: Claims<S>) -> Self {
         Validator { mem, claims, lo: 0, words: 0, used: Used::NONE }
     }
 
     fn check_len(&self) -> Result<(), ValidateError> {
-        if self.mem.len() < RESERVED as usize || self.mem.len() as u64 > u32::MAX as u64 {
+        let len = self.mem.bytes().len();
+        if self.mem.base() == 0 && (len < RESERVED as usize || len as u64 > u32::MAX as u64) {
             return err(Code::OutOfBounds, 0);
         }
         Ok(())
@@ -386,6 +388,9 @@ impl<'a, S: Claimed> Validator<'a, S> {
         }
         if n == 0 {
             return Ok(true);
+        }
+        if off < self.mem.base() {
+            return err(Code::OutOfBounds, off);
         }
         let (start, end) = (off as usize, off as usize + n as usize);
         let (first, last) = (start / 64, end.div_ceil(64));
@@ -433,7 +438,7 @@ impl<'a, S: Claimed> Validator<'a, S> {
         if off & align.wrapping_sub(1) != 0 {
             return err(Code::Misaligned, off);
         }
-        if off as u64 + n as u64 > self.mem.len() as u64 {
+        if off as u64 + n as u64 > self.mem.base() as u64 + self.mem.bytes().len() as u64 {
             return err(Code::OutOfBounds, off);
         }
         if !self.claim(off, n)? {
@@ -444,7 +449,7 @@ impl<'a, S: Claimed> Validator<'a, S> {
     }
 
     pub(crate) fn zero_elsewhere(&mut self) -> bool {
-        let mem = self.mem;
+        let mem = self.mem.bytes();
         let lo = (64 * self.lo).min(mem.len());
         let hi = (64 * (self.lo + self.words)).min(mem.len());
         if !is_zero(&mem[..lo]) || !is_zero(&mem[hi..]) {
@@ -486,8 +491,8 @@ fn mark_word(bits: &mut [u8], at: usize, mask: u64) -> bool {
 }
 
 #[inline(always)]
-fn case(mem: &[u8], at: u32, size: u32, cases: u32) -> Result<u32, ValidateError> {
-    let d = View { mem, off: at }.uint(0, size) as u32;
+fn case(mem: Mem<'_>, at: u32, size: u32, cases: u32) -> Result<u32, ValidateError> {
+    let d = mem.at(at).uint(0, size) as u32;
     if d >= cases {
         return err(Code::BadDiscriminant, at);
     }
@@ -518,7 +523,7 @@ impl<'m, S: Claimed> Visit<'m> for Validator<'_, S> {
 
     #[inline]
     fn leaf(&mut self, kind: Kind, n: LayoutNode<'m>, at: u32, _: u32) -> Result<(), ValidateError> {
-        let v = View { mem: self.mem, off: at };
+        let v = self.mem.at(at);
         let (ok, code) = match kind {
             Kind::Bool => (v.u8(0) <= 1, Code::BadBool),
             Kind::Char => (char::from_u32(v.u32(0)).is_some(), Code::BadChar),
@@ -534,13 +539,13 @@ impl<'m, S: Claimed> Visit<'m> for Validator<'_, S> {
 
     #[inline]
     fn string(&mut self, at: u32, _: u32) -> Result<(), ValidateError> {
-        let v = View { mem: self.mem, off: at };
+        let v = self.mem.at(at);
         let (ptr, n) = (v.u32(0), v.u32(4));
         if n as u64 > MAX_BYTES {
             return err(Code::TooLarge, at);
         }
         self.region(ptr, n, 1)?;
-        let b = &self.mem[ptr as usize..][..n as usize];
+        let b = self.mem.region(ptr, n);
         if !b.is_ascii() && core::str::from_utf8(b).is_err() {
             return err(Code::BadUtf8, ptr);
         }
@@ -554,7 +559,7 @@ impl<'m, S: Claimed> Visit<'m> for Validator<'_, S> {
 
     #[inline]
     fn pointer(&mut self, n: LayoutNode<'m>, elem: LayoutNode<'m>, at: u32, _: u32) -> Result<Region, ValidateError> {
-        let v = View { mem: self.mem, off: at };
+        let v = self.mem.at(at);
         let ptr = v.u32(0);
         if matches!(n.kind(), Kind::Box) {
             if ptr == 0 {
@@ -575,7 +580,7 @@ impl<'m, S: Claimed> Visit<'m> for Validator<'_, S> {
     #[inline(never)]
     fn order(&mut self, key: LayoutNode<'m>, prev: u32, at: u32) -> Result<(), ValidateError> {
         let (kind, mem) = (KeyKind::of(key.kind()), self.mem);
-        match kind.read(mem, &mem[prev as usize..]).order(kind.read(mem, &mem[at as usize..])) {
+        match kind.read(mem, mem.from(prev)).order(kind.read(mem, mem.from(at))) {
             Ordering::Less => Ok(()),
             _ => err(Code::UnsortedMap, at),
         }
@@ -591,7 +596,7 @@ mod tests {
     use super::*;
 
     fn validate(t: Type<'_>, mem: &[u8], off: u32) -> Result<(), Error> {
-        t.validate(&mut Arena::new(), View { mem, off }).map(drop).map_err(|e| match e {
+        t.validate(&mut Arena::new(), View::new(mem, off)).map(drop).map_err(|e| match e {
             ValidateError::Invalid(e) => e,
             ValidateError::Arena => panic!("a work arena without a maximum"),
         })
@@ -630,7 +635,8 @@ mod tests {
     fn a_valid_value_measures_as_it_validates() {
         let (t, mem) = (crate::formats::bundle::Compiled::TYPE, crate::formats::meta::BUNDLE);
         let mut work = Arena::new();
-        assert_eq!(Ok(t.measure(mem, RESERVED)), t.validate_in(mem, RESERVED, work.claims()));
+        let v = View::new(mem, RESERVED);
+        assert_eq!(Ok(t.measure(v)), t.validate_in(v, work.claims()));
     }
 
     #[test]
@@ -640,11 +646,11 @@ mod tests {
         work.push_raw(b"kept", 1).unwrap();
         work.push_top(4).unwrap();
         let (values, top) = (work.as_bytes().to_vec(), work.top_len());
-        assert_eq!(t.validate(&mut work, View { mem, off: RESERVED }), Ok(t.measure(mem, RESERVED).0));
+        assert_eq!(t.validate(&mut work, View::new(mem, RESERVED)), Ok(t.measure(View::new(mem, RESERVED)).0));
         assert_eq!((work.as_bytes(), work.top_len()), (&values[..], top));
 
         let mut small = Arena::with_max(64);
-        assert_eq!(t.validate(&mut small, View { mem, off: RESERVED }), Err(ValidateError::Arena));
+        assert_eq!(t.validate(&mut small, View::new(mem, RESERVED)), Err(ValidateError::Arena));
         assert_eq!(small.len(), RESERVED);
     }
 
@@ -680,7 +686,7 @@ mod tests {
         let mut work = Arena::with_max(RESERVED + 6 * 64 / 4);
         work.alloc_raw(6 * 64 / 4, 1).unwrap();
         work.clear();
-        assert_eq!(m.get("t").unwrap().validate(&mut work, View { mem: &buf(&words), off: 8 * 64 }), Ok(40 + 5 * 64));
+        assert_eq!(m.get("t").unwrap().validate(&mut work, View::new(&buf(&words), 8 * 64)), Ok(40 + 5 * 64));
     }
 
     #[test]

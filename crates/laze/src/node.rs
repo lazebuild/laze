@@ -256,7 +256,7 @@ impl<'m> LayoutNode<'m> {
     /// The view of the node.
     #[inline(always)]
     pub fn view(self) -> Node<'m> {
-        Node(View { mem: self.fixed, off: 0 })
+        Node(View::new(self.fixed, 0))
     }
 
     /// The number of fields of a record.

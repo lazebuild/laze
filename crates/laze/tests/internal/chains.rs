@@ -32,7 +32,7 @@ fn check_chain(n: usize) -> impl FnMut() -> u64 {
     let mut work = Arena::new();
     let mem = links(&[n]);
     move || {
-        rules.check(&mut work, View { mem: &mem, off: 16 }, &mut |_| Ok(()), Budget::Untrusted).unwrap().steps
+        rules.check(&mut work, View::new(&mem, 16), &mut |_| Ok(()), Budget::Untrusted).unwrap().steps
     }
 }
 
@@ -61,7 +61,7 @@ fn chains_cost_their_work() {
     );
     let rules = Rules::new(common::loader::link(ruled.as_bytes()).get("t").unwrap()).unwrap();
     let mut work = Arena::new();
-    let ordinary = timed(|| rules.check(&mut work, View { mem: &[0; 9], off: 8 }, &mut |_| Ok(()), Budget::Untrusted).unwrap().steps);
+    let ordinary = timed(|| rules.check(&mut work, View::new(&[0; 9], 8), &mut |_| Ok(()), Budget::Untrusted).unwrap().steps);
     let check = timed(check_chain(MOST));
     let per_step = |(d, steps): (std::time::Duration, u64)| d.as_nanos() as f64 / steps as f64;
     assert!(per_step(check) < 16.0 * per_step(ordinary), "{check:?} against {ordinary:?}");
@@ -71,6 +71,6 @@ fn chains_cost_their_work() {
 fn json_follows_any_chain() {
     let l = common::loader::link(SCHEMA.as_bytes());
     let mut out = Vec::new();
-    let e = laze::json::encode(&mut Arena::new(), l.get("links").unwrap(), View { mem: &links(&[2 * MOST]), off: 8 }, &mut out).unwrap_err();
+    let e = laze::json::encode(&mut Arena::new(), l.get("links").unwrap(), View::new(&links(&[2 * MOST]), 8), &mut out).unwrap_err();
     assert_eq!(e.code, laze::json::Code::Unrepresentable);
 }

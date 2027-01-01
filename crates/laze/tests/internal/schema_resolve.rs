@@ -64,7 +64,7 @@ fn hash_leaves_out_docs() {
     assert!(!plain.contains("$doc"));
     let (with, without) = (model(DOCUMENTED), model(&plain));
     assert_eq!(with.linked().hash, without.linked().hash);
-    assert_ne!(with.linked().schema.0.mem, without.linked().schema.0.mem);
+    assert_ne!(with.linked().file(), without.linked().file());
     let ruled = model(&DOCUMENTED.replacen(r#""$doc": "D"}"#, r#""$doc": "D", "$rules": ["minimum(1)"]}"#, 1));
     assert_ne!(with.linked().hash, ruled.linked().hash);
 }
@@ -319,7 +319,7 @@ fn deep_nesting() {
         (r#"{"$type":"box","of":"#, "}", 29),
     ] {
         let nest = |k: usize| doc(&format!(r#""a":{}"u8"{}"#, open.repeat(k), close.repeat(k)));
-        let file = model(&nest(k)).linked().schema.0.mem;
+        let file = model(&nest(k)).linked().file();
         laze::formats::bundle::Compiled::open(file, &mut Arena::new()).unwrap_or_else(|e| panic!("{open}: {e:?}"));
         let e = build(&nest(k + 1), &[]).unwrap_err();
         assert_eq!(e.code, Code::Json(laze::json::Code::DepthLimit), "{open}");

@@ -16,11 +16,11 @@ pub(crate) fn document_hash<'a>(doc: &[u8; 32], imports: impl Iterator<Item = &'
 }
 
 pub(super) fn document_sha(mut bytes: Vec<u8>) -> [u8; 32] {
-    let root = Schema(View { mem: &bytes, off: RESERVED });
+    let root = Schema(View::new(&bytes, RESERVED));
     let mut docs = Vec::new();
     let mut stack: Vec<meta::Type<'_>> = root.declarations().iter().map(|d| d.value()).collect();
     while let Some(t) = stack.pop() {
-        docs.extend(t.doc_option().filter(|d| d.get().is_some()).map(|d| d.0.off as usize));
+        docs.extend(t.doc_option().filter(|d| d.get().is_some()).map(|d| d.0.off() as usize));
         stack.extend(parts(t).into_iter().map(|p| p.te));
     }
     if docs.is_empty() {
@@ -30,7 +30,7 @@ pub(super) fn document_sha(mut bytes: Vec<u8>) -> [u8; 32] {
         bytes[d..][..Opt::<Doc<'_>>::SIZE as usize].fill(0);
     }
     let mut a = Arena::new();
-    meta::TYPE_SCHEMA.copy(View { mem: &bytes, off: RESERVED }, &mut a).expect("a document fits an arena");
+    meta::TYPE_SCHEMA.copy(View::new(&bytes, RESERVED), &mut a).expect("a document fits an arena");
     sha256(a.as_bytes())
 }
 

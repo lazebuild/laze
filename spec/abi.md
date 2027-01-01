@@ -7,10 +7,9 @@ and imports on top of it. `examples/bookstore` runs a Rust guest in a Rust host 
 `conformance/abi` has the suites.
 
 A scalar crosses as one core value. Text and bytes cross as a pointer and a length. Any other value
-crosses as a pointer and a length over a contained value (`layout.md` Contained values), which is
-the whole arena that holds it. Every pointer inside the value is an offset from byte 0 of that
-arena. So one `memcpy` copies the value into the other side's memory, and no pointer changes. A sink
-or a source crosses as an fd, which the guest writes or reads with WASI.
+crosses in an arena, as the pointer to byte 0 of the arena and its length. Every pointer inside the
+value is an offset from that byte, so the other side reads the value where it is. A sink or a source
+crosses as an fd, which the guest writes or reads with WASI.
 
 ## Signature
 
@@ -22,7 +21,7 @@ or a source crosses as an fd, which the guest writes or reads with WASI.
 | `string`, a trusted type | `i32` pointer, `i32` length: UTF-8 |
 | a `list` of `u8` without `len` | `i32` pointer, `i32` length: the bytes |
 | a sink, a source | `i32`, an fd (Sinks and sources) |
-| any other type | `i32` pointer, `i32` length: a contained value |
+| any other type | `i32` pointer, `i32` length: an arena with the value at byte 8 (Values) |
 
 | Result type | Core result |
 | --- | --- |
@@ -38,8 +37,7 @@ or a source crosses as an fd, which the guest writes or reads with WASI.
   16.
 - A value member is a func without params.
 - A scalar passes as in the Canonical ABI. An integer narrower than 32 bits is in the low bits of
-  its `i32`, sign-extended if its type is signed and zero-extended if not. A callee checks the range
-  of a `bool`, a `char` and an enum on arrival.
+  its `i32`, sign-extended if its type is signed and zero-extended if not.
 
 ```json
 "greet": {
@@ -61,18 +59,13 @@ In terms of the Canonical ABI, each laze func takes and returns only scalars, `s
 `list<u8>`. So a guest can implement an interface with the code of a standard bindings generator,
 and its language needs no component support.
 
-## Contained value
+## Values
 
-The bytes of a value in memory are a whole arena that holds one value.
-
-| Bytes | Hold |
-| --- | --- |
-| 0 to 7 | reserved, 0 |
-| 8 on | the inline part, then every region that it reaches, in any order |
-| gaps | 0 |
-
-The bytes need no alignment, and their length bounds every read. `customer` is
-`{ id: u32, name: string }`, and `{ 7, "Ada" }` is 23 bytes:
+An argument is an arena that holds its value and nothing else: the value is at byte 8, and each byte
+that no part of it uses is 0. The sender makes it as a copy into an empty arena (`layout.md`
+Canonical bytes), so no other value of the sender crosses. A value that is not valid fails the call
+first (`interface.md` Calling a member). The bytes need no alignment, and their length bounds every
+read. `customer` is `{ id: u32, name: string }`, and `{ 7, "Ada" }` is 23 bytes:
 
 ```
  0  00 00 00 00 00 00 00 00   reserved
@@ -82,11 +75,13 @@ The bytes need no alignment, and their length bounds every read. `customer` is
 20  41 64 61                  "Ada"
 ```
 
-A sender finds whether a value is contained in the same pass that validates it. It sends the arena
-of a contained value as it is. It makes a typed copy of any other value in an empty arena, and that
-copy is contained. So a receiver never gets bytes that the sender replaced, or another value of the
-sender's arena. An argument or a result that shares a region (`layout.md` Writing) is not valid, so
-the call fails with `overlap`.
+A result is an arena with its value at byte 8 too, but its other bytes may hold anything. So a guest
+runs a func in an empty arena, and returns that arena with all that the func left there. It
+allocates the place at byte 8 before the func runs, and copies the inline part of the result there
+when the func returns. The receiver validates the value, and copies the value alone.
+
+A list, a map or a box at byte 8 is a pointer, which only says where the value is. Its own bytes are
+not part of the value, in an argument or a result, so the value may lie over them.
 
 ## Module
 
@@ -107,10 +102,11 @@ A guest is a core module for `wasm32-wasip1`, with 32-bit pointers. It is a reac
   `getOrder` is `get-order`.
 - A func's export name is its module name, `#` and its field name. An import has the module name as
   its module and the field name as its field.
-- `cabi_realloc(0, 0, 1, n)` returns a buffer of `n` bytes. `cabi_realloc(ptr, len, 1, 0)` frees the
-  region of `len` bytes at `ptr`, a buffer or a result that the guest holds for the host (Call). A
-  Rust guest traps on any other arguments, on a region that it does not hold, and on a request for a
-  buffer when it already holds 64 buffers and results.
+- `cabi_realloc(0, 0, 1, n)` returns the address of a buffer of `n` bytes, or 0 if the guest can't
+  give one, for want of memory or of an entry to note it in. `cabi_realloc(ptr, len, 1, 0)` frees
+  the region of `len` bytes at `ptr`, a buffer or a result that the guest holds for the host (Call).
+  No region is at 0, not even an empty one. A guest traps on any other arguments, and on a region
+  that it does not hold.
 
 ### Link check
 
@@ -137,35 +133,44 @@ An error names the func: `missing_func: example:shop/catalog@1.4.0#get-order`.
 
 A call borrows its arguments. A result belongs to the caller until the caller frees it. So a host
 may copy a value into the guest's memory once, such as a list of schemas, and pass it to many calls.
-It may also pass a result to a later call without a copy.
 
 | | Who | Does |
 | --- | --- | --- |
-| 1 | host | Validates each argument in memory, and finds whether it is contained. |
-| 2 | host | For each that the guest does not hold already, calls `cabi_realloc(0, 0, 1, length)` and copies the bytes there. |
+| 1 | host | Validates each argument in memory, and finds the length of its copy (Values). |
+| 2 | host | For each that the guest does not hold already, calls `cabi_realloc(0, 0, 1, length)` and makes the copy there. |
 | 3 | host | Calls the export, with the pointer and length of each region. |
-| 4 | guest | Reads each argument where it is: text, bytes, or a value at byte 8. Runs the func, which writes a result in memory at byte 8 of a new arena. |
-| 5 | guest | Holds the result's bytes, writes the pair, and returns its address. |
-| 6 | host | Reads the pair, and copies the bytes into an empty arena: a value's arena as it is, or text or bytes as a value. Or it keeps the region where it is, to pass to a later call. |
-| 7 | host | Validates the copy: a value, or UTF-8 text. A scalar result is checked by its receiver. |
+| 4 | guest | Reads each argument where it is: text, bytes, or a value at byte 8. Runs the func in an arena of its own memory. |
+| 5 | guest | Holds the arena, or the text or bytes in it, writes the pair, and returns its address. |
+| 6 | host | Checks the pair and the result (Host checks). |
+| 7 | host | Adds a copy of the result to the arena of the call (`interface.md` Calling a member). |
 | 8 | host | Frees each region it is done with: `cabi_realloc(ptr, len, 1, 0)`, with the pointer and length of an argument, or those of the result's pair. |
 
 - Steps 6 and 7 are only for a result in memory.
-- An argument in memory is a whole region that the guest holds, a buffer or a result, with the
-  pointer and length of that region. The guest traps on any other pointer or length.
+- The host pays from its arena for each value that it validates, and for each copy that it makes into
+  the guest's memory or out of it (`interface.md` Steps). So it does for an import and for a value
+  that the guest writes to a sink. The copy of a value from a sink is of the arena that the guest
+  wrote, 1 step for each 8 bytes of its length, which the host pays before it takes room for it.
+- An argument in memory is a whole buffer that the guest holds, with its pointer and length. The
+  guest traps on any other pointer or length.
 - A func has at most 8 arguments in memory.
 - The guest does not move or reuse a region that it holds until the host frees it. The pair is
   valid until then too.
+- The host frees the regions of a call before its next call. A guest may take back the bytes of a
+  region only when each region that it gave later is free too. So a host takes a buffer that it
+  keeps for many calls before those calls, and frees the last one first.
 - Any call into the guest can grow its memory. The host gets the memory again after each call.
-- A call of an import is the same with the sides exchanged. The guest sends a contained value from
-  its own memory, and a typed copy of any other value. The host reads each argument in the guest's
-  memory and runs the implementation, which validates what it reads. Then the host copies a result
-  in memory into a buffer from the guest's `cabi_realloc`, and writes the pair at the address that
-  the guest passed.
-- Two guests never share memory. The host copies between them.
+- A call of an import is the same with the sides exchanged. The guest sends a copy of each value.
+  The host reads each argument in the guest's memory, checks it and runs the implementation. Then
+  the host copies a result in memory into a buffer from the guest's `cabi_realloc`, with a value at
+  byte 8, and writes the pair at the address that the guest passed. The buffer is the guest's, and
+  the host does not free it. If the guest has no room for it, the import fails with `too_large`.
+- The host runs each import in the arena of the export's call (`interface.md` Arenas). Steps do not
+  cross: a guest counts those of its own arena. The host's arena bounds neither the memory of a
+  guest nor its work. The host sets both bounds in the wasm runtime that runs the guest, such as a
+  limit on the pages of its memory, and fuel or a deadline.
 - Calls on one instance run one at a time. Instances form an acyclic graph (`interface.md` Data
   model), so only host code can lead a call back to the same instance. That call does not wait. It
-  fails with `busy`. An import that the guest calls from its `cabi_realloc` fails with `busy` too.
+  fails with `busy`. So does an import that the guest calls from its `cabi_realloc`.
 
 ### Host checks
 
@@ -174,12 +179,10 @@ region can be past 2^32. The host must compute the end without overflow.
 
 | Check | Error, `call_failed` with |
 | --- | --- |
-| A buffer from `cabi_realloc` is in the guest's memory. | `a region at <ptr> past the end of memory` |
-| The 8 bytes of the pair are in the guest's memory. | `a pair at <addr> past the end of memory` |
-| A result's length is below 2^28. | `a region of <len> bytes, 2^28 or more` |
-| A result's bytes are in the guest's memory. | `a region at <ptr> past the end of memory` |
-| Text is UTF-8. | `text that is not UTF-8` |
-| A value is valid. | `the result is not valid: <code> at offset <offset>` |
+| The 8 bytes of a pair are in the guest's memory. | `a pair at <addr> past the end of memory` |
+| The length of an argument or a result is below 2^28. | `a region of <len> bytes, 2^28 or more` |
+| Its bytes, or a buffer from `cabi_realloc`, are in the guest's memory. | `a region at <ptr> past the end of memory` |
+| A result or an argument is valid. A region too short for the inline part at byte 8 is `out_of_bounds` at offset 8. | as `interface.md` Calling a member gives it |
 
 ## Sinks and sources
 
@@ -188,17 +191,23 @@ writes a sink with `fd_write` of `wasi_snapshot_preview1`, and reads a source wi
 guest uses the file API of its language. The fds of a call are `2^30`, `2^30 + 1` and on, in the
 order of the params, above any fd of the runtime's own WASI. They are open until the export returns.
 
-- `fd_write` writes every byte, or returns an errno and writes none. `fd_read` returns at least one
-  byte, or none at the end of the source. Neither returns `EAGAIN`.
-- Both return `EBADF` (8) for an fd that the call did not open, or that is of the other kind.
-- To write to a sink of values, the guest writes contained values, one after another. The reserved
-  bytes 0 to 3 of each hold its length, a `u32`, and bytes 4 to 7 are 0. The length lets the host
+- `fd_write` writes every byte, or returns an errno. `fd_read` returns at least one byte, or none at
+  the end of the source. Neither returns `EAGAIN`.
+- Both return `EBADF` (8) for an fd that the call did not open, or that is of the other kind. A write
+  to the fd `2^31 - 1` is the guest's own error (Out of room or steps).
+- `fd_write` returns `EINVAL` (28) and writes nothing if its buffers add up to more bytes than the
+  guest's memory has. This bounds a write whose buffers lie over each other.
+- To write to a sink of values, the guest writes each as an argument (Values), one after another.
+  Bytes 0 to 3 of each hold its length, a `u32`, and bytes 4 to 7 are 0. The length lets the host
   find where a value ends, so a write may hold part of a value or several values. The host sets the
-  length bytes to 0, validates the value as it validates a result, and passes it to the caller. A
-  value that is not valid, or a call that ends inside a value, breaks the ABI.
-- A guest may pass an fd of the export in progress to an import, as one `i32`. The host serves the
-  import's writes and reads with the caller's sink or source. If the guest passes any other fd, the
-  call fails with `call_failed` and `an fd that the host did not open for the call`.
+  length bytes to 0, checks the value and passes it to the caller. Three things break the ABI, with
+  `call_failed`: a value that is not valid, a length below 8 or of 2^28 or more
+  (`a value of <len> bytes`), and a call that ends inside a value
+  (`a sink of values ends inside a value`).
+- A guest may pass an fd of the export in progress to an import, as one `i32`. The import then has
+  the caller's sink or source itself. Any other fd fails the import with `call_failed` and
+  `an fd that the host did not open for the call`. So does a sink of values that the guest has
+  written part of a value to, with `a sink of values passed inside a value`.
 
 The host serves `fd_write` and `fd_read` for its own fds, and passes every other fd to the runtime's
 WASI. In some runtimes, a func that replaces a WASI func cannot call the original. There the host
@@ -214,22 +223,46 @@ A caller stops a call by refusing a write or a read (`interface.md` Sinks and so
 | --- | --- | --- |
 | 1 | host | Gives the guest `EIO` (29) for that write or read, and for every later one of the call. Runs no import of the call: it gives 0, and writes no pair. |
 | 2 | guest | Returns from the export. A Rust guest gives 0, or the pair of an empty result. |
-| 3 | host | Does not read the result, and frees it if it is in memory. The call fails `refused`, and the instance stays usable. |
+| 3 | host | Does not read the result, and frees it if it is in memory. A result of 0 is no pair, so the host frees nothing for it. The call fails `refused`, and the instance stays usable. |
 
-A guest treats an import that wrote no pair as refused. A guest may go on after a refusal, because
-the host discards whatever it returns.
+An import that fails stops the call in the same way, from step 1 on. The call then fails with the
+error of the import, such as `cost_limit`, in place of `refused`. An argument that fails a check
+(Host checks) fails the import too.
+
+A guest treats an import that wrote no pair as refused. It may go on, because the host discards
+whatever it returns.
+
+### Out of room or steps
+
+A guest has memory and steps of its own, and a func may need more than that. The guest then says so
+and returns, and stays usable:
+
+| | Who | Does |
+| --- | --- | --- |
+| 1 | guest | Writes `too_large` or `cost_limit` to the fd `2^31 - 1`, as the one buffer of one write. |
+| 2 | host | Takes the write. The call has failed with that error, and goes on as one that is refused, from step 1 on. |
+
+- A guest does not trap for this, because a trap breaks the instance. The next call has all of the
+  guest's memory and steps again.
+- A guest does the same if it can't hold one more result for the host.
+- If the call has failed already, the write gets `EIO`, and the first error stays.
+- Any other write to that fd breaks the ABI, with `call_failed` and `an error that is not too_large or cost_limit`.
+- The fd is open while the export runs, but not in `cabi_realloc`, which returns 0 instead.
 
 ## Errors
 
 | When | Result |
 | --- | --- |
-| an argument is not valid | an error before the call |
+| an argument of the export is not a value of its type | `call_failed`, before the guest runs. The instance stays usable. |
 | a func is missing or does not match | an error when the module is instantiated, or when the host takes an interface that it exports |
-| the guest traps, breaks the ABI, or gives a result that fails a check | an error of the call. The instance is broken, and every later call fails `call_failed` with `the instance is broken: ` and the first error. |
-| the host's arena for the result has no room | `too_large`. The instance stays usable. |
-| the guest's arena for the result has no room | the guest traps |
-| an implementation fails in the guest | the guest traps |
+| the guest traps, breaks the ABI, or gives a result or a buffer that fails a check | an error of the call. The instance is broken, and every later call fails `call_failed` with `the instance is broken: ` and the first error. |
+| the host's arena has no room for the call or its result | `too_large`. The instance stays usable. |
+| the host's arena has too few steps | `cost_limit`. The instance stays usable. |
+| the guest has no buffer for an argument | `too_large`. The instance stays usable. |
+| the guest has no room, or too few steps, for what its func does | `too_large` or `cost_limit` (Out of room or steps). The instance stays usable. |
+| an implementation fails in the guest for another reason | the guest traps |
 | the caller refuses a write or a read | `refused`. The instance stays usable. |
+| an import fails, also for a bad argument or in `cabi_realloc` | the error of the import (Refused). The instance stays usable. |
 
 A domain error is part of the result type: `result<order, error>`.
 
@@ -269,20 +302,25 @@ layout. The index of a declared type is its index among the declarations. If the
 type, the call fails with `call_failed` and `schema <schema> of <count> has no type <index>`. If the
 list has no such schema, it fails with `call_failed` and `schema <place> of <count>`.
 
-`decode` and `decodeFrom` decode a value for an arena of the host. The arena holds `base` bytes, at
-least 8, and may hold at most `max`. The two funcs return the value's offset in that arena and the
-bytes to append to it (`layout.md` Arena), or the error of a decode into that arena. One call may
-add at most 2^28 - 64 bytes, including those that decoding stages. If the value needs more than that
-or passes `max`, the call fails with `too_large` (`json.md` Errors). `decodeFrom` holds at most
-`max` bytes of its text at once, or 2^16 if that is more. The pointer of its error is empty.
+`decode` reads JSON from a source, and decodes a value for an arena of the host. The arena holds
+`base` bytes, at least 8, and may hold at most `max`. The func returns the value's offset in that
+arena and the bytes to append to it (`layout.md` Arena), or the error of a decode into that arena.
+One call may add at most 2^28 - 64 bytes, including those that decoding stages. If the value needs
+more than that or passes `max`, the call fails with `too_large` (`json.md` Errors). The pointer of
+its error is empty. `decodePointer` gives the pointer, from the offset of the error and a source of
+the same text.
 
-`encode` returns the text and `encodeTo` writes it to a sink. If the value is not valid, both fail
-with the code of the layout error and an empty pointer. An error message is at most 2^16 bytes. A
-longer message, which can quote an argument, is cut at a character boundary.
+`encode` validates a value, and then writes its JSON to a sink. If the value is not valid, it writes
+nothing, and fails with the code of the layout error and an empty pointer. Neither func holds the
+text (`json.md` Decoding and encoding). But the marks of a validation take up to 2 bits for each
+byte of the value (`layout.md` Validation), so the memory of `encode` grows with the value.
 
-A result and its record take less than 2^28 bytes (Host checks). So the text that `encode` returns,
-a pointer, and each string of a violation that `check` writes are at most 2^28 - 64 bytes. A call
-that would return more fails with `too_large`, at offset 0 and with no pointer.
+An error message is at most 2^16 bytes. A longer message, which can quote an argument, is cut at a
+character boundary.
+
+A result and its record take less than 2^28 bytes (Host checks). So a pointer and each string of a
+violation that `check` writes are at most 2^28 - 64 bytes. A call that would return more fails with
+`too_large`, at offset 0 and with no pointer.
 
 `build` writes the error that it finds to its sink of diagnostics, and then fails without an error
 value. `compile` compiles the set of a package from its sources, in the mode `text` or `html`
@@ -292,11 +330,10 @@ and its message starts with the member at fault (`template.md` Errors). If the s
 diagnostic, the call fails with `refused`.
 
 `generate` runs a generator for one package of the list, as `laze gen` does for each package that it
-writes (`crates/laze-cli/README.md`). The limits are the same: 2^30 steps, 2^28 bytes, 2^28 bytes of
-output, and define calls 64 deep. The call writes the package's code to the sink `code`. It returns
-the path of the code, and the path of the package's `.laze` file if the code reads it. The host
-writes the files once the run succeeds. If a filter replaces a value, the run fails. The generator
-runs at build time over trusted input.
+writes (`crates/laze-cli/README.md`), with the same 2^30 steps. The call writes the package's code
+to the sink `code`. It returns the path of the code, and the path of the package's `.laze` file if
+the code reads it. The host writes the files once the run succeeds. If a filter replaces a value,
+the run fails. The generator runs at build time over trusted input.
 
 A generator is a template set whose world imports `input` and exports `generator`, both of the
 package `laze:generator` (`crates/laze-cli/src/generator.json`). It may also import `params`, an

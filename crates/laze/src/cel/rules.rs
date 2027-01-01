@@ -343,7 +343,7 @@ mod tests {
     #[test]
     fn meta_rules() {
         let l = meta::PACKAGE;
-        compile(l, &meta::BUNDLE[..l.linked().program.0.off as usize]).unwrap();
+        compile(l, &meta::BUNDLE[..l.linked().program.0.off() as usize]).unwrap();
     }
 
     #[test]
@@ -372,7 +372,7 @@ mod tests {
             mem.push(b'x');
             mem.resize(mem.len() + pad as usize, 0);
             let mut vs = Vec::new();
-            let r = r.check(&mut crate::view::Arena::new(), View { mem: &mem, off }, &mut |v| {
+            let r = r.check(&mut crate::view::Arena::new(), View::new(&mem, off), &mut |v| {
                 vs.push(v.to_string());
                 Ok(())
             }, Budget::Untrusted);
@@ -384,7 +384,7 @@ mod tests {
     }
 
     fn unprogrammed(l: Package<'static>) -> &'static [u8] {
-        &l.linked().schema.0.mem[..l.linked().program.0.off as usize]
+        &l.linked().file()[..l.linked().program.0.off() as usize]
     }
 
     #[test]
@@ -441,7 +441,7 @@ mod tests {
         let l = crate::schemas::leak_link(doc.as_bytes());
         let r = Rules::new(l.get("t").unwrap()).unwrap();
         let mut paths = Vec::new();
-        r.check(&mut crate::view::Arena::new(), View { mem: &[0; 25], off: 8 }, &mut |v| {
+        r.check(&mut crate::view::Arena::new(), View::new(&[0; 25], 8), &mut |v| {
             paths.push(v.path());
             Ok(())
         }, Budget::Untrusted)
@@ -456,7 +456,7 @@ mod tests {
         let r = Rules::new(l.get("c").unwrap()).unwrap();
         let mut mem = [0; 12];
         mem[8..].copy_from_slice(&0xD800u32.to_le_bytes());
-        let e = r.check(&mut crate::view::Arena::new(), View { mem: &mem, off: 8 }, &mut |_| panic!("a rule ran"), Budget::Untrusted).unwrap_err();
+        let e = r.check(&mut crate::view::Arena::new(), View::new(&mem, 8), &mut |_| panic!("a rule ran"), Budget::Untrusted).unwrap_err();
         assert_eq!(e.to_string(), "bad_char at offset 8");
     }
 

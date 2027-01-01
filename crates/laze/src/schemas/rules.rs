@@ -22,7 +22,7 @@ pub(super) fn check_declarations(doc: Schema<'_>) -> Result<(), Fault> {
 
 pub(super) fn check_rules(doc: Schema<'_>, nodes: &[Node], ends: &[u32], imports: &[Package<'_>]) -> Result<(), Fault> {
     for n in nodes {
-        let te = meta::Type(View { mem: doc.0.mem, off: n.expr });
+        let te = meta::Type(View::new(doc.0.mem().bytes(), n.expr));
         let entry = n.kind == NodeKind::Tuple && matches!(te.case(), TypeCase::Map(_));
         if entry || matches!(n.base, Some(Base::Import { .. })) {
             continue;

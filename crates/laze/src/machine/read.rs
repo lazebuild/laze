@@ -1,7 +1,7 @@
 use super::{kind, space, Bundles, Cell, Counters, Limit, Run, Slot, Stop, HEADER};
 use crate::formats::layout::{Node, NodeKind as Kind};
 use crate::formats::program::Load;
-use crate::view::{KeyKind, KeyRef, View};
+use crate::view::{KeyKind, KeyRef, Mem};
 use crate::node::LayoutNode;
 use core::cmp::Ordering;
 use core::convert::Infallible;
@@ -63,14 +63,14 @@ fn follow<'m, E>(
     loop {
         let ty = b.node(t);
         let some = match ty.kind() {
-            Kind::Option if View { mem, off }.u8(0) == 0 => return Ok(None),
+            Kind::Option if mem.at(off).u8(0) == 0 => return Ok(None),
             Kind::Option => true,
             Kind::Box => false,
             _ => return Ok(Some((ty, t, off))),
         };
         t = b.elem(t);
         each(some, b.node(t).size())?;
-        off = if some { off + ty.payload_offset() } else { View { mem, off }.u32(0) };
+        off = if some { off + ty.payload_offset() } else { mem.at(off).u32(0) };
     }
 }
 
@@ -118,7 +118,7 @@ pub(crate) fn scalar(b: &Bundles, t: u32, bits: u64) -> Option<Slot> {
     }
     Some(match ty.kind() {
         Kind::Enum => b.name(t, bits as u32),
-        _ => decode(&bits.to_le_bytes(), 0, load_of(ty.view()), t, 0),
+        _ => decode(Mem::new(&bits.to_le_bytes()), 0, load_of(ty.view()), t, 0),
     })
 }
 
@@ -142,8 +142,8 @@ pub(crate) fn store(ty: crate::Type<'_>, bits: u64, out: &mut crate::view::Arena
 }
 
 #[inline(never)]
-fn decode(mem: &[u8], m: u8, load: Load, t: u32, off: u32) -> Slot {
-    let at = View { mem, off };
+fn decode(mem: Mem<'_>, m: u8, load: Load, t: u32, off: u32) -> Slot {
+    let at = mem.at(off);
     let items = |kind| Slot { kind, mark: m << 1 | HEADER, a: at.u32(4), b: (t as u64) << 32 | off as u64, ..Slot::EMPTY };
     match load {
         Load::Bool => Slot::bool(at.u8(0) == 1),
@@ -174,7 +174,7 @@ fn decode(mem: &[u8], m: u8, load: Load, t: u32, off: u32) -> Slot {
 fn value_at(run: &Run, m: u8, ty: LayoutNode<'_>, t: u32, off: u32, bits: bool) -> Slot {
     let (b, mem) = (run.bundles, run.mem(m));
     match ty.kind() {
-        Kind::Enum | Kind::Char if bits => Slot::uint(View { mem, off }.uint(0, ty.size())),
+        Kind::Enum | Kind::Char if bits => Slot::uint(mem.at(off).uint(0, ty.size())),
         Kind::Enum => {
             let d = disc(ty, mem, off);
             assert!(d < ty.len(), "a validated enum");
@@ -190,15 +190,15 @@ fn value_at(run: &Run, m: u8, ty: LayoutNode<'_>, t: u32, off: u32, bits: bool) 
     }
 }
 
-pub(crate) fn disc(ty: LayoutNode<'_>, mem: &[u8], off: u32) -> u32 {
-    View { mem, off }.uint(0, ty.disc_size()) as u32
+pub(crate) fn disc(ty: LayoutNode<'_>, mem: Mem<'_>, off: u32) -> u32 {
+    mem.at(off).uint(0, ty.disc_size()) as u32
 }
 
-pub(crate) fn span(ty: LayoutNode<'_>, mem: &[u8], off: u32) -> (u32, u32) {
+pub(crate) fn span(ty: LayoutNode<'_>, mem: Mem<'_>, off: u32) -> (u32, u32) {
     if ty.len() > 0 {
         return (off, ty.len());
     }
-    let at = View { mem, off };
+    let at = mem.at(off);
     (at.u32(0), at.u32(4))
 }
 
@@ -215,9 +215,9 @@ pub(crate) fn text<'x>(run: &Run<'x>, text: &'x [u8], s: &Slot, buf: &'x mut [u8
 pub(crate) fn bytes<'x>(run: &Run<'x>, text: &'x [u8], s: Slot) -> &'x [u8] {
     let (off, len) = (s.b as u32 as usize, s.a as usize);
     let bytes = match s.b >> 32 {
-        sp if sp < space::MEMS => run.mem(sp as u8),
+        sp if sp < space::MEMS => return run.mem(sp as u8).region(off as u32, len as u32),
         space::TEXT => text,
-        sp if sp == run.bound.space => run.program.0.mem,
+        sp if sp == run.bound.space => run.program.0.mem().bytes(),
         sp => run.bundles.arena(sp),
     };
     &bytes[off..off + len]
@@ -265,7 +265,7 @@ pub(crate) fn elem(run: &Run, l: Slot, i: u32) -> (u32, u32) {
 pub(crate) fn start(run: &Run, l: Slot) -> u32 {
     match l.mark & HEADER {
         0 => l.b as u32,
-        _ => View { mem: run.mem(l.mem()), off: l.b as u32 }.u32(0),
+        _ => run.mem(l.mem()).at(l.b as u32).u32(0),
     }
 }
 

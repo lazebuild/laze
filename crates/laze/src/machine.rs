@@ -33,6 +33,7 @@ pub(crate) use read::load_of;
 pub(crate) use render::Out;
 
 use crate::link::Limit;
+use crate::view::Mem;
 use crate::{Limits, Spent};
 use crate::formats::program::Error;
 use core::ops::Range;
@@ -151,7 +152,7 @@ pub(crate) struct Words<'a>(&'a [[u8; 4]]);
 impl<'a> Words<'a> {
     pub fn new(words: crate::view::List<'a, u32>) -> Words<'a> {
         let ptr = words.0.u32(0) as usize;
-        Words(words.0.mem[ptr..][..4 * words.len() as usize].as_chunks().0)
+        Words(words.0.mem().bytes()[ptr..][..4 * words.len() as usize].as_chunks().0)
     }
 
     /// The code of `f` and all that follows it in the program. A program is trusted, so nothing
@@ -161,7 +162,7 @@ impl<'a> Words<'a> {
         let code = f.code();
         let ptr = code.0.u32(0) as usize;
         debug_assert!(ptr.is_multiple_of(4), "a list of u32 is aligned to 4");
-        Words(&code.0.mem.as_chunks().0[ptr / 4..])
+        Words(&code.0.mem().bytes().as_chunks().0[ptr / 4..])
     }
 
     #[cfg(test)]
@@ -249,8 +250,8 @@ pub(crate) struct Run<'a> {
     pub bundles: &'a Bundles<'a>,
     pub program: crate::formats::program::Program<'a>,
     pub bound: &'a Bound,
-    pub mem: &'a [u8],
-    pub args: &'a [&'a [u8]],
+    pub mem: Mem<'a>,
+    pub args: &'a [Mem<'a>],
     pub values: &'a [Slot],
     /// The bound program of each schema of `bundles`, for the code of a check to call. Empty for
     /// any other run.
@@ -267,7 +268,7 @@ impl<'a> Run<'a> {
 
 impl<'a> Run<'a> {
     #[inline(always)]
-    pub(crate) fn mem(&self, i: u8) -> &'a [u8] {
+    pub(crate) fn mem(&self, i: u8) -> Mem<'a> {
         match i {
             0 => self.mem,
             i => self.args[i as usize - 1],
@@ -441,12 +442,15 @@ impl Counters {
                 self.steps = s;
                 Ok(())
             }
-            _ => Err(Stop::Limit(Limit::Cost)),
+            _ => {
+                self.steps = self.limits.steps;
+                Err(Stop::Limit(Limit::Cost))
+            }
         }
     }
 
     pub(crate) fn read_bytes(&mut self, n: u64) -> Result<(), Stop> {
-        self.steps(n.div_ceil(64))
+        self.steps(n.div_ceil(8))
     }
 
     pub(crate) fn unlimited() -> Counters {
@@ -589,7 +593,7 @@ mod exec {
                         code = Words::code(funcs.get(func));
                         self.reset();
                         if !r.is(true) {
-                            self.counters.steps(check::path_bytes(run.bundles, self.memory.record_cells(CHECKS), run.mem))?;
+                            self.counters.read_bytes(check::path_bytes(run.bundles, self.memory.record_cells(CHECKS), run.mem))?;
                             self.paused = Paused { func, base, sp, pc, ..Paused::default() };
                             return Ok(Exit::Violation { rule: f.next, error: r.is_error() });
                         }
@@ -1122,7 +1126,7 @@ mod exec {
                                     1 => (a, top.off + ty.field(j).offset, check::INDEX | j, pc, None),
                                     2 if read::disc(ty, mem, top.off) != 1 => continue,
                                     2 => (a, top.off + ty.payload_offset(), check::SAME, pc, Some(1)),
-                                    _ => (a, crate::view::View { mem, off: top.off }.u32(0), check::SAME, pc, Some(0)),
+                                    _ => (a, mem.at(top.off).u32(0), check::SAME, pc, Some(0)),
                                 }
                             }
                             Opcode::CheckCase => {
@@ -1298,7 +1302,7 @@ mod exec {
                     }
                 }
                 Kind::Flags => {
-                    let bits = crate::view::View { mem: run.mem(m), off }.uint(0, node.size());
+                    let bits = run.mem(m).at(off).uint(0, node.size());
                     Step::Found(Slot::bool(bits & 1 << i != 0))
                 }
                 k => unreachable!("a field of a {k:?}"),
@@ -1595,7 +1599,7 @@ mod tests {
         b.lower(&h.types, &e, &[]).unwrap();
         let code = b.finish(None).unwrap();
         let bound = Bound::new(&h.bundles, program_of(&code), None, Vec::new());
-        let run = Run { bundles: &h.bundles, program: program_of(&code), bound: &bound, mem: &[], args: &[], values: &[], bounds: &[] };
+        let run = Run { bundles: &h.bundles, program: program_of(&code), bound: &bound, mem: Mem::new(&[]), args: &[], values: &[], bounds: &[] };
         let mut work = Arena::new();
         let mut m = Machine::new(&mut work);
         let limits = Limits { steps: u64::MAX, bytes: 1 << 24, output: 0, depth: 0 };
@@ -1628,7 +1632,7 @@ mod tests {
             Ok(())
         };
         let mut reports = |_: crate::view::View<'_>| -> Result<(), crate::link::Refused> { Ok(()) };
-        let value = Arg::Value(crate::view::View { mem: a.as_bytes(), off });
+        let value = Arg::Value(crate::view::View::new(a.as_bytes(), off));
         let mut args = [Arg::Text("a & b"), value, Arg::Sink(&mut count), Arg::Values(&mut reports)];
         export.func("main").unwrap().render(&mut work, &mut args, Budget::Untrusted).unwrap();
         let before = ALLOCS.with(|n| n.get());
@@ -1684,7 +1688,7 @@ mod tests {
         let items: Vec<String> = (0..100).map(|i| alloc::format!("\"{i:03}\"")).collect();
         let mut a = Arena::new();
         let off = crate::json::decode(strs, alloc::format!("[{}]", items.join(",")).as_bytes(), &mut a).unwrap();
-        let value = Arg::Value(crate::view::View { mem: a.as_bytes(), off });
+        let value = Arg::Value(crate::view::View::new(a.as_bytes(), off));
         let out = crate::common::sets::render(&export, "main", &[crate::common::sets::copy(&value)], Budget::Untrusted).unwrap().0;
         assert!(out.starts_with("000100<td>000</td><td>001</td>"), "{out}");
         let mut work = Arena::new();

@@ -80,7 +80,7 @@ fn out_dir() {
     let out = run(&d, &["gen", "-t", "set", "-D", "pkg=p", "-o", "gen", "schema.json"]);
     assert_eq!((out.status.code(), text(&out.stdout), text(&out.stderr)), (Some(0), "", ""));
     assert_eq!(fs::read_to_string(d.join("gen/case.txt")).unwrap(), "p a 71");
-    assert!(fs::read(d.join("gen/case.laze")).unwrap() == common::loader::link(SCHEMA.as_bytes()).linked().schema.0.mem);
+    assert!(fs::read(d.join("gen/case.laze")).unwrap() == common::loader::link(SCHEMA.as_bytes()).linked().file());
     assert_eq!(names(&d), ["gen", "schema.json", "set"]);
     assert_eq!(names(&d.join("gen")), ["case.laze", "case.txt"]);
 }
@@ -356,7 +356,7 @@ fn compile() {
         let export = instance.export("pages").unwrap();
         let mut page = Vec::new();
         let mut reports = |_: View<'_>| -> Result<(), Refused> { Ok(()) };
-        let mut args = [Arg::Value(View { mem: mem.as_bytes(), off }), Arg::Sink(&mut page), Arg::Values(&mut reports)];
+        let mut args = [Arg::Value(View::new(mem.as_bytes(), off)), Arg::Sink(&mut page), Arg::Values(&mut reports)];
         export.func("page").unwrap().render(&mut laze::view::Arena::new(), &mut args, Budget::Untrusted).unwrap();
         String::from_utf8(page).unwrap()
     };

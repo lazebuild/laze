@@ -2,9 +2,9 @@
 
 The `$rules` of a schema compile to a program, and so does a template set. This document specifies
 the program, the machine that runs it, what each instruction does and costs, and how expressions
-lower to instructions. Every implementation runs the same program with the same results, violations,
-steps and bytes (`rules.md` Cost). A runtime needs the program and the layouts that it reads, not a
-CEL compiler.
+lower to instructions. Every implementation runs the same program with the same results, violations
+and steps (Cost). A runtime needs the program and the layouts that it reads, not a CEL
+compiler.
 
 ## Program
 
@@ -21,7 +21,7 @@ The program of a template set has the same form with no `nodes`, and names the s
 
 The `$doc` of each type and field in `program.json` says what it holds. These rules also apply:
 
-- `version` is 1. It changes when a result, a step or a byte could.
+- `version` is 1. It changes when a result or a step could.
 - A runtime finds each schema of `links` among the bundles loaded with this one, and fails the load
   if one is missing.
 - A node's `names` is the index of the first of its names. The names are in layout order: record
@@ -128,19 +128,18 @@ item once, when the loop starts.
 
 ### Built values
 
-A run builds strings in scratch bytes, and lists and maps in scratch slots. A list or map is a
-block: a header slot, then the elements of a list or the entries of a map. The header's `a` is the
-count in use, and its `b` is the capacity. An entry is a key slot and a value slot.
+A run builds in its scratch, which is the free bytes of its arena (Cost): strings in bytes, and
+lists and maps in slots. So every built length fits a `u32`. A list or map is a block: a header
+slot, then the elements of a list or the entries of a map. The header's `a` is the count in use, and
+its `b` is the capacity. An entry is a key slot and a value slot.
 
 An append to a list is made in place if the list's length is the count in use of its block, and
 either the block has room or it is the last block. The last block grows to twice its capacity, at
 least 4. Otherwise the list is copied to a new block, whose capacity is twice the new length and at
 least 4. The copy is not counted.
 
-The bytes counted bound the memory that a run takes. A slot is 16 bytes for 8 counted, an entry is
-32 for 16, and doubling wastes at most the final size. So a run takes at most about 6 bytes per byte
-counted, plus the headers. A runtime may grow its scratch as needed up to that bound. The bytes
-limit is at most 2^28, so every built length fits a `u32`.
+A built string of 2^28 bytes or more stops the run with `too_large`, because no string is that long
+(`layout.md` Arena).
 
 ### Key order
 
@@ -207,12 +206,12 @@ reports `eval_error` instead (`rules.md` Checking).
 
 ## Cost
 
-A run counts steps and bytes (`rules.md` Cost) by these charges:
+A run counts its work in steps, by these charges:
 
 - **R1**: each executed instruction costs 1 step, charged first. The instructions of a check's own
   code (Checks) cost none.
-- **R2**: an instruction that inspects or builds string bytes costs 1 step per 64 bytes of its
-  string operands, rounded up, before the work. Then it costs 1 step per 64 bytes of the string it
+- **R2**: an instruction that inspects or builds string bytes costs 1 step per 8 bytes of its
+  string operands, rounded up, before the work. Then it costs 1 step per 8 bytes of the string it
   builds, rounded up, once the length is known and before the string is written. Loads, stores,
   constants, optional wraps, a push of a string onto a list, and a select of an object of the
   select's type inspect no bytes. A select of an object by name, and of a map by a string, pay R2
@@ -221,37 +220,26 @@ A run counts steps and bytes (`rules.md` Cost) by these charges:
 - **R3**: an instruction that visits the elements, entries or field pairs of a value costs 1 step
   for each, at the visit. It costs 1 step for each element, entry or part that it builds at once.
   These instructions are equality of lists, maps and objects, `in` of a list, list `+`, `split`,
-  `join`, `mapSeal` and the walks of host calls.
+  `join`, `mapSeal`, and a host call that builds an argument (Host calls).
 - **Reads**: a read from memory costs 1 step per box and option that it follows (Reading from
   memory), at the point where the instruction reads. An instruction that visits elements reads each
-  one after the visit's step, and so do a JSON hole and the walk of a host call's arguments. List
-  `+` reads its elements once its steps and bytes are paid. `join` reads each element once, after
-  the steps for all of them.
+  one after the visit's step, and so do a JSON hole and a host call that builds an argument. List
+  `+` reads its elements once its steps are paid. `join` reads each element once, after the steps
+  for all of them.
 - **matches** costs (n + 1) x p steps after R1 for a subject of n bytes and a regex of p
   instructions, in place of R2 (Regular expressions).
-- **Bytes**: a built string costs 8 plus its bytes. A built list costs 8, and 8 for each element
-  written to it. A built map costs 8, and 16 for each entry. `mapNew` charges the 16 for each
-  position that it sets aside, and `mapPut` and `mapPutOpt` for each entry that they add. Constants,
-  values read from memory, optionals and objects cost 0. Bytes are charged before they are written,
-  and are never given back.
 
 An instruction pays R1, then the charge for its operands, then the charges of its work in order,
-then the charge for its result, then the bytes. A charge that would take the steps past their limit
-is not paid, and the run stops with `cost_limit`. A charge that would take the bytes past their
-limit is not paid, and the run stops with `memory_limit`. A stop ends the run. No instruction sees
-it, and no operator absorbs it. A strict instruction with an error operand pays R1 only, and its
-result is the first error.
+then the charge for its result. It takes each charge from the `steps` of the run's arena
+(`interface.md` Arenas). A charge of more steps than are left takes them all, and the run stops with
+`cost_limit`. A stop ends the run. No instruction sees it, and no operator absorbs it. A strict
+instruction with an error operand pays R1 only, and its result is the first error.
 
-The working memory of a run is the free space of a work arena that its caller supplies. The run
-leaves the values in the arena as they were. It grows the free space as needed, up to the arena's
-max. If it needs more, it stops with `too_large`, the arena's own error. This stop says nothing
-about the program or its values: the same run in an arena with a larger max gives the result that
-every runtime gives. The caller runs again with a larger max, or reports the error as its own
-failure.
+A run works at the end of its arena. If the free bytes are too few, it stops with `too_large`. Where
+it stops depends on the runtime, so the error names no place.
 
-To pick a max, add these. Validation of a value needs at most 2 bits per byte that the value spans.
-A run needs about 16 bytes for each slot of its program's stack, and about 6 bytes for each byte of
-its bytes limit (Built values).
+How many bytes a run needs is up to the runtime. As a guide, it needs 16 bytes for each slot of its
+program's stack and what it builds.
 
 ## Instructions
 
@@ -348,16 +336,16 @@ The result of `hasSel` depends on its operand:
 
 All operators are strict, and their operand a is the hint.
 
-| Op | Stack | Does | Cost beyond R1 | Bytes |
-| --- | --- | --- | --- | --- |
-| `eq` | `[x y] -> [b]` | `true`, `false` or `compareDepth` (Equality) | R3 1 per pair of elements, entries or fields visited. R2 over two strings compared, and over each string key of the first of two maps. | 0 |
-| `ne` | `[x y] -> [b]` | not `eq`'s `true` | as `eq` | 0 |
-| `lt`, `le`, `gt`, `ge` | `[x y] -> [b]` | `bool` with `bool`, numbers across kinds, strings by bytes. `false` if either is a NaN. | strings: R2 over both | 0 |
-| `add` | `[x y] -> [r]` | `int` and `uint` checked, `double`, string concatenation, list concatenation, where an empty side gives the other and builds nothing. | strings: R2 over both, then R2 over the result. Lists: R3 1 per element copied. | strings: 8 + the length. Lists: 8 + 8 per element, 0 if a side is empty. |
-| `sub`, `mul`, `div`, `mod` | `[x y] -> [r]` | Checked `int` and `uint`, `double`. A zero divisor is `divisionByZero` or `modulusByZero`. The least `int` divided by -1 overflows, as does its remainder. `mod` takes no `double`. | | 0 |
-| `neg` | `[x] -> [r]` | checked `int`, `double` | | 0 |
-| `not` | `[x] -> [r]` | `bool` | | 0 |
-| `in` | `[x c] -> [b]` | A list: whether `eq` of x and an element is `true`, in order. A map: whether it has the key x. | lists: R3 1 per element visited, and each `eq`'s cost. Maps: R2 over a string x. | 0 |
+| Op | Stack | Does | Cost beyond R1 |
+| --- | --- | --- | --- |
+| `eq` | `[x y] -> [b]` | `true`, `false` or `compareDepth` (Equality) | R3 1 per pair of elements, entries or fields visited. R2 over two strings compared, and over each string key of the first of two maps. |
+| `ne` | `[x y] -> [b]` | not `eq`'s `true` | as `eq` |
+| `lt`, `le`, `gt`, `ge` | `[x y] -> [b]` | `bool` with `bool`, numbers across kinds, strings by bytes. `false` if either is a NaN. | strings: R2 over both |
+| `add` | `[x y] -> [r]` | `int` and `uint` checked, `double`, string concatenation, list concatenation, where an empty side gives the other and builds nothing. | strings: R2 over both, then R2 over the result. Lists: R3 1 per element copied. |
+| `sub`, `mul`, `div`, `mod` | `[x y] -> [r]` | Checked `int` and `uint`, `double`. A zero divisor is `divisionByZero` or `modulusByZero`. The least `int` divided by -1 overflows, as does its remainder. `mod` takes no `double`. | |
+| `neg` | `[x] -> [r]` | checked `int`, `double` | |
+| `not` | `[x] -> [r]` | `bool` | |
+| `in` | `[x c] -> [b]` | A list: whether `eq` of x and an element is `true`, in order. A map: whether it has the key x. | lists: R3 1 per element visited, and each `eq`'s cost. Maps: R2 over a string x. |
 
 ### Iteration
 
@@ -374,20 +362,20 @@ store what it likes in those locals.
 | `iterLists` | 3 | a = r (bits 0 to 22) and ne (bit 23), w = Lg, w2 = Le | `[x y] -> []` | Two lists of different lengths: replaced by `false`, or `true` with ne, and jumps to Le. Two lists: x at r, 0 at r + 1, y at r + 3. Else jumps to Lg, both kept. |
 | `allJoin` | 2 | a = r, w = L | `[p] -> []` | The accumulator becomes `andJoin` of it and p. Jumps to L unless the accumulator is `false`. |
 | `existsJoin` | 2 | a = r, w = L | `[p] -> []` | The accumulator becomes `orJoin` of it and p. Jumps to L unless the accumulator is `true`. |
-| `pushAcc` | 2 | a = r, w = L | `[e] -> []` | An error accumulator stays. An error e becomes the accumulator. Else e is pushed onto the accumulator, 8 bytes. Jumps to L. |
+| `pushAcc` | 2 | a = r, w = L | `[e] -> []` | An error accumulator stays. An error e becomes the accumulator. Else e is pushed onto the accumulator. Jumps to L. |
 
 ### Building
 
-| Op | Words | Operands | Stack | Does | Bytes |
-| --- | --- | --- | --- | --- | --- |
-| `listNew` | 1 | | `[] -> [l]` | an empty built list | 8 |
-| `listPush` | 1 | | `[l e] -> [l]` | An error l stays, an error e becomes the result. Else pushes e. | 8 when pushed |
-| `listPushOpt` | 1 | | `[l e] -> [l]` | `[?e]`: as `listPush`, but a `none` with `somes` 0 pushes nothing, and an optional is pushed less one `somes` | 8 when pushed |
-| `mapNew` | 1 | a = n | `[] -> [m]` | a built map with n positions, all unset | 8 + 16n |
-| `mapPut` | 1 | | `[m k v] -> [m]` | The first error of m, k and v. Else adds the entry. | 16 when added |
-| `mapPutOpt` | 1 | | `[m k v] -> [m]` | `?k: v`: as `mapPut`, but a `none` v with `somes` 0 adds a removal of k, and an optional v adds its value less one `somes` | 16 when added |
-| `mapPutAt` | 2 | a = position, w = constant | `[m v] -> [m]` | An error m stays, an error v becomes the result. Else sets the position to the key `consts[w]` and v. A later set of the position replaces it. | 0 |
-| `mapSeal` | 1 | | `[m] -> [m]` | An error stays. Else sorts the added entries by key, stably, keeps the last entry of each key, then drops removals. Costs R3 1 per entry and R2 over the bytes of all string keys. | 0 |
+| Op | Words | Operands | Stack | Does |
+| --- | --- | --- | --- | --- |
+| `listNew` | 1 | | `[] -> [l]` | an empty built list |
+| `listPush` | 1 | | `[l e] -> [l]` | An error l stays, an error e becomes the result. Else pushes e. |
+| `listPushOpt` | 1 | | `[l e] -> [l]` | `[?e]`: as `listPush`, but a `none` with `somes` 0 pushes nothing, and an optional is pushed less one `somes` |
+| `mapNew` | 1 | a = n | `[] -> [m]` | a built map with n positions, all unset |
+| `mapPut` | 1 | | `[m k v] -> [m]` | The first error of m, k and v. Else adds the entry. |
+| `mapPutOpt` | 1 | | `[m k v] -> [m]` | `?k: v`: as `mapPut`, but a `none` v with `somes` 0 adds a removal of k, and an optional v adds its value less one `somes` |
+| `mapPutAt` | 2 | a = position, w = constant | `[m v] -> [m]` | An error m stays, an error v becomes the result. Else sets the position to the key `consts[w]` and v. A later set of the position replaces it. |
+| `mapSeal` | 1 | | `[m] -> [m]` | An error stays. Else sorts the added entries by key, stably, keeps the last entry of each key, then drops removals. Costs R3 1 per entry and R2 over the bytes of all string keys. |
 
 ### Calls
 
@@ -396,7 +384,7 @@ store what it likes in those locals.
 | `call` | 1 | a = builtin (bits 0 to 7) and source (bits 8 to 11) | the builtin's arguments `-> [r]` | Strict, Builtins. A source above 0 is the kind a conversion is from, numbered as a hint is, and a runtime that reads it stops with an assertion failure at an operand of another kind, as for a hint. |
 | `matches` | 1 | a = regex (bits 0 to 22) and param (bit 23) | `[s] -> [b]` | An error stays. A string is matched (Regular expressions) by the regex a, or with param by the regex whose index is the `uint` in local a. |
 | `callHost` | 2 | a = function (bits 0 to 22) and stream (bit 23), w = source offset, or in a template the call's position | the arguments `-> [r]` | an embedder's host function (Host calls). Stream is set only in a template (Templates). |
-| `callDefine` | 2 | a = the define's func (bits 0 to 22) and stream (bit 23), w = the call's position | the arguments `-> [r]` | a template's define, run on the same machine above the caller's operands and spending from the same counts (Templates) |
+| `callDefine` | 2 | a = the define's func (bits 0 to 22) and stream (bit 23), w = the call's position | the arguments `-> [r]` | a template's define, run on the same machine above the caller's operands (Templates) |
 
 ### Checks
 
@@ -405,7 +393,7 @@ is the value of the innermost frame.
 
 | Op | Words | Operands | Stack | Does |
 | --- | --- | --- | --- | --- |
-| `rule` | 1 | a = rule | `[] -> []` | Runs `rules[a]` on the current value. If local 0 does not hold the value yet, reads it there from memory (Reading from memory), which pays as any read does. Then runs the rule's func on the same machine above the caller's operands, with the value and the constants of the rule's `args` as its params, and a frame of its own. When its `ret` gives r, the values built since the rule began are dropped, and the bytes count starts again at 0. If r is not `true`, the check reports a violation of the rule, of an evaluation error if r is an error, after charging its path. |
+| `rule` | 1 | a = rule | `[] -> []` | Runs `rules[a]` on the current value. If local 0 does not hold the value yet, reads it there from memory (Reading from memory), which pays as any read does. Then runs the rule's func on the same machine above the caller's operands, with the value and the constants of the rule's `args` as its params, and a frame of its own. When its `ret` gives r, the values built since the rule began are dropped. If r is not `true`, the check reports a violation of the rule, of an evaluation error if r is an error, after charging its path. |
 | `check` | 2 | a = check, w = place | `[] -> []` | Runs the check `checks[a]` on a value inside the current value, with a new frame, then goes on. Bits 0 to 1 of w give the value, and bits 2 to 31 an index j: 0 is field j of a record, 1 is item j of a tuple, 2 is an option's payload, and 3 is a box's target. An option that is not set runs nothing. A payload or target takes the current frame in place of a new one: the frame takes its node and offset, and the check's `checkEnd` goes on in the frame's caller. So `check` of one is the last before `checkEnd`. |
 | `checkCase` | 1 + n | a = n (bits 0 to 22) and flat (bit 23), then a word for each case | `[] -> []` | The current value is a variant or result. If its case i is below n and word i is above 0, runs the check `checks[w - 1]` on the case's payload, as `check` does for a field. Else runs nothing. |
 | `each` | 2 | a = check, w = step | `[] -> []` | The current value is a list or map. At the end of its elements or entries, goes on. Else runs the check `checks[a]` on the next one, with a new frame, then runs `each` again. The step w is 0 for an index, 1 for a key and 2 for none. A map's entry is checked as the record of its key and value. |
@@ -417,26 +405,26 @@ Each builtin is strict: an error argument is the result, for R1 only. The length
 UTF-8 bytes. An index argument or result counts code points, as in cel-go's `ext.Strings`. "R2 in"
 is R2 over all the string arguments, and "R2 out" is R2 over the string built.
 
-| Builtin | Arguments | Does | Cost beyond R1 | Bytes |
-| --- | --- | --- | --- | --- |
-| `size` | 1 | A string's code points, a list's or map's count. | a string: R2 in | 0 |
-| `contains`, `startsWith`, `endsWith` | 2 | a search that is linear in the worst case | R2 in | 0 |
-| `toInt`, `toUint`, `toDouble`, `toBool` | 1 | cel-go's conversions. Strings convert as `rules.md` Numbers says, else `conversion`. Out of range is `intOverflow` or `uintOverflow`. A value of the kind is itself. | from a string: R2 in | 0 |
-| `toString` | 1 | An `int` or `uint` in decimal, a `double` as cel-go formats it, `true` or `false`. A string is itself. | when built: R2 out | when built: 8 + the length |
-| `optOf` | 1 | adds one `somes` | | 0 |
-| `optOfNonZero` | 1 | `none` for `false`, 0, an empty string, list or map. Else adds one `somes`. | | 0 |
-| `hasValue` | 1 | Whether an optional has `somes`. | | 0 |
-| `value` | 1 | An optional less one `somes`. `none` is `noneDereference`. | | 0 |
-| `charAt` | 2 | `indexOutOfRange` | R2 in, R2 out | 8 + the length |
-| `indexOf`, `lastIndexOf` | 2 | a linear search, then a count of code points | R2 in | 0 |
-| `indexOfFrom`, `lastIndexOfFrom` | 3 | the same from a code point, with the error `indexOutOfRange` | R2 in | 0 |
-| `lowerAscii`, `upperAscii` | 1 | | R2 in, R2 out | 8 + the length |
-| `trim` | 1 | removes Unicode `White_Space` from both ends | R2 in, R2 out | 8 + the length |
-| `replace`, `replaceN` | 3, 4 | the matches are counted first, so the length is known before R2 out | R2 in, R2 out | 8 + the length |
-| `split`, `splitN` | 2, 3 | the parts are counted first | R2 in, then R3 1 per part, and R2 over all the parts' bytes | 8 + 16 per part + the parts' bytes |
-| `substring`, `substringRange` | 2, 3 | `substringRange`, `indexOutOfRange` | R2 in, R2 out | 8 + the length |
-| `join`, `joinSep` | 1, 2 | A list of strings. | R3 1 per element, R2 over the elements' and separators' bytes, R2 out | 8 + the length |
-| `quote` | 1 | `strings.quote` | R2 in, R2 out | 8 + the length |
+| Builtin | Arguments | Does | Cost beyond R1 |
+| --- | --- | --- | --- |
+| `size` | 1 | A string's code points, a list's or map's count. | a string: R2 in |
+| `contains`, `startsWith`, `endsWith` | 2 | a search that is linear in the worst case | R2 in |
+| `toInt`, `toUint`, `toDouble`, `toBool` | 1 | cel-go's conversions. Strings convert as `rules.md` Numbers says, else `conversion`. Out of range is `intOverflow` or `uintOverflow`. A value of the kind is itself. | from a string: R2 in |
+| `toString` | 1 | An `int` or `uint` in decimal, a `double` as cel-go formats it, `true` or `false`. A string is itself. | when built: R2 out |
+| `optOf` | 1 | adds one `somes` | |
+| `optOfNonZero` | 1 | `none` for `false`, 0, an empty string, list or map. Else adds one `somes`. | |
+| `hasValue` | 1 | Whether an optional has `somes`. | |
+| `value` | 1 | An optional less one `somes`. `none` is `noneDereference`. | |
+| `charAt` | 2 | `indexOutOfRange` | R2 in, R2 out |
+| `indexOf`, `lastIndexOf` | 2 | a linear search, then a count of code points | R2 in |
+| `indexOfFrom`, `lastIndexOfFrom` | 3 | the same from a code point, with the error `indexOutOfRange` | R2 in |
+| `lowerAscii`, `upperAscii` | 1 | | R2 in, R2 out |
+| `trim` | 1 | removes Unicode `White_Space` from both ends | R2 in, R2 out |
+| `replace`, `replaceN` | 3, 4 | the matches are counted first, so the length is known before R2 out | R2 in, R2 out |
+| `split`, `splitN` | 2, 3 | the parts are counted first | R2 in, then R3 1 per part, and R2 over all the parts' bytes |
+| `substring`, `substringRange` | 2, 3 | `substringRange`, `indexOutOfRange` | R2 in, R2 out |
+| `join`, `joinSep` | 1, 2 | A list of strings. | R3 1 per element, R2 over the elements' and separators' bytes, R2 out |
+| `quote` | 1 | `strings.quote` | R2 in, R2 out |
 
 `contains`, `startsWith`, `endsWith`, `indexOf`, `lastIndexOf`, `replace` and `split` use a search
 that is linear in the bytes of their operands in the worst case, such as Two-Way or KMP.
@@ -446,46 +434,51 @@ that is linear in the bytes of their operands in the worst case, such as Two-Way
 `callHost` calls a function that the embedder declares, such as a template's host functions. A rule
 calls none.
 
-The **span** of a value in memory is the bytes from the start of its lowest region of a byte or more
-to the end of its highest. It bounds the work to validate the value or to copy it.
-
 1. The arguments are on the stack, evaluated left to right. An error argument is the result, and the
    host is not called.
 2. The checker made sure that each argument is assignable to the type of its param (`rules.md`
    Types), so the call does not check types. A list or map in memory has the type that its schema
    gives it, however many boxes its elements are in and whether or not it is empty.
-3. A walk of the arguments, in order, charges for them. It visits each value before the values in
-   it, elements in order and a key before its value. A value costs 1 step, then R2 over a string, or
-   over the span of an object.
+3. Each argument, in order, pays 1 step. These pass in place, for no more than that:
 
-   A list or map in memory passes as it is if its elements are of the type of the param's elements.
-   After its 1 step it pays R2 over the span of its elements and the regions they lead to, and the
-   walk does not enter it. The walk enters every other list and map, in memory or built, because
-   each of its elements is converted.
+   - a scalar, a string or an object
+   - a list or map in memory whose elements are of the type of the param's elements, and as many as
+     the param has if its length is fixed
 
-   The walk takes a frame for each list, map or optional that it is inside, at most 512. If a charge
-   can't be paid, the run stops with `cost_limit` and the host is not called.
-4. The host is called. A host error stops the run with `host_error` at the call's source offset. In
-   a render the code is that of the failed call (`template.md` Errors), here and in step 5. The run
-   spends nothing for any part of a result that the host gave before the error.
-5. The result is one value of the declared type: a scalar, a string, or an object, list or map in
-   memory, and any of them in an optional. It pays 1 step and 8 bytes, and the same again for each
-   optional that it is in. Then its type is checked. Then a string pays R2 and its bytes.
+   Any other value is built in the arena as a value of the param's type (Building an argument). So is
+   every value for a param that is an option, and a list or map for one that is a box.
+4. The call checks the arguments and pays for that (`interface.md` Steps). Then the host runs.
+5. The call checks the result: one value of the declared type, which is a scalar, a string, or an
+   object, list or map in memory, and any of them in an optional. A call that fails, also for its
+   result, stops the run with `host_error` at its source offset. In a render the code is that of the
+   failed call (`template.md` Errors). If too few steps were left, the run stops with `cost_limit`.
+6. The result pays 1 step, and 1 more for each optional that it is in. An option in memory that is
+   set is an optional, and pays as one. A box is not a value of its own, and pays nothing. A string in
+   memory is never of a trusted type, so no list or map in memory is of a type that holds one, such as
+   `list<html>`.
 
-   An object, list or map in memory is a schema value. The host gives it as the value of a schema
-   type at an offset in the memory that the run reads, as liblaze's `LAZE_VALUE` does. It is
-   validated once, there (`layout.md` Validation), with the elements of a list or map one level
-   deeper than it. It pays R2 once over its span, which includes its inline part and the boxes and
-   options that it is read through. Then it pays bytes once, for its inline part and regions: an
-   object's own bytes, the elements of a list or map, and the regions they lead to. Its elements pay
-   no step or 8 bytes of their own. An option in memory that is set is an optional, and pays as one.
-   A box is not a value of its own, and pays nothing.
+If a charge can't be paid, the run stops with `cost_limit`, and the host is not called if it has not
+run yet.
 
-   A value that is of the wrong type or is not valid stops the run with `host_error`. A charge that
-   can't be paid stops it with `cost_limit` or `memory_limit`. A string in memory is never of a
-   trusted type, so no list or map in memory is of a type that holds one, such as `list<html>`.
+A func that renders has a result if the call does not stream it: the text that it writes to its sink
+(`template.md` Calls). The arena holds that text, which pays 1 step and then R2.
 
 The arguments of a render are checked and bound as `template.md` Cost states.
+
+### Building an argument
+
+A walk writes the value into the arena, each value before the values in it, elements in order and a
+key before its value:
+
+- Each region pays 1 step per 8 bytes, rounded up, before it is added. The first is the inline part
+  of the argument. The others are the bytes of a string, the elements of a list, the entries of a map
+  and the target of a box.
+- Each element, key and value of a map pays 1 step when the walk comes to it. Then it is read (Reading
+  from memory).
+- An object pays for one copy, its inline part included. So does a list or map in memory whose
+  elements are of the type that is needed. The walk does not enter these.
+
+The walk takes a frame for each list, map or optional that it is inside, at most 512.
 
 ## Templates
 
@@ -522,22 +515,18 @@ The limit on the sources (`template.md` Limits) keeps every position in a `u32`.
 ### Rendering a set
 
 A render reads values in several memories: the values of the instance, each argument that is text,
-bytes or a value in memory, and the render's results. A list, map or object is read in its memory
-and never copied. The one exception is a host function's result in memory. It is validated where the
-host wrote it. Then the bytes of the host's arena are moved to the end of the results, and each
-pointer in them is moved as far. The results only grow during a render, and start empty at the next.
+bytes or a value in memory, and its own arena. A list, map or object is read in its memory and never
+copied. A host function adds its result to the arena of the render, which reads it there.
 
-What a render holds at once is at most the max of the work arena. That includes its own memory, its
-results, and for the call that it is making, the arguments written for the call and the arena that
-the callee writes in. If the callee is a set, it renders in what its caller leaves of the max, so
-the renders of a chain of sets share one max. A render that needs more stops with `too_large`. A
-render pauses at each host call until its result is in place, so the results are never written while
-they are read.
+The arena holds all that a render takes: its state, what it builds, the arguments written for a
+call, and what the functions that it calls add. A render leaves nothing there. It truncates what the
+functions added, at the latest when it ends, so a loop of host calls that return values may need
+room for all of them.
 
 The program of a set is loaded with every schema of the set, in any order. `links` names only the
 schemas whose types the program reads, but the values of a render may be of any schema of the set. A
-value in memory of any other schema is refused as it is copied in (`template.md` Errors). A scalar
-or string that the caller has read out of memory is a plain value, of no schema.
+value in memory of any other schema is refused (`template.md` Errors). A scalar or string that the
+caller has read out of memory is a plain value, of no schema.
 
 A render binds its arguments as `template.md` Cost states, then runs the func of the export with
 them as the func's first locals. The render keeps an output stack: the pending bytes of the output,
@@ -555,27 +544,27 @@ the escaper `verbatim` follows it.
 | 58 | `value` | 1 | a = value | `[] -> [v]` | the instance's value a | |
 | 59 | `forInit` | 1 | a = r | `[l] -> []` | A list: stores it at r and 0 at r + 1. An error stops the render with it. | |
 | 60 | `forNext` | 2 | a = r (bits 0 to 22) and index (bit 23), w = L | | While the position at r + 1 is under the list's length: stores the element at r + 2, and with index the position as an `int` at r + 3, then moves on and jumps to L. Else goes on. | |
-| 61 | `end` | 1 | | | Ends the func. A define called with stream gives the empty string, since its output was written as it rendered. Any other define that an expression called gives its output as a string, its result. The caller goes on. The export that the render started at ends the render, writing the rest of its output. | 8 bytes for a result |
+| 61 | `end` | 1 | | | Ends the func. A define called with stream gives the empty string, since its output was written as it rendered. Any other define that an expression called gives its output as a string, its result. The caller goes on. The export that the render started at ends the render, writing the rest of its output. | |
 
 The escapers of `program.json#escaper` are those of `template.md` Escapers: 0 `text` writes Escaped,
 1 `verbatim` the bytes as they are, 2 `url` the scheme filter then Normalised, 3 `normalise`
 Normalised, 4 `component` Component, 5 `resourceComponent` Resource component, 6 `json` JSON. When
 `url` or `resourceComponent` replaces a value, it puts a report to the render's sink of reports
-(`template.md` Reports). A report costs nothing, because a runtime builds the report of each hole
-once, at load.
+(`template.md` Reports).
 
-Every write pays for its L bytes before it writes them. While the output of a call is held as a
-value, the L bytes are charged to bytes, which may stop the render with `memory_limit`. Anywhere
-else, a write that would take the output past its limit stops the render with
-`the output is larger than N bytes`. A string, or the text of a number, is one write.
+A string, or the text of a number, is one write. While the output of a call is held as a value, it
+is in the arena, and a write without room there stops the render with `too_large`. How much of the
+free bytes that output may take is up to the implementation.
 
 A JSON hole walks its value, each value before the values in it, inside at most 498 lists and maps
 (`template.md` Limits). At each value, the hole does these in order:
 
 1. Pays 1 step.
 2. Stops with the value's own error, if it has one.
-3. Pays R2 over a string, or over an object's inline part and regions.
-4. Writes the value, after `template.md` JSON scripts and its five escapes, as one write.
+3. Pays R2 over a string. An object pays what an encode of it takes (`interface.md` Steps), for the
+   text with its five escapes.
+4. Writes the value, after `template.md` JSON scripts and its five escapes. A schema object is one
+   write for each piece that the codec gives, and any other value is one write.
 
 A value's own errors are:
 
@@ -587,19 +576,17 @@ A list or map is written as its opening bracket, then each item, a map's key bef
 its closing bracket. The commas and colons between the items are writes of their own. A string key
 pays R2 over it.
 
-The JSON codec writes an object as one value, in two runs. The first run measures the text of the
-object without holding it, and gives the codec's error or the length L of the text. To find a
-repeated key, it sorts the offsets of an entries list whose keys are out of order, 4 bytes each, in
-scratch that is not charged. The second run writes the text straight to the output, once the object
-has paid R2 and L is within the limit. So a codec error comes before the object pays R2, and a
-runtime never holds the text of an object that the limit refuses.
+The JSON codec writes an object as one value, in two runs. The first run finds the codec's error, if
+there is one, and the steps that the object pays, and writes nothing. The second run writes the text
+straight to the output, once the object has paid. The object pays for one run, and one with an error
+pays for none. So no part of an object that has an error, or that can't pay, is written. If the arena
+has room for the text, a render may run the codec once instead, hold the text there, and write it
+once the object has paid.
 
 `callDefine` with a = the define's func and w = the call's position:
 
 1. An error argument is the result, and the define does not run.
-2. If as many define calls are open as the depth limit, with the export counted as 1, the render
-   stops with `define calls nest more than N deep`.
-3. The define's func runs with the arguments as its first locals. With stream, it writes where its
+2. The define's func runs with the arguments as its first locals. With stream, it writes where its
    caller writes. Else its output is held above its caller's, and at its `end` that output is the
    result.
 
@@ -608,10 +595,9 @@ checks none.
 
 `callHost` of a function that renders (`template.md` Host functions) passes the sinks after the
 arguments. If stream is set and no call's output is held, the pending output is written to the
-render's sink. Then the function writes to that sink, within what is left of the output limit, and
-the call gives the empty string. Otherwise the function writes into a call arena, and its bytes are
-charged to bytes. What it wrote must be UTF-8. The call gives it as a string, or as `html` in HTML
-mode. In HTML mode the function puts its reports to the render's sink of reports.
+render's sink. Then the function writes to that sink, and the call gives the empty string. Otherwise
+the function writes a text of the arena (`interface.md` Texts), which the call gives as a string, or
+as `html` in HTML mode. Its reports go to the render's sink of reports.
 
 ## Checks
 
@@ -631,14 +617,12 @@ code calls, the node that the check is of.
 
 A check:
 
-1. Validates the value (`layout.md` Validation), which gives `n`, the byte length of its regions. If
-   the value is not valid, the check fails with that error and runs no rule.
-2. Sets the limits: those of the caller, or else 2^20 + 2^6 x n steps for the whole check, and
-   2^20 + 2^4 x n bytes per rule, at most 2^28 (`rules.md` Cost).
-3. Finds the check of the type's node, or of the first node of its base chain that has one. The base
+1. Validates the value (`layout.md` Validation). If the value is not valid, the check fails with
+   that error and runs no rule.
+2. Finds the check of the type's node, or of the first node of its base chain that has one. The base
    chain follows `base` through aliases, refinements and imports. If no node has one, the type has
    no rules, and the check ends.
-4. Runs that check with a frame for the value: the value's data node, its offset, and no step.
+3. Runs that check with a frame for the value: the value's data node, its offset, and no step.
 
 A check's func is compiled for its node. Its code is, in order:
 
@@ -674,14 +658,10 @@ A violation's path is the steps of the frames, from the root's (`rules.md` Paths
 | `each` of a map, or of an `entries` list | the key's member key. The key and value of the entry below it add none. |
 
 A check's own code costs no step. It pays for the rules it runs, the values it reads and the paths
-of its violations. Each rule starts its bytes at 0, with the values built before it dropped. A
-violation costs 1 step per byte of its path, before escaping (`rules.md` Cost), charged after the
-rule's func has returned. Then the violation is reported, and the caller may end the check there. A
-stop ends the check with `cost_limit` or `memory_limit` (Cost) at the path of the innermost frame,
-or with the work arena's `too_large`. The violations found before the stop have been reported.
-
-Steps add up over the whole check. A check reports its steps, and the most bytes that any one rule
-built.
+of its violations. A violation costs 1 step per 8 bytes of its path, before escaping (`rules.md`
+Cost), charged after the rule's func has returned. Then the violation is reported, and the caller may
+end the check there. A stop ends the check with `cost_limit` at the path of the innermost frame, or
+with `too_large`, which has no path (Cost).
 
 ## Regular expressions
 
@@ -831,8 +811,8 @@ So a `for` costs 3 steps of its own and 1 per iteration, on top of its list and 
 
 ## Examples
 
-Each example gives the reference compiler's code for an expression, and the steps and bytes of a run
-of it on one value. Operands are written as in the tables. The tests of the reference implementation
+Each example gives the reference compiler's code for an expression, and the steps of a run of it on
+one value. Operands are written as in the tables. The tests of the reference implementation
 check each example.
 
 The values are of this schema:
@@ -847,22 +827,22 @@ The values are of this schema:
 ```
 
 **1.** `this.startsWith('publishers/') && this.contains('/books/')` on the `text`
-`"publishers/1/books/2"` (20 bytes): 11 steps, 0 bytes.
+`"publishers/1/books/2"` (20 bytes): 17 steps.
 
 ```
 0 load 0                     1
 1 const 0                    1
-2 call startsWith            1 + ceil(31 / 64) = 2
+2 call startsWith            1 + ceil(31 / 8) = 5
 3 andLeft 8                  1
 4 load 0                     1
 5 const 1                    1
-6 call contains              1 + ceil(27 / 64) = 2
+6 call contains              1 + ceil(27 / 8) = 5
 7 andJoin                    1
 8 ret                        1
 ```
 
 **2.** `this.all(x, x > 0u)` on the `bytes` `[1, 2, 3]`: 4 steps to start, 5 per element, and 3 to
-end, 7 + 5n = 22 steps, 0 bytes.
+end, 7 + 5n = 22 steps.
 
 ```
 0 load 0
@@ -878,10 +858,9 @@ end, 7 + 5n = 22 steps, 0 bytes.
 13 ret
 ```
 
-**3.** `this.map(s, s + s)` on the `names` `["abc", "de"]`: 27 steps, 50 bytes. Each element takes
-8 instructions and `add`'s R2: 1 over the 2b bytes read and 1 over the 2b bytes built, for strings
-of b bytes up to 32. That is 4 + 2 x 10 + 3 steps. The bytes are 8 for the list, 8 + 2b for each
-string and 8 for each push: 8 + 22 + 20.
+**3.** `this.map(s, s + s)` on the `names` `["abc", "de"]`: 27 steps. Each element takes 8
+instructions and `add`'s R2: 1 over the 2b bytes read and 1 over the 2b bytes built, for strings of
+b bytes up to 4. That is 4 + 2 x 10 + 3 steps.
 
 ```
 0 load 0
@@ -902,9 +881,8 @@ string and 8 for each push: 8 + 22 + 20.
 19 ret
 ```
 
-**4.** `this.split(',')` on the `text` `"a,bb,"`: 9 steps, 59 bytes. `call split` costs 1, 1 for the
-6 bytes of its arguments, 3 for its parts, `"a"`, `"bb"` and `""`, and 1 for their 3 bytes. Its
-bytes are 8 + 16 x 3 + 3.
+**4.** `this.split(',')` on the `text` `"a,bb,"`: 9 steps. `call split` costs 1, 1 for the 6 bytes
+of its arguments, 3 for its parts, `"a"`, `"bb"` and `""`, and 1 for their 3 bytes.
 
 ```
 0 load 0
@@ -913,7 +891,7 @@ bytes are 8 + 16 x 3 + 3.
 3 ret
 ```
 
-**5.** `this.join('-')` on the `names` `["abc", "de"]`: 8 steps, 14 bytes. `call joinSep` costs 1,
+**5.** `this.join('-')` on the `names` `["abc", "de"]`: 8 steps. `call joinSep` costs 1,
 2 for the elements, 1 for the 6 bytes of the elements and separator, and 1 for the 6 bytes built.
 
 ```
@@ -923,7 +901,7 @@ bytes are 8 + 16 x 3 + 3.
 3 ret
 ```
 
-**6.** `this.matches('^a+b$')` on the `text` `"aaab"`: 38 steps, 0 bytes. The regex has 7
+**6.** `this.matches('^a+b$')` on the `text` `"aaab"`: 38 steps. The regex has 7
 instructions, so `matches` costs R1 and 5 x 7, 36 in all.
 
 ```
@@ -932,7 +910,7 @@ instructions, so `matches` costs R1 and 5 x 7, 36 in all.
 2 ret
 ```
 
-**7.** `3u in this` on the `bytes` `[1, 2, 3]`: 22 steps, 0 bytes. 4 instructions to start, 5 for
+**7.** `3u in this` on the `bytes` `[1, 2, 3]`: 22 steps. 4 instructions to start, 5 for
 each element up to the one found, then `const`, `jump` and `ret`.
 
 ```
@@ -953,9 +931,9 @@ each element up to the one found, then `const`, `jump` and `ret`.
 16 ret
 ```
 
-**8.** `this == [1u, 2u, 3u]` on the `bytes` `[1, 2, 3]`: 28 steps, 32 bytes. The literal takes 7
-instructions and 8 + 3 x 8 bytes. `iterLists` takes 1, each element 5, the end of the range 1,
-then `const`, `jump` and `ret`: 1 + 7 + 1 + 15 + 1 + 3.
+**8.** `this == [1u, 2u, 3u]` on the `bytes` `[1, 2, 3]`: 28 steps. The literal takes 7
+instructions, `iterLists` 1, each element 5, the end of the range 1, then `const`, `jump` and `ret`:
+1 + 7 + 1 + 15 + 1 + 3.
 
 ```
 0 load 0
@@ -980,9 +958,9 @@ then `const`, `jump` and `ret`: 1 + 7 + 1 + 15 + 1 + 3.
 22 ret
 ```
 
-**9.** `{'b': this, 'a': 1}` on the `text` `"x"`: 6 steps, 40 bytes. The keys are constants, so they
-are sorted as the code compiles: `'a'` takes position 0 and `'b'` position 1. `mapNew 2` costs
-8 + 2 x 16 bytes, and nothing is sorted at run time.
+**9.** `{'b': this, 'a': 1}` on the `text` `"x"`: 6 steps. The keys are constants, so they are
+sorted as the code compiles: `'a'` takes position 0 and `'b'` position 1. Nothing is sorted at run
+time.
 
 ```
 0 mapNew 2
@@ -993,9 +971,9 @@ are sorted as the code compiles: `'a'` takes position 0 and `'b'` position 1. `m
 7 ret
 ```
 
-**10.** `{this: 1, 'a': 2}` on the `text` `"x"`: 12 steps, 40 bytes. A key is not a constant, so the
-entries are added, 16 bytes each after `mapNew`'s 8, and `mapSeal` sorts them: 1 step, 1 per entry,
-and 1 for the 2 bytes of the string keys.
+**10.** `{this: 1, 'a': 2}` on the `text` `"x"`: 12 steps. A key is not a constant, so the entries
+are added one by one, and `mapSeal` sorts them: 1 step, 1 per entry, and 1 for the 2 bytes of the
+string keys.
 
 ```
 0 mapNew 0
@@ -1009,7 +987,7 @@ and 1 for the 2 bytes of the string keys.
 8 ret
 ```
 
-**11.** `this.nick.orValue(this.name)` on the `person` `{"name": "Ann"}`: 6 steps, 0 bytes. `this`
+**11.** `this.nick.orValue(this.name)` on the `person` `{"name": "Ann"}`: 6 steps. `this`
 is exact of an object type, so the chain has no `chainEnd`. `nick` is `none`, so `optOrValue` pops
 it and the alternative runs.
 
@@ -1022,9 +1000,9 @@ it and the alternative runs.
 7 ret
 ```
 
-**12.** `this.name + '!' == 'Ann!'` on the `person` `{"name": "Ann"}`: 12 steps, 12 bytes. A select
+**12.** `this.name + '!' == 'Ann!'` on the `person` `{"name": "Ann"}`: 12 steps. A select
 may be an error, and so may `+`, so each is followed by `exitIfError`. `add` costs 1, 1 for the 4
-bytes read and 1 for the 4 built, and 8 + 4 bytes. `eq` costs 1, and 1 for the 8 bytes compared.
+bytes read and 1 for the 4 built. `eq` costs 1, and 1 for the 8 bytes compared.
 
 ```
 0 load 0
@@ -1038,9 +1016,9 @@ bytes read and 1 for the 4 built, and 8 + 4 bytes. `eq` costs 1, and 1 for the 8
 11 ret
 ```
 
-**13.** `this.filter(x, x != 2u)` on the `bytes` `[1, 2, 3]`: 32 steps, 24 bytes. An element that
+**13.** `this.filter(x, x != 2u)` on the `bytes` `[1, 2, 3]`: 32 steps. An element that
 the predicate keeps takes 10 instructions. An element that it drops takes 5, because `branch` jumps
-back to the loop: 4 + 10 + 5 + 10 + 3. The bytes are the list and two elements.
+back to the loop: 4 + 10 + 5 + 10 + 3.
 
 ```
 0 load 0

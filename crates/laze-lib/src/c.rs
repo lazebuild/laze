@@ -229,7 +229,7 @@ struct Put(LazePut, *mut c_void);
 impl Values for Put {
     fn put(&mut self, v: View<'_>) -> Result<(), Refused> {
         // SAFETY: the caller gave a callback that takes ctx and bytes valid for the call.
-        if unsafe { (self.0)(self.1, LazeBytes::of(v.mem), v.off) } { Ok(()) } else { Err(Refused) }
+        if unsafe { (self.0)(self.1, LazeBytes::of(v.mem().bytes()), v.off()) } { Ok(()) } else { Err(Refused) }
     }
 }
 
@@ -352,7 +352,7 @@ pub unsafe extern "C" fn laze_load(list: *const LazeLinked, n: usize, e: *mut La
 
 #[unsafe(no_mangle)]
 pub extern "C" fn laze_built_in() -> *const LazeSchemas {
-    let files = crate::BUILT_IN.iter().map(|p| (p.linked().schema.0.mem.to_vec(), p.linked().imports.to_vec()));
+    let files = crate::BUILT_IN.iter().map(|p| (p.linked().file().to_vec(), p.linked().imports.to_vec()));
     handle(Ok(LazeSchemas::own(files.collect())))
 }
 
@@ -369,7 +369,7 @@ pub unsafe extern "C" fn laze_schemas_len(s: *const LazeSchemas) -> usize {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn laze_schemas_at(s: *const LazeSchemas, place: u32) -> LazeLinked {
     let l = &unsafe { &*s }.schemas.list()[place as usize];
-    LazeLinked { file: LazeBytes::of(l.schema.0.mem), imports: l.imports.as_ptr(), n: l.imports.len() }
+    LazeLinked { file: LazeBytes::of(l.file()), imports: l.imports.as_ptr(), n: l.imports.len() }
 }
 
 #[unsafe(no_mangle)]
@@ -399,9 +399,9 @@ pub unsafe extern "C" fn laze_build(
         let each = all.iter().enumerate().map(|(k, d)| {
             let mem = unsafe { d.get() };
             meta::TYPE_SCHEMA
-                .validate(&mut work, View { mem, off: RESERVED })
+                .validate(&mut work, View::new(mem, RESERVED))
                 .map_err(|x| CallError::Failed(format!("{what} {k} is not a document: {x}")))?;
-            Ok(meta::Schema(view::View { mem, off: RESERVED }))
+            Ok(meta::Schema(view::View::new(mem, RESERVED)))
         });
         each.collect()
     };
@@ -455,7 +455,7 @@ pub unsafe extern "C" fn laze_copy(
     let Some(ty) = (unsafe { typed(s, t, e) }) else {
         return false;
     };
-    match ty.copy(View { mem: unsafe { memory.get() }, off: offset }, unsafe { &mut *a }) {
+    match ty.copy(View::new(unsafe { memory.get() }, offset), unsafe { &mut *a }) {
         Ok(off) => {
             unsafe { at.write(off) };
             true
@@ -514,7 +514,7 @@ pub unsafe extern "C" fn laze_encode(
     };
     let mem = unsafe { memory.get() };
     let mut out = Vec::new();
-    let r = crate::encode(unsafe { &mut *work }, ty, mem, offset, |work| json::encode(work, ty, View { mem, off: offset }, &mut out));
+    let r = crate::encode(unsafe { &mut *work }, ty, mem, offset, |work| json::encode(work, ty, View::new(mem, offset), &mut out));
     end(r, e, |()| unsafe { text.write(LazeBytes::give(out)) }, json_failed)
 }
 
@@ -534,7 +534,7 @@ pub unsafe extern "C" fn laze_encode_to(
     };
     let mem = unsafe { memory.get() };
     let r =
-        crate::encode(unsafe { &mut *work }, ty, mem, offset, |work| json::encode_to(work, ty, View { mem, off: offset }, &mut Write(write, ctx)));
+        crate::encode(unsafe { &mut *work }, ty, mem, offset, |work| json::encode_to(work, ty, View::new(mem, offset), &mut Write(write, ctx)));
     end(r, e, |()| {}, json_failed)
 }
 
@@ -568,7 +568,7 @@ pub unsafe extern "C" fn laze_check(
     spent: *mut LazeSpent,
     e: *mut LazeError,
 ) -> bool {
-    let v = View { mem: unsafe { memory.get() }, off: offset };
+    let v = View::new(unsafe { memory.get() }, offset);
     let b = |s: &str| LazeBytes::of(s.as_bytes());
     let mut violations = crate::violations(|rule, message, path| {
         // SAFETY: the caller gave a callback that takes ctx and text valid for the call.

@@ -14,15 +14,15 @@ fn str_of<'a>(v: &'a Value, key: &str) -> &'a str {
 }
 
 fn records_of(doc: &str) -> String {
-    let file = common::loader::link(doc.as_bytes()).linked().schema.0.mem;
-    let layout = Compiled(View { mem: file, off: RESERVED }).layout().get();
+    let file = common::loader::link(doc.as_bytes()).linked().file();
+    let layout = Compiled(View::new(file, RESERVED)).layout().get();
     let mut out = b"[".to_vec();
     for (i, n) in layout.types().iter().enumerate() {
         if i > 0 {
             out.push(b',');
         }
         match n.json().get() {
-            Some(j) => json::encode(&mut laze::view::Arena::new(), laze::formats::layout::TYPE_NODE_JSON, View { mem: file, off: j.get().0.off }, &mut out).unwrap(),
+            Some(j) => json::encode(&mut laze::view::Arena::new(), laze::formats::layout::TYPE_NODE_JSON, View::new(file, j.get().0.off()), &mut out).unwrap(),
             None => out.extend_from_slice(b"null"),
         }
     }

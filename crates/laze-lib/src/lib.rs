@@ -76,7 +76,7 @@ fn schema<'a>(k: usize, file: &'a [u8], imports: &'a [u32]) -> Result<Linked<'a>
             "schema {k} is not a compiled schema's .laze file of this laze: run laze gen on its schema again, with the laze this library was built from"
         )));
     }
-    let hash = bundle::Compiled(View { mem: file, off: RESERVED }).hash().as_str();
+    let hash = bundle::Compiled(View::new(file, RESERVED)).hash().as_str();
     Ok(Linked::embed(file, hash, imports))
 }
 
@@ -146,7 +146,7 @@ fn generate(
 
 /// Validates the value of `ty` at `off` of `mem`, and returns the bytes of its regions.
 fn validate(work: &mut Arena, ty: Type<'_>, mem: &[u8], off: u32) -> Result<u32, Failure<view::Error>> {
-    match ty.validate(work, View { mem, off }) {
+    match ty.validate(work, View::new(mem, off)) {
         Ok(n) => Ok(n as u32),
         Err(view::ValidateError::Invalid(e)) => Err(Failure::Error(e)),
         Err(view::ValidateError::Arena) => Err(Failure::Call(CallError::Arena)),
@@ -167,7 +167,7 @@ fn violations<'s>(mut put: impl FnMut(&str, &str, &str) -> Result<(), Refused>) 
 /// violation to `put`, in order, until `put` refuses one.
 fn check(ty: Type<'_>, mem: &[u8], off: u32, put: impl FnMut(&str, &str, &str) -> Result<(), Refused>) -> Result<(), Failure<view::Error>> {
     let rules = Rules::new(ty).map_err(|e| CallError::Failed(e.0))?;
-    match rules.check(&mut Arena::new(), View { mem, off }, &mut violations(put), Budget::Untrusted) {
+    match rules.check(&mut Arena::new(), View::new(mem, off), &mut violations(put), Budget::Untrusted) {
         Ok(_) => Ok(()),
         Err(CheckError::Refused) => Err(Failure::Call(CallError::Refused)),
         Err(CheckError::Invalid(e)) => Err(Failure::Error(e)),
@@ -265,7 +265,7 @@ fn encode(
     off: u32,
     run: impl FnOnce(&mut Arena) -> Result<(), json::Error>,
 ) -> Result<(), Failure<JsonFailure>> {
-    match ty.validate(work, View { mem, off }) {
+    match ty.validate(work, View::new(mem, off)) {
         Ok(_) => {}
         Err(view::ValidateError::Invalid(e)) => {
             return Err(Failure::Error((e.code.name(), e.offset, Vec::new())));
@@ -277,7 +277,7 @@ fn encode(
         Err(e) if e.code == json::Code::Refused => Err(CallError::Refused.into()),
         Err(e) => {
             let mut p = Vec::new();
-            json::encode_pointer(work, ty, View { mem, off }, e, &mut p);
+            json::encode_pointer(work, ty, View::new(mem, off), e, &mut p);
             Err(json_failure(e, p))
         }
     }
@@ -324,7 +324,7 @@ fn put_diagnostic(sink: &mut dyn Values, one: &mut Arena, d: &Diagnostic) -> Res
     x.set_line(line);
     x.set_col(col);
     x.set_message(message);
-    sink.put(View { mem: one.as_bytes(), off: v.off() })
+    sink.put(View::new(one.as_bytes(), v.off()))
 }
 
 /// Builds `e` in `one` and writes it to `sink`.
@@ -337,7 +337,7 @@ fn put_resolve_error(sink: &mut dyn Values, one: &mut Arena, e: &schemas::Error)
     x.set_code(strs[1]);
     x.set_pointer(strs[2]);
     x.set_message(strs[3]);
-    sink.put(View { mem: one.as_bytes(), off: v.off() })
+    sink.put(View::new(one.as_bytes(), v.off()))
 }
 
 fn set_layout_error(mut x: api::LayoutErrorMut<'_>, (code, offset): (view::StrRef, u32)) {
@@ -412,9 +412,8 @@ impl api::Templates for Lib {
         let put = &mut |d: &Diagnostic| put_diagnostic(diagnostics, &mut one, d);
         match laze::templates::compile(mode, package_at(&list, package)?, &self::sources(sources), put) {
             Ok(file) => {
-                let mut r = out.at(result);
-                let ok = r.set_ok();
-                <program::Program<'static> as view::Family>::copy(program::Program(View { mem: &file, off: RESERVED }), ok.0)?;
+                let ok = out.at(result).set_ok().0.off();
+                out.copy_at(ok, program::Program(View::new(&file, RESERVED)))?;
             }
             Err(CompileError::Invalid) => out.at(result).set_error(),
             Err(CompileError::Refused) => return Err(CallError::Refused),
@@ -513,7 +512,7 @@ impl api::Values for Lib {
             x.set_rule(strs[0]);
             x.set_message(strs[1]);
             x.set_path(strs[2]);
-            violations.put(View { mem: one.as_bytes(), off: v.off() })
+            violations.put(View::new(one.as_bytes(), v.off()))
         });
         match r {
             Ok(()) => out.at(result).set_ok(),
@@ -587,7 +586,7 @@ impl api::Json for Lib {
             text.extend_from_slice(b);
             Ok(())
         };
-        match encode(&mut Arena::new(), ty, memory, offset, |work| json::encode_to(work, ty, View { mem: memory, off: offset }, &mut put)) {
+        match encode(&mut Arena::new(), ty, memory, offset, |work| json::encode_to(work, ty, View::new(memory, offset), &mut put)) {
             Ok(()) => {
                 let text = out.alloc_slice(&text)?;
                 out.at(result).set_ok(text);
@@ -618,7 +617,7 @@ impl api::Json for Lib {
         let places = places(schemas);
         let list = linked(schemas, &places)?;
         let ty = type_of(&list, type_.schema(), type_.index())?;
-        match encode(&mut Arena::new(), ty, memory, offset, |work| json::encode_to(work, ty, View { mem: memory, off: offset }, text)) {
+        match encode(&mut Arena::new(), ty, memory, offset, |work| json::encode_to(work, ty, View::new(memory, offset), text)) {
             Ok(()) => out.at(result).set_ok(),
             Err(Failure::Error(e)) => {
                 let e = json_error(out, e)?;

@@ -14,7 +14,7 @@ pointers lead to.
 | --- | --- |
 | byte order | little-endian |
 | pointers | `u32` offsets from byte 0 of the arena |
-| bytes 0..8 | reserved, so offset 0 can mean null. The call ABI uses them as a header. |
+| bytes 0..8 | reserved, so offset 0 can mean null |
 | alignment | every value is at a multiple of its alignment |
 | empty list or string | length 0, pointer equal to the element alignment, never 0 |
 | limit | a list or string is at most 2^28 - 1 bytes |
@@ -42,21 +42,20 @@ A value is written in two steps. Allocate what a field points to, then set the f
 allocating can fail. In Go:
 
 ```go
-var a laze.Arena
-it, err := item.NewItem(&a) // 28 bytes at 8. The other errors are left out below.
+a := laze.NewArena(make([]byte, 1<<10), 0)
+it, err := item.NewItem(a) // 28 bytes at 8. The other errors are left out below.
 it.SetCount(3)
 name, err := a.NewString("pen")
 it.SetName(name)
 
-tags, err := item.NewStringList(&a, 2)
+tags, err := item.NewStringList(a, 2)
 red, err := a.NewString("red")
 tags.Set(0, red)
 ink, err := a.NewString("ink")
 tags.Set(1, ink)
 it.SetTags(tags)
 
-b := item.BuildStringUint32Map(&a)
-defer b.Discard()
+b := item.BuildStringUint32Map(a)
 err = b.Set("bin", 7)
 stock, err := b.Finish()
 it.SetStock(stock)
@@ -158,7 +157,7 @@ func (x StringList) Set(i uint32, v laze.String) { x.L.Index(i, 8).PutStr(0, v) 
 
 `NewStringList(a, n)` allocates `n` zero elements at once, for a length known up front. A list of a
 length not known yet is built with a builder ([`spec/layout.md`, Building](../spec/layout.md#building)).
-The builder stages each element on the arena's top region and copies them into the list once, on
+The builder stages each element at the end of the arena, and copies them into the list once, on
 finish.
 
 ```rust
@@ -172,8 +171,7 @@ a.at(item).set_tags(tags);
 ```
 
 ```go
-b := item.BuildStringList(&a)
-defer b.Discard()
+b := item.BuildStringList(a)
 for _, s := range []string{"pen", "ink"} {
 	v, err := a.NewString(s)
 	if err != nil {
@@ -199,9 +197,9 @@ for s in ["pen", "ink"] { try b.append(Text(s, in: arena)) }
 it.tags = try b.finish()
 ```
 
-A build given up part way leaves the arena's values as they were. In Go, `Discard` gives the build up. It
-does nothing after `Finish`, so it can be deferred. In Rust and Swift, dropping the builder gives the
-build up. In TypeScript, `using` gives it up at the end of the block.
+A build given up part way leaves nothing in a value. In Go, its elements take room in the arena until a
+reset, or until the func that a call runs returns. In Rust and Swift, dropping the builder gives the room
+back. In TypeScript, `using` gives it back at the end of the block.
 
 | | length | element | iterate |
 | --- | --- | --- | --- |
@@ -295,6 +293,5 @@ without following pointers recursively:
 The codes and offsets are in [`spec/layout.md`, Validation](../spec/layout.md#validation).
 
 ```go
-var work laze.Arena
-if _, err := laze.Validate(&work, it.VALUE()); err != nil { … }
+if err := laze.Validate(a, it); err != nil { … }
 ```

@@ -62,8 +62,8 @@ impl Machine<'_> {
         self.ready(&Machine::plan(sizes, args, [0; REGIONS], want), Limits { steps: 0, bytes: 0, output: 0, depth: 0 })
     }
 
-    pub(crate) fn validate(&mut self, t: crate::Type<'_>, mem: &[u8], off: u32) -> Result<Result<(u64, u64), view::Error>, Stop> {
-        validated(t.validate_in(mem, off, self.memory.claims()))
+    pub(crate) fn validate(&mut self, t: crate::Type<'_>, v: view::View<'_>) -> Result<Result<(u64, u64), view::Error>, Stop> {
+        validated(t.validate_in(v, self.memory.claims()))
     }
 
     pub(crate) fn stopped_at(&self, p: Program<'_>) -> u32 {
@@ -162,7 +162,7 @@ impl Machine<'_> {
         if self.put(run, o, h)? {
             let key = (self.at.0 as u64) << 32 | self.at.1 as u64;
             let k = o.holes.binary_search_by_key(&key, |h| h.0).expect("a report for each hole that reports");
-            let report = view::View { mem: o.reported, off: o.holes[k].1 };
+            let report = view::View::new(o.reported, o.holes[k].1);
             if let Some(reports) = o.reports.as_deref_mut() {
                 reports.put(report).map_err(|_| Stop::Refused)?;
             }
@@ -254,7 +254,7 @@ impl Machine<'_> {
         let (ty, off) = (run.bundles.schemas.type_of(s.a), s.b as u32);
         let left = self.left(o);
         let text = &mut Script { memory: &mut self.memory, left, n: 0, len: 0, last: None, full: false, short: false };
-        let r = crate::json::emit(ty, run.mem(s.mem()), off, text);
+        let r = crate::json::emit(ty, run.mem(s.mem()).at(off), text);
         let (n, full, short) = (text.n, text.full, text.short);
         if short {
             return Err(Stop::Arena);
@@ -262,7 +262,7 @@ impl Machine<'_> {
         if let Err(e) = r {
             return Err(Stop::Render(format!("can't write JSON: {}", e.code)));
         }
-        self.counters.read_bytes(ty.measure(run.mem(s.mem()), off).0)?;
+        self.counters.read_bytes(ty.measure(run.mem(s.mem()).at(off)).0)?;
         pay(&mut self.counters, o.held > 0, o, n)?;
         if full {
             return Err(Stop::Arena);
@@ -449,7 +449,7 @@ mod tests {
         let l = package(CASE, LISTS, &[], &main_with(&[("xs", "strs")], "string"));
         let export = export(l, &[("main.tmpl", &define_main("{% for x in xs %}{{ x }}{% end %}"))], &[]);
         let (xs, off) = value(l, "strs", &alloc::format!("[{}]", vec!["\"abcdefghij\""; 8000].join(",")));
-        let args = [Arg::Value(View { mem: xs.as_bytes(), off })];
+        let args = [Arg::Value(View::new(xs.as_bytes(), off))];
         let full = writes(&export, &mut Arena::new(), &args, usize::MAX);
         assert!(full.0.len() > 4, "{} writes", full.0.len());
         let mut work = Arena::new();
@@ -481,7 +481,7 @@ mod tests {
         let export = export(l, &[("main.tmpl", src)], &[host]);
         let ints: Vec<String> = (0..10_000).map(|i| alloc::format!("{i}")).collect();
         let (xs, off) = value(l, "ints", &alloc::format!("[{}]", ints.join(",")));
-        let args = [Arg::Value(View { mem: xs.as_bytes(), off })];
+        let args = [Arg::Value(View::new(xs.as_bytes(), off))];
         let full = writes(&export, &mut Arena::new(), &args, usize::MAX);
         assert!(full.0.len() > 2, "{} writes", full.0.len());
         let mut work = Arena::new();
@@ -548,7 +548,7 @@ mod tests {
         let mut mem = a.as_bytes().to_vec();
         patch(&mut mem);
         let l = package(schema, "", &[], &main_with(&[("r", "c.r")], "html.html"));
-        let args = [Arg::Value(View { mem: &mem, off })];
+        let args = [Arg::Value(View::new(&mem, off))];
         sets::render_to(&export(l, &[("main.tmpl", src)], &[]), 0, &args, Budget::Fixed(limits), work, &mut Vec::new(), &mut Vec::new())
     }
 

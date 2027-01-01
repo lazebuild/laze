@@ -50,7 +50,7 @@ pub(super) fn layout_hashes(doc: Schema<'_>, nodes: &[Node], ends: &[u32], roots
         None if n.kind == Kind::Trusted => Some(sha256(format!("layout 1\n{}\n", trusted_word(doc, nodes, imports, t)).as_bytes())),
         _ => None,
     });
-    let mem = doc.0.mem;
+    let mem = doc.0.mem().bytes();
     let mut h = Hasher {
         mem,
         nodes,
@@ -144,7 +144,7 @@ impl Hasher<'_> {
         if n.kind == Kind::List && n.len > 0 {
             _ = write!(self.text, " {}", n.len);
         }
-        let x = Type(View { mem: self.mem, off: n.expr });
+        let x = Type(View::new(self.mem, n.expr));
         let names: Vec<&str> = match x.case() {
             TypeCase::Record(x) => x.fields().iter().map(|f| f.name().as_str()).collect(),
             TypeCase::Variant(x) => x.cases().iter().map(|c| c.name().as_str()).collect(),

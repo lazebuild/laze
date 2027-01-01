@@ -24,7 +24,7 @@ use crate::node::nodes;
 use crate::machine::check::{CheckError, Rules};
 use crate::formats::meta::{self, Schema};
 use crate::formats::program::Program;
-use crate::view::{self, Arena, Elem, ValidateError, Validator, View, MAX_DEPTH};
+use crate::view::{self, Arena, Elem, Mem, ValidateError, Validator, View, MAX_DEPTH};
 use crate::formats::layout::NodeKind;
 use crate::formats::{bundle, layout, program};
 use crate::link::Refused;
@@ -307,7 +307,7 @@ fn check_document(work: &mut Arena, doc: Schema<'_>) -> Checked {
         };
         // The file holds the document one level down, so the document may nest one level less than
         // other values. The JSON decoder does not check this.
-        let mut c = Validator::new(&file, work.claims());
+        let mut c = Validator::new(Mem::new(&file), work.claims());
         let result = c.values(meta::TYPE_SCHEMA, DOC, 1, false);
         *work = c.claims.mem;
         match result {
@@ -349,8 +349,8 @@ fn check_meta_rules(work: &mut Arena, file: &[u8]) -> Result<(), (Code, String, 
     static RULES: OnceLock<Rules<'static>> = OnceLock::new();
     let rules = RULES.get_or_init(|| Rules::new(meta::TYPE_SCHEMA).expect("schema.json's program is current"));
     let mut broken = None;
-    let v = View { mem: file, off: DOC };
-    let r = rules.violations(work, v, meta::TYPE_SCHEMA.measure(file, DOC).0, &mut |v| {
+    let v = View::new(file, DOC);
+    let r = rules.violations(work, v, meta::TYPE_SCHEMA.measure(v).0, &mut |v| {
         broken = Some((Code::Rule(v.rule()), v.path(), v.message()));
         Err(Refused)
     }, Budget::Untrusted);
@@ -387,7 +387,7 @@ fn compile_types(file: &[u8], sha: &[u8; 32], schemas: &[Linked<'_>], imports: &
     let laid = make_layout(file.to_vec(), &nodes, &parts, &[]).ok_or_else(whole)?;
     let hash = document_hash(sha, imports.iter().map(|p| p.linked().hash));
     let program = crate::cel::emit::empty();
-    let program = crate::formats::program::Program(View { mem: &program, off: RESERVED });
+    let program = crate::formats::program::Program(View::new(&program, RESERVED));
     let places: Vec<u32> = imports.iter().map(|p| p.schema).collect();
     let me = schemas.len() as u32;
     let with = |file| schemas.iter().copied().chain([linked(file, program, &hash, &places)]).collect::<Vec<_>>();
@@ -403,8 +403,8 @@ fn compile_types(file: &[u8], sha: &[u8; 32], schemas: &[Linked<'_>], imports: &
 }
 
 fn linked<'a>(file: &'a [u8], program: Program<'a>, hash: &'a str, imports: &'a [u32]) -> Linked<'a> {
-    let layout = CompiledFile(View { mem: file, off: RESERVED }).layout().get();
-    Linked { schema: document(file), layout, program, hash, imports, nodes: nodes(file, layout.0.off) }
+    let layout = CompiledFile(View::new(file, RESERVED)).layout().get();
+    Linked { schema: document(file), layout, program, hash, imports, nodes: nodes(file, layout.0.off()) }
 }
 
 pub(crate) fn accepts(want: &str, got: &str) -> bool {
@@ -692,7 +692,7 @@ fn compile_list(reached: &[Reached], selected: &[usize], order: &[usize]) -> Res
         let imports: Vec<u32> = r.targets.iter().map(|&t| place[selected[t]]).collect();
         let c = match &r.doc {
             Ok(c) => c.compile(&list, &imports)?,
-            Err(l) => Compiled { file: Cow::Borrowed(l.schema.0.mem), hash: Cow::Borrowed(l.hash), imports },
+            Err(l) => Compiled { file: Cow::Borrowed(l.file()), hash: Cow::Borrowed(l.hash), imports },
         };
         place[s] = n as u32;
         list.push(built[n].get_or_init(|| c).linked());
@@ -704,7 +704,7 @@ fn compile_list(reached: &[Reached], selected: &[usize], order: &[usize]) -> Res
 const DOC: u32 = RESERVED + <CompiledFile<'static> as Elem<'static>>::SIZE;
 
 fn document(file: &[u8]) -> Schema<'_> {
-    Schema(View { mem: file, off: DOC })
+    Schema(View::new(file, DOC))
 }
 
 /// The start of the file of a compiled schema: the header, then the value with only its document

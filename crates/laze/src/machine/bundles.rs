@@ -187,7 +187,7 @@ impl<'a> Bundles<'a> {
     }
 
     pub(crate) fn arena(&self, s: u64) -> &'a [u8] {
-        self.schemas.linked((s - space::PROGRAM) as u32).program.0.mem
+        self.schemas.linked((s - space::PROGRAM) as u32).program.0.mem().bytes()
     }
 }
 

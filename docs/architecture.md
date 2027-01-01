@@ -19,9 +19,8 @@ schema  ->  compiler  ->  program  ->  call
 | program | Compiled code in a `.laze` file. It exports funcs, and a schema gives the signature of each. |
 | call | One func, run on typed arguments, with a typed result, and sinks and sources for its output and input. |
 
-Host code, the machine or a wasm module runs a call, and the caller cannot tell which. The caller sets
-the limits of a call, steps, bytes and memory, and a func never limits itself. The caller also chooses
-what it trusts: it validates a result unless it trusts the implementation that gave it.
+Host code, the machine or a wasm module runs a call, and the caller cannot tell which. The caller
+gives a call its arena, which bounds the memory and the work of all that the call leads to.
 
 The work splits in two:
 
@@ -31,7 +30,7 @@ The work splits in two:
   It writes `.laze` files and generated code. It is the Rust crate `laze` with its `compile`
   feature, and it does no I/O.
 - The **runtime** reads `.laze` files in place and handles untrusted values per request. It decodes
-  JSON into a capped arena, validates layouts, runs the check funcs of rules, renders template funcs,
+  JSON into an arena, validates layouts, runs the check funcs of rules, renders template funcs,
   encodes JSON and calls wasm funcs. Each language has its own. A runtime parses only JSON.
 
 | Principle | Consequence |
@@ -39,8 +38,8 @@ The work splits in two:
 | Compile once, run natively | The core is one Rust crate. It parses CEL, regular expressions and templates. A runtime parses only JSON values. |
 | One format | A `.laze` file is a laze arena. The runtime reads it through generated views, as it reads any value. |
 | Types at run time | Every operation works from the layout in a file. Generated code is a typed layer over the same operations. |
-| No I/O, no hidden memory | The caller gives the documents, each sink and source, and each arena. An operation that needs working memory takes a work arena. |
-| A bound before the work | Each step on untrusted input has a limit that is fixed before it starts. |
+| No I/O, no hidden memory | The caller gives the documents, each sink and source, and one arena, which is all the memory that an operation takes. |
+| A bound before the work | An arena has a fixed size and a fixed count of steps before a request starts. |
 | Compile may be slow, the runtime may not | Work moves to the compiler where it can. Resolving a build is allowed to take microseconds. A render is held to the speed of the release before it. |
 
 ## Values
@@ -53,20 +52,14 @@ Sizes, alignments and field offsets are those of the Component Model Canonical A
 kinds. A box is a pointer to one value, for recursive types. A map is a list of entries in strictly
 ascending key order, so lookups use binary search and equal maps have equal bytes.
 
-An arena grows values up from its start and a top region down from its end. The space between them
-is its free space, and `Arena::with_max` caps the values and the top region together. Builders stage
-a list or map in the top region, then move it into place.
+An arena is a block of a fixed size, with values at its front and working state at its end (The
+arena). Builders stage a list or map at the end, then copy it into the values.
 
 Layout validation (`spec/layout.md` Validation) checks untrusted bytes once: bounds, alignment, no
 shared regions, UTF-8, discriminants, key order, and a depth of at most 64 (`view::MAX_DEPTH`), or
 63 for a schema document, which a `.laze` file holds inside its compiled schema. A
 view also checks its bounds on each read. A string, list or value is less than 2^28 bytes
 (`view::MAX_BYTES`).
-
-A **contained** value is an arena with one value at byte 8 and zeros in its gaps (`spec/layout.md`
-Contained values). A value built first in an empty arena is contained. Validation marks each used
-byte, so `wasm::validate_contained` finds containment in the same walk. A contained value crosses a
-wasm call with one copy, because its pointers are offsets in its own bytes.
 
 ## Packages and versions
 
@@ -139,8 +132,8 @@ imports and exports. Units are linked at whole interfaces (`spec/interface.md`).
 There are two operations:
 
 ```
-instantiate(unit, implementations) -> instance
-instance.export(interface)         -> implementation
+instantiate(arena, unit, implementations) -> instance
+instance.export(interface)                -> implementation
 ```
 
 The output of the second is an input of the first. Host code, a template set and a wasm module
@@ -149,19 +142,18 @@ uses it, so instances form an acyclic graph by construction.
 
 Instantiating matches each import by package, compatibility line and interface name. It compares
 the func hash of each member the unit uses, and keeps the member's index, so a call uses no names. A
-missing interface, a missing func or a different hash fails there, before any call. The height of
-host code is 0, and an instance is 1 higher than its highest implementation. A height past 16
-(`link::MAX_HEIGHT`) fails, which bounds how deep calls between units nest. `link::bind` does the
-same matching for a program that calls an implementation without a unit.
+missing interface, a missing func or a different hash fails there, before any call. The arena is
+free again after it, because an instance keeps its own copy of the values that it reads.
+`link::bind` does the same matching for a program that calls an implementation without a unit.
 
 ### The call contract
 
-`Implementation::call(member, args, call)` runs a member with one `link::Arg` for each param:
+`call(arena, member, args)` runs a member of an implementation, with one `link::Arg` for each param:
 
 | Arg | For |
 | --- | --- |
 | `Scalar` | a number, `bool`, `char`, enum or flags: 64 bits |
-| `Text` | a `string` or a trusted type, and which type vouched for it |
+| `Text` | a `string` or a trusted type. The param's type says which. |
 | `Bytes` | a `list` of `u8` without `len` |
 | `Value` | any other type: a memory and an offset in it |
 | `Sink` | a sink of `u8` or of a trusted type, where the func writes in order |
@@ -169,22 +161,20 @@ same matching for a program that calls an implementation without a unit.
 | `Source` | a source of `u8` or of a trusted type, which the func reads in order |
 
 A sink or a source is only a param. The func writes and reads while it runs, and is done with both
-when it returns. A write takes all its bytes or fails, so a caller stops a func by refusing one, and
-the func then fails `refused`. A func that fails has failed, whatever it wrote.
+when it returns. A write takes all its bytes or fails, so a caller stops a func by refusing one. The
+call then fails with `refused`, whatever the func returns.
 
-`link::Call` holds what a call may use, `out`, an empty arena for the result, and `limits`, a
-`Budget`, with what the call `spent`. The limits are those for untrusted values unless the caller sets
-others, and each call has all of them. A result in memory is a value at `RESERVED` of `out`. The side
-that reads a value validates it: an implementation validates each argument in memory that it reads
-(`Arg::value` does so), and a caller validates a result from a wasm module. A template set spends its
-caller's steps and bytes, so nesting sets does not multiply the work. It pays for the bytes of each
-argument it passes, so a loop that passes a whole list to each call stops at a limit. What host code
-and wasm do is not counted.
+The func adds a result in memory to the arena of the call, and returns its offset. It works in the
+same arena, and so does each func that it calls. Calls nest at most 32 deep. Code may drop only what
+it added itself, so a func can't drop what the arena held before the call. If the func fails, what
+it added is dropped.
 
-This contract keeps each call's memory apart. A host writes only into its own empty arena, so it
-cannot touch another call's result. The render moves the result out as raw bytes with its pointers
-shifted (`Type::relocate`), which costs about 0.9 µs per page of the template bench, against 2.6 µs
-for a copy that walked the type.
+The code of a sink or a source gets bytes or a value, and no arena. So a write changes nothing in the
+arena of the code that writes, and no rule says whose a value is that a sink adds.
+
+A value in memory is validated on its way in and on its way out, so both sides may read it without a
+check. No value whose fields share memory passes, in a call or anywhere else. One rule keeps a
+validation to one pass, and lets code change a value in place without a change to another field.
 
 Generated code wraps the contract in each direction. `templates/rust` writes, for each interface, a
 trait, `implement_<interface>` that turns the trait into an `Implementation`, and a typed
@@ -206,53 +196,72 @@ packages, and a test fails if one changes without that table.
 
 ## Runtime
 
-### The work arena
+### The arena
 
-An operation that only reads values takes a work arena, `&mut Arena`, and uses its free space for the
-operand stack, built values, the validation bitmap and walk frames. It leaves the arena's values and
-top region as they were. One type with one limit covers validation (`Type::validate`), checks
-(`Rules::check`), rendering (`Func::render`), JSON decoding from a source (`json::decode_from`) and
-JSON encoding (`json::encode` and `json::encode_to`). An operation that
-runs out of room fails with its error's `Arena` case, `too_large`, which says nothing about the input:
-the same run in an arena with a larger max gives what every runtime gives.
+Every operation takes one arena (`spec/interface.md` Arenas). It adds its result to the values at the
+front, and works at the end: the operand stack, built values, the marks of a validation, the state of
+a decode. When it returns, the end is free again. An arena is a block that the caller made, and it
+never grows, so a warm operation allocates nothing.
 
-```rust
-let mut work = Arena::new(); // one per worker
-let n = ty.validate(&mut work, View { mem, off })?;
-rules.check(&mut work, View { mem, off }, &mut |violation| { ... }, Budget::Untrusted)?;
-```
+The arena also holds the steps that are left. Memory alone does not bound a request, because a small
+rule can loop for a very long time in a few bytes. A render may call host code that checks a value or
+renders again, and the arena is the one thing that reaches all of it. So one count covers the
+request, and nothing has to be handed on or added up. Every operation takes a step for each 8 bytes
+that it reads or writes (`spec/interface.md` Steps).
+
+One arena serves a request. The caller makes it once, and resets it after each request, which
+empties it and gives the steps back. An operation that runs out of room fails `too_large`, which
+says nothing about the input: the same run in a larger arena gives what every runtime gives.
+
+### Set-up and run
+
+Work is done in the first of three phases that knows enough to do it:
+
+| Phase | Runs | Does | Works in |
+| --- | --- | --- | --- |
+| compile | once, for all languages | resolves the types, lays them out, and lowers rules and templates to programs | the compiler's memory |
+| set-up | once in a process | loads packages, takes the rules of types from them, loads template sets, and instantiates them | the language's memory |
+| run | for each request | decodes, validates, checks, renders, encodes and calls | an arena, and its steps |
+
+Set-up may be slow and allocate, so that a run does neither. It reads the tables of a program once,
+and a run finds each type, field and func by its index. What set-up makes never changes, so every
+thread shares it. Packages are loaded once, and the rules of any type and any number of sets use that
+one load.
+
+An arena is for runs. What set-up makes is never in one, so a reset empties the arena and nothing
+depends on what was there. Only an instantiate takes one, as scratch, because it calls host code for
+the values of a set.
 
 ### Bounds
 
-An untrusted value takes this path: decode JSON into the caller's arena, validate the layout, fix the
-budget from the value's size `n` alone, then run the check of its type. A check is a func of the
-schema's program, `check(value: T, out: sink<violation>)`, for each type with rules of its own or
+An untrusted value takes this path: decode JSON into the arena, which validates it, then run the
+check of its type. A check is a func of the schema's program, for each type with rules of its own or
 inside it. It runs the type's rules and calls the checks of the values inside it on the machine's own
 frames, so there is no walker and nothing recurses on a native stack. A violation's path is the chain
 of calls that reached it.
 
 | Limit | Value | Set by |
 | --- | --- | --- |
-| Steps of a check | the caller's, or 2^20 + 64 n for n bytes of value | caller |
-| Bytes built by one rule | the caller's, or 2^20 + 16 n, at most 2^28 | caller |
-| Steps, bytes and output of a render | the caller's, or `Limits::untrusted(n)` | caller |
-| Memory of a JSON decode | the max of the caller's arena, 2^32 - 1 bytes if it sets none: `too_large`. A short text can decode to a much larger value. In TypeScript the module makes the value first, in its own memory, which the same max bounds | caller |
-| Memory of an operation | the max of the work arena: `too_large`. A render and all its calls share one max (Memories of a render) | caller |
+| Memory | the size of the arena: `too_large`. A short JSON text can decode to a much larger value. | caller |
+| Steps | the steps of the arena: `cost_limit` | caller |
+| Length of a JSON text that is read | less than 2^32 bytes. A source can refuse sooner. | specification |
+| Length of an output | none. A sink can refuse. | caller |
+| Length of a number in JSON | 2^14 bytes | specification |
+| Depth of calls | 32: `too_large` | specification |
 | Depth of a value | 64 | specification |
 | String, list or wasm argument | less than 2^28 bytes | specification |
 | Packages in a build, import height | 4,096 and 65 | specification |
-| Instance height | 16 | specification |
-| Params of a func | 16, and for a set's export 8 that are not scalars | specification |
+| Params of the wasm signature of a func | 16 | specification |
 
-Output goes to sinks. A check writes one violation at a time, and a render writes at most 16 KiB at a
-time (`templates::CHUNK`). The caller can refuse any write, and the func fails there. For one file
-and value, every port gives the same results and charges the same steps and bytes. No runtime uses
-recursion, so input cannot exhaust a native stack.
+Output goes to sinks. A check writes one violation at a time, and a sink gets at most 16 KiB of
+bytes at a time. The caller can refuse any write, and the func fails there. For one file and value,
+every port gives the same results and charges the same steps. No runtime recurses over its input, so
+input cannot exhaust a native stack. Native calls nest only where calls of members do, at most 32
+deep.
 
-`json::decode` reads text in memory where it lies, and `json::decode_from` reads a source through a
-window in the work arena. They are one decoder, so they give the same value, or the same error at the
-same offset. For a source, the maxes of the caller's arena and the work arena bound a decode,
-whatever the length of its text.
+A JSON decode reads its source through a window in the arena, and an encode writes its sink through
+one. Neither holds the text, so the arena need only have room for the value, whatever the length of
+the text (`json-codec.md`).
 
 ## Templates and generation
 
@@ -299,37 +308,20 @@ of `u8`. An HTML set escapes each hole for its place, and each export ends with 
 `javascript`, and the render goes on with a placeholder. A template never names a sink: a call in a
 hole, such as `{{ ui.layout.header(frame) }}`, gives the callee the page's own sinks.
 
-The runtime side is three steps:
-
-```rust
-let set = Set::load(file, &packages)?;              // a unit
-let instance = Instance::new(&set, &[&ui, &site])?; // reads and validates each value once
-let pages = instance.export("pages").unwrap();      // an Implementation
-pages.func("page").unwrap().render(&mut work, &mut args, budget)?; // args end with the sinks
-```
+The runtime side is three steps: load the set, instantiate it with its implementations, which reads
+and validates each value once, and call the funcs of an export.
 
 An `Export` is itself an `Implementation`, so one set links to another as host code does.
 
-### Memories of a render
+### Memory of a render
 
-A render reads values where they are (`spec/program.md` Rendering a set). Its memories are the
-instance's values, each argument in memory, and the results of its host calls. A list, map or
-object read from any memory is read there and never copied, and one with its 8-byte header passes to
-a host call in place.
+A render reads values where they are (`spec/program.md` Rendering a set): the values of the instance,
+each argument in memory, and the results of its host calls. None is copied, and a list, map or object
+that has the layout of a param passes to a host call in place.
 
-A render pauses at each host call, and its caller makes the call and resumes it. A result is
-validated where the host wrote it, then moved to the end of the render's results memory, which only
-grows during the render and is reset at the next.
-
-The work arena keeps three more arenas for the calls of a render: one that a call writes its result
-in, one for the arguments the render built, and the results memory. A set that is called renders in
-the first, which keeps three of its own. All of them share the max of the one work arena: what they
-hold at once, at every height together, is at most the max. Each call is given what its caller
-leaves, so whether a render fits depends on the max and the render, not on what ran before.
-
-A buffer can be larger than what it holds. Before a call, a render gives back its spare memory if
-its buffers are more than twice what they hold and a sixteenth of the max, so the buffers stay within
-a few times the max at any height. Otherwise a warm render allocates nothing.
+A render works at the end of its arena, and gives each host call the same arena. A result goes to
+the front, where the render reads it until it ends. Then the results are dropped. So whether a render
+fits depends on the arena and the render, not on what ran before.
 
 ### Trusted types
 
@@ -354,29 +346,27 @@ generator: views, interface code, and a guest's exports and imports.
 
 A guest is a core module for `wasm32-wasip1` (`spec/abi.md`). It needs no component support. A
 func's declaration gives its core signature: a scalar is one wasm value, and a `string`, a trusted
-type or a `list` of `u8` is a pointer and a length. Any other type is the pointer and length of a
-contained value, and a result in memory is the address of such a pair. A func has at most 16 core
-params.
+type or a `list` of `u8` is a pointer and a length. Any other type is the pointer and length of an
+arena with the value at byte 8, and a result in memory is the address of such a pair. A func has at
+most 16 core params.
 
 One call with an argument and a result in memory:
 
-1. The host validates the argument and finds whether it is contained, else makes a typed copy into an
-   empty arena.
+1. The host validates the argument, and copies the value alone into an empty arena.
 2. The host calls `cabi_realloc` and copies the bytes into the guest with one `memcpy`.
-3. The guest reads views over the bytes in place, and writes its result at byte 8 of a new arena.
-   A call borrows its arguments, and its result is the caller's until it frees it.
-4. The host copies the result into an arena of its own, validates it, and frees the argument and the
-   result with `cabi_realloc(ptr, len, 1, 0)`. A host may instead keep either in the guest, to pass
-   to a later call.
+3. The guest reads views over the bytes in place, and runs the func in an arena of its own, with the
+   result at byte 8. A call borrows its arguments, and its result is the caller's until it frees it.
+4. The host validates the result in the guest's memory, copies the value alone to the arena of the
+   call, and frees the argument and the result with `cabi_realloc(ptr, len, 1, 0)`. A host may instead
+   keep either in the guest, to pass to a later call.
+
+The copies are by type, so no other value of an arena crosses. A guest gives the arena that its func
+worked in as it is, with whatever else the func left there, so it makes no copy.
 
 A sink or a source in wasm is an fd, one `i32`, which the host opens for the call. The guest writes
 with `fd_write` and reads with `fd_read` of `wasi_snapshot_preview1`, so it uses the file API of its
 own language. The laze host serves these two for its fds and passes every other fd to the wasm
-runtime's WASI. A value of a sink is written as a contained value, one after another.
-
-A whole `getBook` call of the bookstore example through wasmtime takes about 2.4 µs, and a typed
-copy for a value that is not contained adds 1% to 3% at that size. To avoid the copy, build an
-argument in an arena of its own.
+runtime's WASI. Each value of a sink is written as an argument is, one after another.
 
 A guest exports `laze:guest/info#funcs`, the func hash of each export and import. The host compares
 them when it instantiates the guest. It needs no compiler, and a guest built before a func was added
@@ -384,8 +374,8 @@ still loads. A value member is a func without params. Calls on one instance run 
 call that reaches an instance already in a call fails `busy`. Two guests never share memory, and the
 host copies between them.
 
-In Rust, `laze::wasm` holds what hosts and guests share: names, core signatures, `lower`, `lift` and
-the checks of a pair and a region. `laze::wasm::guest` (feature `guest`) is a guest's runtime, and
+In Rust, `laze::wasm` holds what hosts and guests share, such as names, core signatures and the checks
+of a pair and a region. `laze::wasm::guest` (feature `guest`) is a guest's runtime, and
 `templates/rust` writes a world's exports and imports as the macro `export_<world>!`. The host side
 is any `Implementation` over a wasm engine. The bookstore example (`examples/bookstore`) has a
 wasmtime host.
@@ -399,7 +389,7 @@ wasmtime host.
 | `schemas` | `build(roots, uses, diagnostics)`: the compiled schemas of decoded documents, as a `list<linked>` |
 | `templates` | `compile(..., mode, sources, diagnostics)`: a set's program. `generate`: one package's code, to a sink |
 | `values` | `validate`, and `check`, to a sink of violations |
-| `json` | `decode` of bytes and `decodeFrom` a source, `encode` to bytes and `encodeTo` a sink |
+| `json` | `decode` from a source, `decodePointer` of an error, and `encode` to a sink |
 
 A func that names a type takes the schemas it needs as a param, and a `typeRef`: a place in the list
 and the index of a type's node in its layout. No instance holds schemas, and each call keeps nothing after it
@@ -415,8 +405,7 @@ call checks each file's header and trusts the rest, as a `.laze` file is trusted
 
 The C library is made for a runtime that keeps things, as Swift does. Schemas, the rules of a type, a
 template set and an instance are loaded once, each a read-only handle that threads share. A handle
-holds what it was made from, so a host frees them in any order. The host gives each run its arenas, so a warm
-one allocates nothing. Host code implements an interface with one func, `call`, and an export of an
+holds what it was made from, so a host frees them in any order. Host code implements an interface with one func, `call`, and an export of an
 instance is such an implementation too.
 
 A port binds each interface to its own code or to the module's export, never both, and binding both
@@ -438,19 +427,24 @@ A port implements a capability natively or takes it from the core, and never bot
 | JSON encode | native | native | native | core, C |
 | Wasm host and guest | native | native | none | none |
 
-The suites in `conformance/` define a port. They assert results, steps and bytes, and each README
-names its Rust runner.
+The suites in `conformance/` define a port. They assert results and steps, and each README names its
+Rust runner.
 
 ## Decisions
 
 | Topic | Decision | Effect |
 | --- | --- | --- |
-| Pointers | An offset from byte 0 of the arena. | A contained value crosses a wasm call without a change to its bytes. |
+| Pointers | An offset from byte 0 of the arena. | An arena crosses a wasm call without a change to its bytes. |
 | Linking | Units are linked at whole interfaces, with no linker object. | An instance needs its implementations first, so there are no cycles. |
 | Values | A value member of an imported interface replaces globals. | A template set reads and validates it once, at instantiate. |
-| Working memory | An arena in every port. | One type and one limit. Go may use `unsafe` for its slots only if measurements prove that safe code is too slow. |
-| Memories | A render reads values and arguments where they are. | No copy of an argument, and a list crosses to a host call in place. |
-| Call contract | A host writes its result at `RESERVED` of an empty arena. | No host can touch another call's result. The move costs about 0.9 µs per bench page. |
+| Memory | One arena for each request: a fixed block with values at the front and working state at the end. | One size to choose. Nested calls need no memory of their own, and nothing moves. |
+| Steps | Part of the arena. Text and values cost a step for each 8 bytes in every operation. | One count bounds all that a request runs, however its calls nest. |
+| Shared memory | A value whose fields share memory is refused everywhere. | Validation takes one pass, and no operation has a rule of its own. |
+| Reading | A render reads values and arguments where they are. | No copy of an argument, and a list crosses to a host call in place. |
+| Call contract | A call adds its result to the arena and returns the offset. If it fails, all that it added is dropped. | A call treats its output as a decode and a copy do, and the same way in every language. |
+| Code of a sink | It gets the bytes or the value, and no arena. | Only the innermost call changes an arena. What a call can't drop is the length that it started at. |
+| Texts | The caller says the most bytes of a text, which the arena keeps free for it. | A text is one string at all times. It is copied once, to the front, and never grows. |
+| Results | A result, and all that it points to, is among the values that its call added. | A caller that drops or keeps what a call added has the whole result. A func copies an argument that it returns. |
 | Build | It takes decoded documents and does no I/O. | The host finds documents, and the build has no callback and no steps. |
 | `.laze` files | One value, a compiled package or a program, and the header says which. | A set cannot be opened as a package, or a package as a set, and a compile's result is a file but for its header. |
 | Sinks and sources | A param of a func, written and read while it runs. In wasm, an fd. | A render, a check and a JSON codec stream, and a caller stops any of them by refusing a write. |
@@ -458,7 +452,7 @@ names its Rust runner.
 | Library | `laze:lib` is interfaces, and each call keeps nothing. | A port binds each interface natively or to the core, and `liblaze.wasm` has the ABI of any guest. |
 | Interfaces | Stored in `layout.json`, with a hash for each func. | A program without generated code can call by name. |
 | Trusted types | A kind, `trusted`. `laze:html` declares `html`, `url` and `resourceUrl`. | Any package can declare its own, such as a SQL query. A wasm module that returns `html.html` is trusted with the page. |
-| Wasm ABI | One `cabi_realloc` for each argument in memory, and a typed copy for a value that is not contained. A call borrows its arguments, and the caller frees its result. | Each guest has a func that reports its func hashes, and a host can keep a list in the guest for many calls. |
+| Wasm ABI | One `cabi_realloc` for each argument in memory, and a typed copy in each direction. A call borrows its arguments, and the caller frees its result. | Each guest has a func that reports its func hashes, and a host can keep a list in the guest for many calls. |
 | Versions | A new enum or variant case is major. A rule's expression is minor. | Authors follow this. The tool does not yet check it. |
 | Conversion | None yet. A hash difference fails at instantiate. | A host and a guest with a changed type are updated together. |
 | Numbers | An integer that does not fit an imported func's param ends the render, and a float is rounded to it. | The error is at the call. |

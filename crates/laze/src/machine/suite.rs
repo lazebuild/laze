@@ -59,7 +59,7 @@ impl Bundles {
             self.out.push(object(vec![
                 ("hash", Value::String(l.linked().hash.into())),
                 ("imports", Value::Array(imports)),
-                ("file", hex(l.linked().schema.0.mem)),
+                ("file", hex(l.linked().file())),
             ]));
             self.hashes.push(l.linked().hash);
             work.pop();
@@ -127,7 +127,7 @@ fn from_schema(name: &str) {
     if common::update() {
         for c in &mut cases {
             let rules = Rules::new(l.get(str_of(c, "type")).unwrap()).unwrap();
-            let view = View { mem: unhex(str_of(c, "arena")), off: u64_of(c, "root") as u32 };
+            let view = View::new(unhex(str_of(c, "arena")), u64_of(c, "root") as u32);
             let spent = match rules.check(&mut Arena::new(), view, &mut |_| Ok(()), Budget::Untrusted) {
                 Ok(spent) | Err(CheckError::Limit { spent, .. }) => spent,
                 Err(e) => panic!("{e}"),
@@ -162,7 +162,7 @@ fn run(bundles: &[Package<'static>], c: &Value) -> Option<String> {
     let want = Spent { steps: u64_of(c, "steps"), bytes: u64_of(c, "bytes") };
     let mut vs = Vec::new();
     let rules = Rules::new(l.get(str_of(c, "type")).unwrap()).unwrap();
-    let got = rules.check(&mut Arena::new(), View { mem, off: root }, &mut |v| {
+    let got = rules.check(&mut Arena::new(), View::new(mem, root), &mut |v| {
         vs.push((v.path(), v.rule(), if v.eval_error { "eval_error" } else { v.message() }));
         Ok(())
     }, Budget::Untrusted);

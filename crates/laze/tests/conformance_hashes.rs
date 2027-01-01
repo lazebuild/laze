@@ -20,8 +20,6 @@ const HASHES: &[(&str, &str)] = &[
     ("template/schemas/host.json", "sha256:b2ed2cd0a59035ac4269073d5b6edd30aecb0d79b08044d1bb3108e676dd487d"),
     ("template/schemas/kinds.json", "sha256:7e4e767dc06a162f335d23998a1810fbbe7662ee2a45a27314444333362af6b5"),
     ("template/schemas/money.json", "sha256:acea682a8282ade77b5a06ad1e3c8b6e07131e89794f9de80f1b6793f51d15a8"),
-    ("template/schemas/old/money.json", "sha256:7a4d243a75432d359cf03f648c2d1fd985c8e7084e82cef5004addc4b434e8a4"),
-    ("template/schemas/old/stock.json", "sha256:13e06b66361c764da808aa6c095913633e4c04e2ebfc210a153b0acda20f5579"),
     ("template/schemas/orders.json", "sha256:3d22344e1a41a145baf231290763d21c0cb92eef51b74c41a41d4106b8572f8a"),
     ("template/schemas/record.json", "sha256:4bc647d7a343b51f254f206768f152c54a61166df96c032f4b237f6cace52697"),
     ("template/schemas/shop.json", "sha256:ca38e429d2fd9152752164cd083fc9d0cda9617875bcf2037efc9a4f3e3efe8c"),

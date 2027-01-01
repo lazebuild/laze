@@ -59,7 +59,7 @@ fn arguments_read_from_memory() {
         let ty = l.import(0).get(decl).unwrap();
         let set = sets::set(l, &[("main.tmpl", &format!("{{% define main %}}{{{{ {src} }}}}{{% end %}}"))]).unwrap();
         let export = sets::instance(set, &[]).export("page").unwrap();
-        let render = |mem: &[u8], off: u32| sets::render(&export, "main", &[Arg::Value(View { mem, off })], Budget::Untrusted).map(|r| r.0).map_err(|e| e.to_string());
+        let render = |mem: &[u8], off: u32| sets::render(&export, "main", &[Arg::Value(View::new(mem, off))], Budget::Untrusted).map(|r| r.0).map_err(|e| e.to_string());
         let mut a = Arena::new();
         a.alloc_raw(8, 8).unwrap();
         let off = laze::json::decode(ty, json.as_bytes(), &mut a).unwrap();
@@ -68,7 +68,7 @@ fn arguments_read_from_memory() {
 
         let check = |mem: &[u8], off: u32| {
             let got = render(mem, off);
-            match ty.validate(&mut Arena::new(), View { mem, off }) {
+            match ty.validate(&mut Arena::new(), View::new(mem, off)) {
                 Ok(_) => assert!(!got.as_ref().is_err_and(|e| e.starts_with("page.main's argument x")), "{decl} at {off}: {got:?}"),
                 Err(e) => assert_eq!(got, Err(format!("page.main's argument x: {e}")), "{decl}"),
             }
@@ -117,7 +117,7 @@ fn arguments_of_a_call() {
             let [b, t, built, title, initial] = laze::link::args::<5>(args)?;
             let mut work = Arena::new();
             let b = b.value(book, &mut work)?;
-            assert!(std::ptr::eq(b.mem, mem) && b.off == off, "an object read where it is");
+            assert!(std::ptr::eq(b.mem().bytes(), mem) && b.off() == off, "an object read where it is");
             let strings = |v: View<'_>| -> Vec<String> {
                 let l: List<'_, Str<'_>> = Elem::of(v);
                 l.iter().map(|s| s.as_str().to_string()).collect()
@@ -130,7 +130,7 @@ fn arguments_of_a_call() {
     };
     let src = "{% define main %}{{ h.f(x, x.tags, x.tags + ['built'], x.title, x.initial) ? 'yes' : 'no' }}{% end %}";
     let hosts: [&dyn Implementation; 1] = [&host];
-    let out = sets::run(l, &[("main.tmpl", src)], &hosts, &[Arg::Value(View { mem, off })], Budget::Untrusted);
+    let out = sets::run(l, &[("main.tmpl", src)], &hosts, &[Arg::Value(View::new(mem, off))], Budget::Untrusted);
     assert_eq!(out.unwrap().0, "yes");
 }
 

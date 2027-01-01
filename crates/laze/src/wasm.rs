@@ -149,7 +149,7 @@ pub fn arg<'a>(ty: Type<'_>, bytes: &'a [u8]) -> Result<Arg<'a>, CallError> {
     match ty.arg_kind() {
         ArgKind::Text => Ok(Arg::Text(str::from_utf8(bytes).map_err(|_| CallError::Failed("text that is not UTF-8".into()))?)),
         ArgKind::Bytes => Ok(Arg::Bytes(bytes)),
-        ArgKind::Value => Ok(Arg::Value(View { mem: bytes, off: RESERVED })),
+        ArgKind::Value => Ok(Arg::Value(View::new(bytes, RESERVED))),
         _ => Err(mismatch()),
     }
 }
@@ -160,8 +160,8 @@ pub fn arg<'a>(ty: Type<'_>, bytes: &'a [u8]) -> Result<Arg<'a>, CallError> {
 ///
 /// A host calls this for each value that a guest writes to a sink of values.
 pub fn validate_contained(ty: Type<'_>, work: &mut Arena, v: View<'_>) -> Result<bool, ValidateError> {
-    let mut c = Validator::new(v.mem, work.claims());
-    let result = c.value(ty, v.off).map(|()| v.off == RESERVED && c.zero_elsewhere());
+    let mut c = Validator::new(v.mem(), work.claims());
+    let result = c.value(ty, v.off()).map(|()| v.off() == RESERVED && c.zero_elsewhere());
     *work = c.claims.mem;
     result
 }
@@ -180,7 +180,7 @@ pub fn lower<'a>(ty: Type<'_>, arg: &'a Arg<'_>, work: &mut Arena, copy: &'a mut
         Arg::Text(t) if ty.arg_kind() == ArgKind::Text => t.as_bytes(),
         Arg::Bytes(b) if ty.arg_kind() == ArgKind::Bytes => b,
         Arg::Value(v) if ty.arg_kind() == ArgKind::Value => match validate_contained(ty, work, v) {
-            Ok(true) => v.mem,
+            Ok(true) => v.mem().bytes(),
             Ok(false) => {
                 copy.clear();
                 ty.copy(v, copy).map_err(|_| CallError::Arena)?;
@@ -200,7 +200,7 @@ pub fn lower<'a>(ty: Type<'_>, arg: &'a Arg<'_>, work: &mut Arena, copy: &'a mut
 /// The result in memory of type `ty` that an implementation wrote to `out`, as an argument to pass
 /// to [`lower`].
 pub fn read_result<'a>(ty: Type<'_>, out: &'a Arena) -> Result<Arg<'a>, CallError> {
-    let v = View { mem: out.as_bytes(), off: RESERVED };
+    let v = View::new(out.as_bytes(), RESERVED);
     match ty.arg_kind() {
         ArgKind::Text => arg(ty, Str(v).bytes()),
         ArgKind::Bytes => Ok(Arg::Bytes(List::<u8>::of(v).bytes())),

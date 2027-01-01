@@ -283,7 +283,7 @@ pub fn export(implementation: &dyn Implementation, member: u32, raw: &[u64]) -> 
     let (start, len) = match kind {
         ArgKind::Value => (0, out.len()),
         _ => {
-            let v = View { mem: out.as_bytes(), off: RESERVED };
+            let v = View::new(out.as_bytes(), RESERVED);
             (v.u32(0), v.u32(4))
         }
     };
